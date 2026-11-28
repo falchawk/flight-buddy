@@ -10,7 +10,10 @@
   const BASE = new URL('./', location.href).href;
   const LS_KEY = 'fb.packs.v1';
   const KEEP = 2;
-  const PARALLEL = 6;
+  const PARALLEL = 6;          // キャッシュの有無確認など（取得を伴わない処理）
+  // パックは約1300ファイル（中央値 約40KB）の小さい画像が大半で、所要時間は「回線の速さ」より「往復待ち×件数÷同時数」で決まる。
+  // GitHub Pages は HTTP/2 で多重化できるので同時取得を 16 に（6 → 16 で実測 25秒→約9秒、遅延100msの回線を想定）。
+  const FETCH_PARALLEL = 16;
   const PROGRESS_MS = 100;
   const BLOBS = 'fb-blobs';
   // 旧「WX だけ更新」（v1.9.x まで）が端末に残した保存（別 Cache と localStorage）。機能を廃止したので、起動時に一度だけ消す
@@ -131,13 +134,13 @@
     const report = throttleProgress(onProgress, PROGRESS_MS);
     const tick = (bytes) => { done++; doneBytes += bytes || 0; report(done, total, doneBytes, totalBytes); };
     report(0, total, 0, totalBytes);
-    await pool(needFiles, PARALLEL, async (f) => {
+    await pool(needFiles, FETCH_PARALLEL, async (f) => {
       const url = packUrl(manifest, f.path);
       try { await cache.put(url, await fetchVerified(url, f.sha256, f.type)); } catch (e) { throw new Error(`${f.path} の保存に失敗: ${e.message}`); }
       tick(f.bytes);
       await yieldToMain();
     });
-    await pool(needBlobs, PARALLEL, async (b) => {
+    await pool(needBlobs, FETCH_PARALLEL, async (b) => {
       const url = siteUrl(b.file);
       const name = b.file.split('/').pop();
       const [sha, ext] = name.split('.');
@@ -304,5 +307,5 @@
     verified.clear();
   }
 
-  window.FBPack = { list, checkRemote, download, load, verify, clearAll, cacheName, deviceBytes, _throttleProgress: throttleProgress, _yieldToMain: yieldToMain, PROGRESS_MS };
+  window.FBPack = { list, checkRemote, download, load, verify, clearAll, cacheName, deviceBytes, _throttleProgress: throttleProgress, _yieldToMain: yieldToMain, PROGRESS_MS, FETCH_PARALLEL };
 })();
