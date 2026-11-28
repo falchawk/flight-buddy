@@ -2,13 +2,10 @@
 (function (global) {
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  // 出典：OM REV145（20261201）＝REV144 と同文。Operations Manual Supplement
-  // 2－S6「8. Turbulence の強度について」の表「Turbulence 強度判定基準」（2－S7、改訂：REV55、発効：14/03/2017）。
-  // 文言・行・列は OM 表のまま（言い換え・要約・翻訳・追加なし）。EXTREME の機内の動き・機内サービスは原文どおり空欄。
+  // 文言・行・列は OM の表のまま（言い換え・要約・翻訳・追加なし）。EXTREME の機内の動き・機内サービスは原文どおり空欄。
   const TURB_TABLE = {
     id: 'turbulence-intensity',
     title: '表： Turbulence 強度判定基準',
-    source: 'Operations Manual Supplement　8. Turbulence の強度について　2－S7　改訂：REV55　発効：14/03/2017',
     headers: { intensity: 'Turbulence の強度', code: '略号', aircraft: '機体の動き', cabin: '機内の動き', service: '機内サービス' },
     groups: [
       {
@@ -97,7 +94,6 @@
   function renderTurbulence(sec) {
     return `<article class="manual-card" id="manual-${esc(sec.id)}">
       <h3 class="manual-title">${esc(sec.title)}</h3>
-      <p class="manual-source">${esc(sec.source)}</p>
       <div class="tu-list">
         ${sec.groups.map((g) => renderGroup(g, sec.headers)).join('')}
       </div>
