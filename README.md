@@ -139,6 +139,20 @@ python3 -m http.server 8000   # → http://localhost:8000/
 - AWC の METAR 照会は12時間分（夜間閉鎖の空港で観測が3〜12時間前の場合も観測時刻つきで表示）。Ogimet の `NIL`（観測なし）は報として扱わない。
 
 
+## ALT TREND（WX のサブタブ：人気の巡航高度）
+- 画面は英語のみ（KANTO-KYUSHU / KANTO-KINKI / JAPAN SEA × WB/EB、1H/2H/3H、FLIGHTS）。WX のサブタブは折り返して全部見える配置。
+- 集計は箱の常駐プロセス `scripts/alt_trend.py --loop`（通常の Python。モデル・LLM は呼ばない。認証なし）が約5分ごとに作る。
+  - 取得: adsb.fi opendata v3（半径250NM を4地点、1.5秒間隔）。失敗した地点だけ adsb.lol（無鍵は1日500回なので上限150回）。失敗が続けば指数バックオフ（最大30分）。
+  - 巡航: 気圧高度 > FL200、|VS| ≤ 500fpm、GS ≥ 200kt、MCP 高度が出ていれば現在高度から700ft以内。FL は1000ft単位に四捨五入。同じ高度で4分以上（2スナップショット以上）続いた便だけ。1便は同じ FL で1回だけ数える。
+  - 経路: adsb.lol の公開経路表（vrs-standing-data.adsb.lol の routes.csv / airports.csv）を `/workspace/fb-alt-state/routes_jp.json` に保存（1日1回更新）。便名で引く。
+    KANTO（RJTT/RJAA/RJAH）－九州（RJF*）、KANTO－近畿（RJOO/RJBB/RJBE/RJBD）は経路の向きで WB/EB。位置・針路は裏取りだけ（位置の範囲、目的地方位との差100°以内、半円方向の一致）。
+    JAPAN SEA は国内線で巡航位置が日本海の海域（海岸線の多角形）にあるもの。方向は針路（000-179=EB、180-359=WB）。国際線・経路不明・多区間便は数えず、`otherCruiseFlights` に件数だけ入れる。
+  - 観測は6時間保持。直近1/2/3時間の集計と、実際に集められた分数（coveredMinutes）を `alt_trend.json` に書く。
+- 配信: `build_pack.py` が `alt_trend.json` をパックに入れる（manifest `sections.altTrend`。signature には入れない＝この JSON だけでは新パックを作らない）。壊れていれば前回パックの分を引き継ぐ。
+- 常駐の維持: `scripts/auto_update.py`（15分ごと）が毎回 `alt_trend.ensure_running()` を呼び、止まっていれば（ハートビートが20分以上止まっていても）再起動。`scripts/alt_trend_start.sh` でも手動起動できる。
+  状態は `FB_ALT_STATE`（既定 `/workspace/fb-alt-state`、obs.json / routes_jp.json / alt_trend.json / collector.log）。ボックス交換後は pull して auto_update が走れば再開（観測の蓄積は最初からやり直し）。
+- 状態確認: `python3 scripts/alt_trend.py --status`、テスト: `python3 scripts/test_alt_trend.py`。
+
 ## 近リアルタイム気象（ATIS / METAR / SPECI / TAF）
 - 15分パックとは別に、箱側のポラー（`scripts/wx_live_poller.py`）が国内の全空港（pack の japan_all の RJ**/RO**）を取り、Cloudflare Worker + KV 経由でアプリへ渡す。路線や SETTINGS 既定などの部分集合には絞らない。
 - 2026-11-24（航空局から SWIM 空港詳細へのエラー多発の連絡を受けて）から：METAR/SPECI・TAF は **AWC だけ**（SWIM の空港詳細はポラーから一切呼ばない）。ATIS は SWIM（対応23空港を1リクエスト）で、**前回の問い合わせから120秒以上**あけた時だけ。エラーを返した空港は6時間問い合わせない。SWIM へは auto_update と同じ swim ロックの中だけで問い合わせる。

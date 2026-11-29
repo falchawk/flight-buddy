@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.47';
+  const APP_VERSION = '1.9.48';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -390,12 +390,14 @@
     catsNav.innerHTML = ''; itemsNav.innerHTML = ''; vbox.innerHTML = ''; body.innerHTML = '';
     if (state.pack?.manifest?.packId !== chartsPackId) { for (const k of Object.keys(frameIdx)) delete frameIdx[k]; for (const k of Object.keys(radarSelTime)) delete radarSelTime[k]; chartsPackId = state.pack?.manifest?.packId; }
     // WX の最初のサブタブ＝BRIEF（旧・独立タブ）。最後に選んだサブタブは従来どおり覚えている。初めて開いた時の既定は BRIEF
-    const cats = [{ id: 'brief', label: 'BRIEF' }, ...chartCats()];
+    const cats = [{ id: 'brief', label: 'BRIEF' }, ...chartCats(), { id: 'alttrend', label: 'ALT TREND' }];
     let cat = cats.find((c) => c.id === chartSel.cat) || cats[0];
     cats.forEach((c) => catsNav.appendChild(chip(c.label, c === cat, () => { chartSel.cat = c.id; saveSel(); renderCharts(); })));
     const isBrief = cat.id === 'brief';
     $('brief-pane').hidden = !isBrief; meta.hidden = isBrief;
     if (isBrief) { meta.innerHTML = ''; renderBrief(); return; }
+    // ALT TREND（人気巡航高度）：画面は英語のみ。データはパックの altTrend
+    if (cat.id === 'alttrend') { meta.innerHTML = ''; meta.hidden = true; if (window.FBAltTrend) window.FBAltTrend.render(body, state.pack?.altTrend); return; }
     if (!ch) { meta.textContent = 'パックがありません。'; return; }
     if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません（旧形式のパック）。更新をお待ちください。</span>'; return; }
     const errs = ch.errors || [];

@@ -260,6 +260,12 @@ def main():
     signal.signal(signal.SIGALRM, on_timeout)
     signal.alarm(HARD_TIMEOUT_S)
     t0 = time.time()
+    # ALT TREND（人気巡航高度）のコレクターが動いていなければ起動（5分ごとの常駐。失敗してもパック作成は続ける）
+    try:
+        import alt_trend  # noqa: E402
+        print("[alt-trend]", alt_trend.ensure_running(), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[alt-trend] 起動確認に失敗:", e, flush=True)
     lockf = open(LOCK, "w")
     try:
         fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)

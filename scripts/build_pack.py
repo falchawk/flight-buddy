@@ -42,6 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 SCHEMA = "flight-buddy-pack/1"
 AWC = "https://aviationweather.gov/api/data"
+ALT_TREND_FILE = os.environ.get("FB_ALT_TREND_FILE", "/workspace/fb-alt-state/alt_trend.json")
 UA = "FlightBuddyPackBuilder/1.0 (personal briefing tool)"
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 JST = dt.timezone(dt.timedelta(hours=9))
@@ -628,7 +629,7 @@ def brief_images(text, img_dir):
 
 def join_pack(pack_dir):
     """空港別ファイルを元の形（wx/notam/atis/airports/charts の airports 付き）に戻す（前回分の引き継ぎ用）。旧形式はそのまま。"""
-    out = {k: read_json(os.path.join(pack_dir, f"{k}.json")) for k in ("wx", "notam", "atis", "airports", "charts", "flights", "brief", "duty_default", "notam_area")}
+    out = {k: read_json(os.path.join(pack_dir, f"{k}.json")) for k in ("wx", "notam", "atis", "airports", "charts", "flights", "brief", "duty_default", "notam_area", "alt_trend")}
     out["ground"] = {}
     apd = os.path.join(pack_dir, AP_DIR)
     if not os.path.isdir(apd):
@@ -845,6 +846,14 @@ def build(args):
                                  if re.fullmatch(r"\d{1,4}", str(f.get("flightNumber"))) and re.fullmatch(r"[A-Z]{3,4}", str(f.get("dep"))) and re.fullmatch(r"[A-Z]{3,4}", str(f.get("arr")))]}
             write_json(os.path.join(pack_dir, "duty_default.json"), clean)
 
+        # ---- ALT TREND（人気巡航高度）。scripts/alt_trend.py が箱で5分ごとに集計した JSON をそのまま入れる。壊れていれば前回分を引き継ぐ。
+        #      パックを作るかどうかの判定（signature）には入れない（5分ごとに変わるため。パックはMETAR等が変われば15〜30分ごとに出る）
+        at = read_json(getattr(args, "alt_trend_file", None) or ALT_TREND_FILE)
+        if not (isinstance(at, dict) and at.get("schema") == "flight-buddy-alt-trend/1" and at.get("windows")):
+            at = prev.get("alt_trend") if prev_dir else None
+        if at:
+            write_json(os.path.join(pack_dir, "alt_trend.json"), at)
+
         duty = read_json(args.duty_file) if args.duty_file else (prev_manifest or {}).get("duty")
 
         signature = pack_signature(pack_dir)
@@ -889,7 +898,8 @@ def build(args):
         "sections": {"wx": "wx.json", "notam": "notam.json", "airports": "airports.json", "index": "index.json",
                      "brief": "brief.json", "charts": "charts.json", "atis": "atis.json", "flights": "flights.json",
                      **({"dutyDefault": "duty_default.json"} if os.path.exists(os.path.join(pack_dir, "duty_default.json")) else {}),
-                     **({"notamArea": "notam_area.json"} if os.path.exists(os.path.join(pack_dir, "notam_area.json")) else {})},
+                     **({"notamArea": "notam_area.json"} if os.path.exists(os.path.join(pack_dir, "notam_area.json")) else {}),
+                     **({"altTrend": "alt_trend.json"} if os.path.exists(os.path.join(pack_dir, "alt_trend.json")) else {})},
         "files": files,          # 共有ファイル（全端末がダウンロード）
         "blobs": blobs,          # 共有の図（全端末がダウンロード）
         "airportFiles": airport_files,  # 空港別（端末は SETTINGS で選んだ空港だけダウンロード）
@@ -941,6 +951,7 @@ def make_parser():
     ap = argparse.ArgumentParser(description="Flight Buddy オフライン用パックを作る")
     ap.add_argument("--config", default=os.path.join(ROOT, "config", "pack_config.json"))
     ap.add_argument("--airports", help="カンマ区切りICAO（config より優先。テスト用）例: RJTT,RJFF")
+    ap.add_argument("--alt-trend-file", help="ALT TREND の集計 JSON（既定: $FB_ALT_TREND_FILE または /workspace/fb-alt-state/alt_trend.json）")
     ap.add_argument("--brief", help="ブリーフ本文のテキスト/Markdownファイル")
     ap.add_argument("--brief-if-newer", action="store_true", help="--brief が前回より新しい時だけ採用（古ければ前回本文を引き継ぎ）")
     ap.add_argument("--notam-file", help="NOTAM JSON（形式は examples/notam.sample.json）")

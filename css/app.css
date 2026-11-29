@@ -174,6 +174,10 @@ label.block{margin-top:14px}
 .chips-scroll{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px;margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}
 .chips-scroll::-webkit-scrollbar{display:none}
 .chips-scroll .chip{flex:none}
+/* WX のサブタブ：横スクロールせず全部見える（折り返し。狭い画面では文字を小さく） */
+.chips-wrap{gap:4px;margin-top:8px}
+.chips-wrap .chip{flex:1 1 auto;padding:7px 5px;font-size:11px;line-height:1.2;white-space:nowrap;text-align:center}
+@media (min-width:480px){.chips-wrap{gap:8px}.chips-wrap .chip{padding:8px 14px;font-size:13.5px}}
 /* サブ項目・期間・テーマはセグメント風 */
 .chips-sub,#notam-period,.vchips{display:flex;flex-wrap:wrap;gap:2px;background:var(--bg-elev);border-radius:12px;padding:3px;margin:8px 0}
 .chips-sub .chip,#notam-period .chip .chip,.vchips .chip{flex:1 1 auto;background:transparent;color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;text-align:center}
@@ -755,3 +759,32 @@ label.block{margin-top:14px}
   .tu-head{grid-column:1/-1}
   .tu-field:last-child{grid-column:1/-1}
 }
+
+/* ---------- ALT TREND（WX・人気巡航高度）*/
+.alttrend .at-chips{display:flex;gap:2px;background:var(--bg-elev);border-radius:12px;padding:3px;margin:8px 0}
+.alttrend .at-chips .chip{flex:1 1 0;background:transparent;color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;text-align:center}
+.alttrend .at-chips .chip.active{background:var(--seg-bg);color:var(--seg-fg);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.at-meta{font-size:12px;line-height:1.55;margin:4px 2px 10px;color:var(--text)}
+.at-dim{color:var(--text-dim);font-variant-numeric:tabular-nums}
+.at-warn{display:inline-block;margin:3px 0;padding:2px 8px;border-radius:999px;background:var(--warn-bg);color:var(--warn-fg);font-size:11.5px;font-weight:600}
+.at-card{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius,14px);padding:12px 12px 10px;margin:10px 0}
+.at-title{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 2px;font-size:14px;letter-spacing:.06em;color:var(--text)}
+.at-sample{font-size:11.5px;font-weight:600;color:var(--text-dim);letter-spacing:.04em}
+.at-note{font-size:11px;color:var(--text-faint);margin-bottom:6px}
+.at-dir{margin-top:8px}
+.at-dir-h{display:flex;align-items:baseline;gap:8px;font-size:12px;margin-bottom:4px}
+.at-dir-h b{font-size:13px;letter-spacing:.06em}
+.at-hint{color:var(--text-faint);font-size:10.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.at-cnt{color:var(--text-dim);font-size:11.5px;font-weight:600;white-space:nowrap}
+.at-row{display:grid;grid-template-columns:44px 1fr 22px 34px 32px;align-items:center;gap:6px;height:22px;font-variant-numeric:tabular-nums;font-size:12px}
+.at-fl{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--text-dim)}
+.at-bar{background:var(--bg-inset);border-radius:5px;height:12px;overflow:hidden}
+.at-bar i{display:block;height:100%;background:var(--text-faint);border-radius:5px;opacity:.75}
+.at-n{text-align:right;font-weight:600}
+.at-pct{text-align:right;color:var(--text-dim);font-size:11px}
+.at-top{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--accent);text-align:center}
+.at-row.top .at-fl{color:var(--text);font-weight:700}
+.at-row.top .at-bar i{background:var(--accent);opacity:1}
+.at-empty{font-size:12px;color:var(--text-faint);letter-spacing:.06em;padding:4px 0}
+.at-empty.big{font-size:14px;font-weight:600;color:var(--text-dim);padding:10px 0 4px}
+.at-foot{font-size:10.5px;color:var(--text-faint);line-height:1.5;margin:8px 2px 4px}
