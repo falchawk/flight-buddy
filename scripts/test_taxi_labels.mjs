@@ -73,12 +73,17 @@ check('overview only base names', ovExtra.length === 0, ovExtra.length ? `leaked
 check('overview has R, G, H', ['R', 'G', 'H'].every((r) => ovSet.has(r)), `missing ${['R','G','H'].filter((r)=>!ovSet.has(r)).join(',') || 'none'}`);
 check('overview omits H1 H2', !ovSet.has('H1') && !ovSet.has('H2'), `H1=${ovSet.has('H1')} H2=${ovSet.has('H2')}`);
 check('overview places all base', ovMissingBase.length === 0, ovMissingBase.length ? `missing ${ovMissingBase.join(',')}` : `${base.length} base`);
+const ovA = (overview.plan || []).filter((p) => p.ref === 'A').length;
+check('overview repeats long A', ovA >= 2, `A labels=${ovA}`);
 
 // 最大拡大相当：空港全体を高解像度キャンバスに（mpp≈2m/px, zoom=1 → showAll because mpp<=11.5）
 const maxCov = G.labelCoverage(layout, 2.0, 1);
 const maxSet = new Set(maxCov.placed);
 const maxMissing = all.filter((r) => !maxSet.has(r));
-check('max zoom places every named TWY', maxMissing.length === 0, maxMissing.length ? `missing ${maxMissing.join(',')}` : `${maxCov.placed.length}/${all.length}`);
+const maxUnique = new Set(maxCov.placed);
+check('max zoom places every named TWY', maxMissing.length === 0, maxMissing.length ? `missing ${maxMissing.join(',')}` : `${maxUnique.size}/${all.length} (${maxCov.placed.length} labels)`);
+const maxA = (maxCov.plan || []).filter((p) => p.ref === 'A').length;
+check('max zoom repeats long A', maxA >= 3, `A labels=${maxA}`);
 
 // 交差点から離れていること（長い誘導路）
 const tooClose = [];

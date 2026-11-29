@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.54';
+  const APP_VERSION = '1.9.55';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -85,6 +85,14 @@
   }
   // この端末がダウンロードする空港＝SETTINGS で選んだ空港＋DUTY の区間の空港
   const wantedAirports = () => [...new Set([...mainAirports(), ...dutyAirports()])];
+  // 画面に出す空港＝SETTINGS を先に、DUTY にだけある発着空港を続ける（重複なし）。ダウンロード対象は wantedAirports のまま。
+  function displayAirports() {
+    const main = mainAirports();
+    const seen = new Set(main);
+    const extra = dutyAirports().filter((i) => !seen.has(i));
+    extra.sort((x, y) => { const a = apPos(x), b = apPos(y); return (b.lat - a.lat) || (b.lon - a.lon) || x.localeCompare(y); });
+    return [...main, ...extra];
+  }
   const naBox = (text) => `<span class="na-text">${esc(text || '未取得')}</span>`;
 
   // ---------------------------------------------------------------- header / status
@@ -281,7 +289,7 @@
         liveHint = ` ／ LIVE ${navigator.onLine ? '更新' : '受信'} ${esc(fmtJst(rec))}（${esc(ageText(rec))}）`;
       }
       list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<br>飛行状態：IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div>`); }
-    for (const icao of mainAirports()) {
+    for (const icao of displayAirports()) {
       const e = wxOf(icao);
       const card = document.createElement('div'); card.className = 'card';
       let body;
@@ -833,8 +841,8 @@
   function renderNotamGround() {
     const el = $('notam-ground'); if (!el || !window.FBGround) return;
     const names = {};
-    for (const icao of mainAirports()) names[icao] = `${apName(icao)} ${apCodes(icao)}`;
-    window.FBGround.render(el, state.pack, { airports: mainAirports(), names });
+    for (const icao of displayAirports()) names[icao] = `${apName(icao)} ${apCodes(icao)}`;
+    window.FBGround.render(el, state.pack, { airports: displayAirports(), names });
   }
   function renderNotam() {
     applyNotamMode();
@@ -843,7 +851,7 @@
     // 期間＝パック作成時刻（generatedAt。無ければ現在）からさかのぼった 3H/1D/1W。判定は発行時刻（issued）。ALL(0)は絞らない。有効期間や DUTY とは無関係。
     const ref = state.pack ? new Date(state.pack.manifest.generatedAt).getTime() : Date.now();
     const inPeriod = (it) => !state.notamHours || (it.issued && ref - new Date(it.issued).getTime() <= state.notamHours * 3600000);
-    for (const icao of mainAirports()) {
+    for (const icao of displayAirports()) {
       const box = document.createElement('div'); box.className = 'card';
       const ap = n?.airports?.[icao];
       const items = (ap?.items || []).slice();
@@ -876,7 +884,7 @@
   function renderAirport() {
     const date = $('airport-date').value || todayJst();
     const list = $('airport-list'); if (!list) return; list.innerHTML = '';
-    for (const icao of mainAirports()) {
+    for (const icao of displayAirports()) {
       const p = state.pack?.airports?.airports?.[icao] || {};
       const sw = p.swim || null; const swOk = !!(sw && sw.ok);
       const base = airportInfo(icao);

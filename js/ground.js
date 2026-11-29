@@ -646,6 +646,7 @@
     return { x: 0, y: 0, s: zoomView || 1 };
   }
   // 配置計画（検証用にも使う）。拡大時は画面内の OSM named ref を落とさない。交差点には置かない。
+  // 長い／曲がった誘導路は複数箇所に置き、まずは画面中央に近い位置を優先する。
   function taxiLabelPlan(V, layout, zoomView) {
     const zv = zoomParts(zoomView);
     const s = zv.s, tx = zv.x, ty = zv.y;
@@ -660,6 +661,8 @@
       const [x, y] = toScreen(p);
       return x >= -m && x <= V.W + m && y >= -m && y <= V.H + m;
     };
+    const viewCx = V.W / 2, viewCy = V.H / 2;
+    const distC = (sx, sy) => Math.hypot(sx - viewCx, sy - viewCy);
     const jx = junctionsOf(layout);
     const occupied = [];
     const collide = (x, y, bw, bh) => {
@@ -673,6 +676,11 @@
       const c = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
       return [w * c + h * sn, w * sn + h * c];
     };
+    const pillSize = (ref, fs) => {
+      const h = fs + 6;
+      const w = Math.max(h, ref.length * fs * 0.74 + 9);
+      return { w, h };
+    };
     const cands = taxiCandidates(layout).filter((t) => lodKeep(t, showAll));
     cands.sort((a, b) => {
       const ma = isBaseRef(a.ref) ? 0 : 1, mb = isBaseRef(b.ref) ? 0 : 1;
@@ -681,81 +689,155 @@
     });
     const placed = [];
     const minClear = 22;
-    for (const t of cands) {
+    const fonts = showAll ? [13, 11.5, 10] : [15, 13];
+    const collectFor = (t) => {
       const samples = [];
+      let visM = 0;
       for (const way of t.ways) {
-        if (!way.some((p) => visible(p, 60))) continue;
         const L = wayLength(way);
-        const n = Math.min(showAll ? 16 : 10, Math.max(showAll ? 8 : 6, Math.round(L / 40)));
-        const raw = alongPts(way, n);
-        for (const pt of raw) {
-          if (!visible(pt, showAll ? 28 : 8)) continue;
+        const visPts = (way || []).filter((p) => visible(p, 40));
+        if (!visPts.length && !way.some((p) => visible(p, 80))) continue;
+        const n = Math.min(24, Math.max(8, Math.round(L / 35)));
+        for (const pt of alongPts(way, n)) {
+          if (!visible(pt, showAll ? 36 : 12)) continue;
           const dJx = minJxDist(pt, jx, layout);
           const dEnd = Math.min(distM(pt, way[0]), distM(pt, way[way.length - 1]));
           const clear = Math.min(dJx, dEnd);
-          samples.push({ pt, way, clear });
+          const [sx, sy] = toScreen(pt);
+          samples.push({ pt, way, clear, sx, sy, dC: distC(sx, sy) });
         }
+        if (visPts.length) visM += L;
       }
-      if (!samples.length && showAll) {
+      if (!samples.length && (showAll || isBaseRef(t.ref))) {
         for (const way of t.ways) {
           const midPt = mid(way);
-          if (visible(midPt, 80)) samples.push({ pt: midPt, way, clear: minJxDist(midPt, jx, layout) });
+          if (!visible(midPt, 80)) continue;
+          const [sx, sy] = toScreen(midPt);
+          samples.push({ pt: midPt, way, clear: minJxDist(midPt, jx, layout), sx, sy, dC: distC(sx, sy) });
         }
       }
-      samples.sort((a, b) => b.clear - a.clear);
+      if (!samples.length) return null;
+      const visPx = visM / Math.max(0.5, mpp);
+      const spacingPx = isBaseRef(t.ref) ? 110 : 130;
+      let wantN = Math.max(1, Math.min(isBaseRef(t.ref) ? 6 : 4, Math.floor(visPx / spacingPx) + 1));
+      if (visM >= 450 && wantN < 2) wantN = 2;
+      if (visM >= 900 && isBaseRef(t.ref) && wantN < 3) wantN = 3;
       const preferred = samples.filter((sm) => sm.clear >= minClear);
-      const order = preferred.length ? preferred.concat(samples.filter((sm) => sm.clear < minClear)) : samples;
-      const fonts = showAll ? [7.2, 6.4, 5.6] : [8, 7.2];
-      let pick = null;
-      const tryAt = (sx, sy, fs, deg, clear) => {
-        const h = fs + 3;
-        const w = t.ref.length * fs * 0.68 + 3;
-        const [bw, bh] = boxOf(w, h, deg);
-        if (collide(sx, sy, bw, bh)) return null;
-        return { sx, sy, fs, w, bw, bh, deg, clear };
-      };
-      for (const fs of fonts) {
-        for (const sm of order) {
-          const [sx, sy] = toScreen(sm.pt);
-          const deg = screenDeg(toScreen, sm.way, sm.pt);
-          let hit = tryAt(sx, sy, fs, deg, sm.clear);
-          if (hit) { pick = hit; break; }
-          const rad = (deg + 90) * Math.PI / 180;
-          const nx = Math.cos(rad), ny = Math.sin(rad);
-          for (const off of [8, 13, 18]) {
-            hit = tryAt(sx + nx * off, sy + ny * off, fs, deg, sm.clear);
-            if (hit) { pick = hit; break; }
-            hit = tryAt(sx - nx * off, sy - ny * off, fs, deg, sm.clear);
-            if (hit) { pick = hit; break; }
-          }
-          if (pick) break;
+      const pool = (preferred.length ? preferred : samples).slice();
+      return { t, samples, pool, wantN, visM };
+    };
+    const tryAt = (ref, sx, sy, fs, deg, clear) => {
+      const h = fs + 6;
+      const w = Math.max(h, ref.length * fs * 0.74 + 9);
+      const [bw, bh] = boxOf(w, h, deg);
+      if (collide(sx, sy, bw + 2, bh + 2)) return null;
+      return { sx, sy, fs, w, h, bw, bh, deg, clear };
+    };
+    const attempt = (ref, sm, fontsTry, allowForce) => {
+      const deg = screenDeg(toScreen, sm.way, sm.pt);
+      for (const fs of fontsTry) {
+        let hit = tryAt(ref, sm.sx, sm.sy, fs, deg, sm.clear);
+        if (hit) return hit;
+        const rad = (deg + 90) * Math.PI / 180;
+        const nx = Math.cos(rad), ny = Math.sin(rad);
+        for (const off of [6, 11, 16]) {
+          hit = tryAt(ref, sm.sx + nx * off, sm.sy + ny * off, fs, deg, sm.clear);
+          if (hit) return hit;
+          hit = tryAt(ref, sm.sx - nx * off, sm.sy - ny * off, fs, deg, sm.clear);
+          if (hit) return hit;
         }
-        if (pick) break;
       }
-      if (!pick && showAll && order.length) {
-        const sm = order[0];
-        const [sx, sy] = toScreen(sm.pt);
-        const deg = screenDeg(toScreen, sm.way, sm.pt);
-        const fs = 5.6;
-        const h = fs + 3;
-        const w = t.ref.length * fs * 0.68 + 3;
+      if (!allowForce) return null;
+      const fs = fontsTry[fontsTry.length - 1];
+      const { w, h, bw, bh, deg: d2 } = (() => {
+        const h = fs + 6, w = Math.max(h, ref.length * fs * 0.74 + 9);
         const [bw, bh] = boxOf(w, h, deg);
-        // 最大拡大相当：交差点から離れた中心線上に必ず置く（欠落させない）
-        pick = { sx, sy, fs, w, bw, bh, deg, clear: sm.clear, forced: true };
-      }
-      if (!pick) continue;
-      const wx = (pick.sx - tx) / s, wy = (pick.sy - ty) / s;
-      occupied.push([pick.sx, pick.sy, pick.bw, pick.bh]);
-      placed.push({ x: wx, y: wy, fs: pick.fs, deg: pick.deg, ref: t.ref, w: pick.w, clear: pick.clear, forced: !!pick.forced });
+        return { w, h, bw, bh, deg };
+      })();
+      return { sx: sm.sx, sy: sm.sy, fs, w, h, bw, bh, deg, clear: sm.clear, forced: true };
+    };
+    const commit = (t, hit) => {
+      if (!hit) return null;
+      const wx = (hit.sx - tx) / s, wy = (hit.sy - ty) / s;
+      occupied.push([hit.sx, hit.sy, hit.bw, hit.bh]);
+      const rec = { x: wx, y: wy, fs: hit.fs, deg: hit.deg, ref: t.ref, w: hit.w, h: hit.h, clear: hit.clear, forced: !!hit.forced, sx: hit.sx, sy: hit.sy };
+      placed.push(rec);
+      return rec;
+    };
+    const jobs = [];
+    for (const t of cands) {
+      const job = collectFor(t);
+      if (job) jobs.push(job);
     }
-    return placed;
+    // 1本目：各誘導路を画面中央寄りに必ず置く（拡大時は欠落禁止。広域の幹線も落とさない）
+    for (const job of jobs) {
+      const { t, pool } = job;
+      const byCenter = pool.slice().sort((a, b) => {
+        const ca = a.clear >= minClear ? 0 : 1, cb = b.clear >= minClear ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        return a.dC - b.dC;
+      });
+      let hit = null;
+      for (const sm of byCenter) {
+        hit = attempt(t.ref, sm, fonts, false);
+        if (hit) break;
+      }
+      if (!hit && byCenter[0]) hit = attempt(t.ref, byCenter[0], fonts, true);
+      if (hit) commit(t, hit);
+    }
+    // 2本目以降：長い誘導路の繰り返し（衝突するなら増やさない）
+    for (const job of jobs) {
+      const { t, pool, wantN } = job;
+      if (wantN <= 1) continue;
+      const mine = placed.filter((p) => p.ref === t.ref);
+      if (!mine.length) continue;
+      const minSep = isBaseRef(t.ref) ? 90 : 100;
+      const farEnough = (sm) => mine.every((q) => Math.hypot(sm.sx - q.sx, sm.sy - q.sy) >= minSep);
+      const rest = pool.filter(farEnough).sort((a, b) => {
+        const ca = a.clear >= minClear ? 0 : 1, cb = b.clear >= minClear ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        const da = Math.min(...mine.map((q) => Math.hypot(a.sx - q.sx, a.sy - q.sy)));
+        const db = Math.min(...mine.map((q) => Math.hypot(b.sx - q.sx, b.sy - q.sy)));
+        return db - da;
+      });
+      for (const sm of rest) {
+        if (mine.length >= wantN) break;
+        if (!farEnough(sm)) continue;
+        const hit = attempt(t.ref, sm, fonts, false);
+        if (hit) {
+          const rec = commit(t, hit);
+          if (rec) mine.push(rec);
+        }
+      }
+      // 長い幹線でもう1つ欲しいのに衝突で足りないときは、間隔を少し緩めて1つ足す
+      if (mine.length < 2 && wantN >= 2) {
+        const lo = 68;
+        const rest2 = pool.filter((sm) => mine.every((q) => Math.hypot(sm.sx - q.sx, sm.sy - q.sy) >= lo))
+          .sort((a, b) => {
+            const da = Math.min(...mine.map((q) => Math.hypot(a.sx - q.sx, a.sy - q.sy)));
+            const db = Math.min(...mine.map((q) => Math.hypot(b.sx - q.sx, b.sy - q.sy)));
+            return db - da || b.clear - a.clear;
+          });
+        for (const sm of rest2) {
+          if (sm.clear < minClear / 2) continue;
+          const hit = attempt(t.ref, sm, fonts, true);
+          if (hit) { commit(t, hit); break; }
+        }
+      }
+    }
+    // sx/sy は検証・配置用。出力から除く
+    return placed.map(({ sx, sy, ...rest }) => rest);
   }
   function labelsOf(V, layout, zoomView) {
     const labs = [];
     const o = layout.origin, sc = layout.scale;
     for (const t of taxiLabelPlan(V, layout, zoomView)) {
       const rot = (t.deg || 0).toFixed(1);
-      labs.push(ns(t.x, t.y, `<text text-anchor="middle" dominant-baseline="central" font-size="${t.fs}" font-weight="700" fill="var(--gc-twylab)" stroke="var(--gc-halo)" stroke-width="2.4" paint-order="stroke" transform="rotate(${rot})">${esc(t.ref)}</text>`));
+      const fs = t.fs;
+      const h = t.h || (fs + 6);
+      const w = t.w || Math.max(h, t.ref.length * fs * 0.74 + 9);
+      const rx = Math.min(4, h / 2);
+      labs.push(ns(t.x, t.y, `<g transform="rotate(${rot})"><rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx.toFixed(1)}" fill="#121820" fill-opacity="0.92" stroke="#fff" stroke-width="0.95"/><text text-anchor="middle" dominant-baseline="central" y="0.3" font-size="${fs}" font-weight="800" fill="#fff">${esc(t.ref)}</text></g>`));
     }
     for (const r of layout.runways || []) {
       const parts = r.id.split('/');
@@ -767,7 +849,8 @@
         const [x, y] = V.xy(thr), [ox, oy] = V.xy(other);
         const dx = x - ox, dy = y - oy, L = Math.hypot(dx, dy) || 1;
         const lx = x + dx / L * 13, ly = y + dy / L * 13;
-        labs.push(ns(lx, ly, `<text text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="800" fill="var(--text)" stroke="var(--gc-halo)" stroke-width="2.6" paint-order="stroke">${esc(num)}</text>`));
+        const fs = 11, h = 16, w = Math.max(20, num.length * 8.2 + 8);
+        labs.push(ns(lx, ly, `<g><rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3.5" fill="#121820" fill-opacity="0.92" stroke="#fff" stroke-width="0.95"/><text text-anchor="middle" dominant-baseline="central" y="0.3" font-size="${fs}" font-weight="800" fill="#fff">${esc(num)}</text></g>`));
       }
     }
     return labs;
@@ -917,6 +1000,11 @@
       if (!pointers.size) {
         drag = null;
         if (wasPinch) { rerender(); return; }
+        if (moved) {
+          clearTimeout(wheelTimer);
+          wheelTimer = setTimeout(() => rerender(), 160);
+          return;
+        }
         if (!moved) {
           const ids = idsFromEvent(e);
           if (ids.length) {
@@ -957,7 +1045,7 @@
       `<button type="button" class="gc-chip${ui.filter[k] ? ' on' : ''}" data-f="${k}"><b style="background:${color}"></b>${label} ${n}</button>`;
 
     if (!g) {
-      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・山口宇部・広島・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
+      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・山口宇部・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
       bindChrome(el);
       return;
     }
