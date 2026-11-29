@@ -177,6 +177,49 @@
   let ctxFn = () => ({ airports: [] });
 
   // ---------------------------------------------------------------- 評価
+  // 滑走路番号×10°（05→050、16L→160、34R→340）。冊子（Wind Component Table_RWY別）と同じ磁方位。
+  function rwyTableMag(rwy) {
+    const n = parseInt(String(rwy?.id ?? ''), 10);
+    if (!Number.isFinite(n)) return null;
+    return norm(n * 10);
+  }
+  // 風向（磁）を 10° に丸める。ちょうど 5°（例 335）は両隣を返し、呼び出し側で厳しい方を使う。
+  function nearestWindTens(dirMag) {
+    const d = norm(dirMag);
+    const n = d / 10;
+    const lo = Math.floor(n + 1e-12);
+    const frac = n - lo;
+    const rLo = norm(lo * 10);
+    const rHi = norm((lo + 1) * 10);
+    if (frac < 0.5 - 1e-9) return [rLo];
+    if (frac > 0.5 + 1e-9) return [rHi];
+    return rLo === rHi ? [rLo] : [rLo, rHi];
+  }
+  function officialCandidates(w, mv, tableRwy) {
+    const toMag = (d) => (w.ref === 'true' ? norm(d - mv.deg) : norm(d));
+    if (w.dir === 'VRB') return Array.from({ length: 19 }, (_, i) => ({ mag: null, th: i * 10, a: i * 10, row: i }));
+    const seen = new Set();
+    const mags = [];
+    const add = (dir) => { for (const t of nearestWindTens(dir)) { if (!seen.has(t)) { seen.add(t); mags.push(t); } } };
+    if (w.vfrom != null) {
+      const a0 = toMag(w.vfrom), span = norm(w.vto - w.vfrom);
+      for (let i = 0; i <= Math.floor(span); i++) add(norm(a0 + i));
+      add(toMag(w.vto));
+    } else add(toMag(w.dir));
+    return mags.map((m) => { const th = norm(m - tableRwy), a = fold(th), row = Math.round(a / 10); return { mag: m, th, a, row }; });
+  }
+  function pickWorst(lim, cands, use, viaCellAt) {
+    let worst = null;
+    for (const cand of cands) {
+      const cell = viaCellAt ? cellAt(lim, cand.th) : Object.assign({}, rowCell(lim, cand.row), { between: false, rows: [cand.row * 10] });
+      const ratio = use / cell.v;
+      if (!worst || ratio > worst.ratio + 1e-12 || (Math.abs(ratio - worst.ratio) <= 1e-12 && cell.v < worst.cell.v)) {
+        worst = { th: cand.th, a: cand.a, cell, ratio, row: cand.row, mag: cand.mag };
+      }
+    }
+    return worst;
+  }
+
   function evaluate(lim, rwy, w, mv) {
     if (!w || w.spd == null || !Number.isFinite(w.spd)) return null;
     const use = w.gust != null && Number.isFinite(w.gust) && w.gust > w.spd ? w.gust : w.spd;
@@ -184,17 +227,37 @@
     const res = { use, usedGust: use !== w.spd, magDir: w.dir === 'VRB' ? null : toMag(w.dir) };
     if (!lim.permitted) { res.state = 'ng'; res.msg = '離着陸不可の条件'; return res; }
     if (use === 0) { res.state = 'ok'; res.msg = '静穏'; return res; }
-    let ths;
-    if (w.dir === 'VRB') ths = Array.from({ length: 181 }, (_, i) => i);
-    else if (w.vfrom != null) { const a0 = toMag(w.vfrom), span = norm(w.vto - w.vfrom); ths = Array.from({ length: Math.floor(span) + 1 }, (_, i) => norm(a0 + i - rwy.mag)); ths.push(norm(toMag(w.vto) - rwy.mag)); }
-    else ths = [norm(res.magDir - rwy.mag)];
-    let worst = null;
-    for (const th of ths) { const c = cellAt(lim, th); const ratio = use / c.v; if (!worst || ratio > worst.ratio) worst = { th, a: fold(th), cell: c, ratio }; }
-    res.worst = worst;
+
+    // 精密：AIP 真方位−偏差（1°）、行の間は厳しい方（従来どおり。表示・注意判定用）
+    let thsP;
+    if (w.dir === 'VRB') thsP = Array.from({ length: 181 }, (_, i) => ({ th: i, a: i, row: Math.round(i / 10) }));
+    else if (w.vfrom != null) {
+      const a0 = toMag(w.vfrom), span = norm(w.vto - w.vfrom);
+      thsP = Array.from({ length: Math.floor(span) + 1 }, (_, i) => { const th = norm(a0 + i - rwy.mag); return { th, a: fold(th), row: Math.round(fold(th) / 10) }; });
+      const thE = norm(toMag(w.vto) - rwy.mag); thsP.push({ th: thE, a: fold(thE), row: Math.round(fold(thE) / 10) });
+    } else { const th = norm(res.magDir - rwy.mag); thsP = [{ th, a: fold(th), row: Math.round(fold(th) / 10) }]; }
+    const preciseWorst = pickWorst(lim, thsP, use, true);
+    const preciseState = use > preciseWorst.cell.v ? 'ng' : 'ok';
+
+    // 判定：冊子と同じく滑走路番号×10°と、風向を 10° に丸めた値（ちょうど 5° は厳しい方）
+    const tableRwy = rwyTableMag(rwy);
+    const officialCands = tableRwy != null ? officialCandidates(w, mv, tableRwy) : thsP;
+    const officialWorst = pickWorst(lim, officialCands, use, false);
+    const officialState = use > officialWorst.cell.v ? 'ng' : 'ok';
+
+    res.worst = officialWorst;
+    res.precise = { state: preciseState, worst: preciseWorst };
+    res.tableRwy = tableRwy;
+    res.tableRows = officialWorst ? [officialWorst.row * 10] : [];
     if (res.magDir != null) { const t = (norm(res.magDir - rwy.mag) * Math.PI) / 180; res.hw = use * Math.cos(t); res.xw = use * Math.abs(Math.sin(t)); res.xwSide = Math.sin(t) >= 0 ? 'R' : 'L'; res.angle = fold(res.magDir - rwy.mag); }
-    const c = worst.cell;
-    res.state = use > c.v ? 'ng' : 'ok';
-    res.msg = `許容 ${c.text}kt（${w.dir === 'VRB' ? '全周で最も厳しい角度 ' : ''}${Number.isInteger(+worst.a.toFixed(1)) ? worst.a.toFixed(0) : worst.a.toFixed(1)}°${c.between ? `→表の ${c.rows.join('°/')}° の厳しい方` : ''}・${MARKS[c.mark]?.label || ''}${c.col && c.col !== 'fo' ? `・${COL_LABEL[c.col]}` : ''}）`;
+    const c = officialWorst.cell;
+    const aTxt = Number.isInteger(+officialWorst.a.toFixed(1)) ? officialWorst.a.toFixed(0) : officialWorst.a.toFixed(1);
+    res.msg = `許容 ${c.text}kt（${w.dir === 'VRB' ? '全周で最も厳しい角度 ' : ''}${aTxt}°・${MARKS[c.mark]?.label || ''}${c.col && c.col !== 'fo' ? `・${COL_LABEL[c.col]}` : ''}）`;
+    if (officialState === 'ng') res.state = 'ng';
+    else if (preciseState === 'ng') {
+      res.state = 'chk';
+      res.caution = `滑走路番号×10°の表では OK／正確な磁方位（${Number(rwy.mag).toFixed(1)}°M）で計算すると許容 ${preciseWorst.cell.v}kt を超える`;
+    } else res.state = 'ok';
     return res;
   }
 
@@ -263,16 +326,17 @@
       const box = (name, c) => `<div class="wl-sum"><span class="wl-lk">${name}</span><span class="wl-lv m-${markCls(c)}">${esc(c.text)}<small>kt</small></span>${tag(c)}</div>`;
       summary = `<div class="wl-sums">${box('真横 90°', c90)}${box('真後ろ 180°', c180)}${box('正面 0°', c0)}</div>
         <div class="hint wl-small">使用列：${esc(lim.tableName)} ／ ${lim.cols.map((c) => esc(COL_LABEL[c])).join(' と ')}${lim.cols.length > 1 ? '（厳しい方）' : ''}${lim.fo ? ` ／ 副操縦士操縦：横風 ${lim.fo.xw}kt（RWYCC 90° 値 ${lim.fo.xw90} の 1/2）・背風 ${lim.fo.tw}kt で計算（${esc(FO.ref)}）` : ''}</div>`;
-      const hiRows = ev?.worst ? ev.worst.cell.rows : (ev?.angle != null ? [Math.round(ev.angle / 10) * 10] : []);
+      const hiRows = ev?.tableRows?.length ? ev.tableRows : (ev?.worst ? ev.worst.cell.rows : (ev?.angle != null ? [Math.round(ev.angle / 10) * 10] : []));
       const rows = []; for (let r = 0; r <= 18; r++) {
         const c = rowCell(lim, r), a = r * 10;
         const dirs = a === 0 ? d3(rwy.mag) : a === 180 ? d3(rwy.mag + 180) : `${d3(rwy.mag - a)} ／ ${d3(rwy.mag + a)}`;
         rows.push(`<tr class="${hiRows.includes(a) ? 'cur' : ''}${a > 90 ? ' tail' : ''}"><td>${a}°</td><td class="m-${markCls(c)}">${esc(c.text)}</td><td>${dirs}</td></tr>`);
       }
       table = `<table class="wl-tbl"><thead><tr><th>機首から</th><th>許容 kt</th><th>風向（磁）左 ／ 右</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-        <p class="hint wl-small">印：<b class="m-nl">*</b> 制限なし（80 と表示）・<b class="m-t">T</b> 背風制限（15kt、CAT II/Autoland は 10kt）・<b class="m-e">E</b> エンジン制限・<b class="m-h">H</b> 向かい風 30kt 制限・印なし＝横風制限（RCAM）${lim.fo ? '・<b class="m-f">F</b> 副操縦士操縦の条件（OM）からアプリで計算（小数切り捨て）' : ''}。許容風速は gust 含む。表にない角度は安全側（制限が厳しい方）で判定（アプリ独自）。</p>`;
+        <p class="hint wl-small">印：<b class="m-nl">*</b> 制限なし（80 と表示）・<b class="m-t">T</b> 背風制限（15kt、CAT II/Autoland は 10kt）・<b class="m-e">E</b> エンジン制限・<b class="m-h">H</b> 向かい風 30kt 制限・印なし＝横風制限（RCAM）${lim.fo ? '・<b class="m-f">F</b> 副操縦士操縦の条件（OM）からアプリで計算（小数切り捨て）' : ''}。許容風速は gust 含む。判定は風向を 10° に丸めて表の行を引きます。正確な角度が行の間にあり、その計算が表より厳しいときは注意を表示します。</p>`;
     }
-    const evBox = ev ? `<div class="wl-result ${ev.state}"><div class="wl-rhead">${ev.state === 'ok' ? 'OK' : 'NG'}</div><div class="wl-rbody"><div>${esc(ev.msg)}</div>${ev.hw != null ? `<div>${ev.hw >= 0 ? '向かい風' : '背風'} ${Math.abs(ev.hw).toFixed(1)}kt ／ 横風 ${ev.xw.toFixed(1)}kt（${ev.xwSide === 'R' ? '右' : '左'}から）</div>` : ''}<div class="hint wl-small">${ev.magDir != null ? `風向 ${d3(ev.magDir)}°M（機首から ${ev.angle.toFixed(1)}°）・` : '風向 VRB（全周の最悪値で判定）・'}${ev.usedGust ? `最大風速 ${ev.use}kt で判定（${REV.om} 3-7-1(2)②）` : `${ev.use}kt で判定`}${w.vfrom != null ? '・変動範囲内の最悪値' : ''}</div></div></div>` : '<div class="wl-result none"><div class="wl-rbody hint">風を入力すると判定します</div></div>';
+    const evHead = ev.state === 'ok' ? 'OK' : ev.state === 'chk' ? '⚠ OK' : 'NG';
+    const evBox = ev ? `<div class="wl-result ${ev.state}"><div class="wl-rhead">${evHead}</div><div class="wl-rbody"><div>${esc(ev.msg)}</div>${ev.hw != null ? `<div>${ev.hw >= 0 ? '向かい風' : '背風'} ${Math.abs(ev.hw).toFixed(1)}kt ／ 横風 ${ev.xw.toFixed(1)}kt（${ev.xwSide === 'R' ? '右' : '左'}から）</div>` : ''}${ev.caution ? `<div class="wl-caution">${esc(ev.caution)}</div>` : ''}<div class="hint wl-small">${ev.magDir != null ? `風向 ${d3(ev.magDir)}°M（機首から ${ev.angle.toFixed(1)}°）・` : '風向 VRB（全周の最悪値で判定）・'}${ev.usedGust ? `最大風速 ${ev.use}kt で判定（${REV.om} 3-7-1(2)②）` : `${ev.use}kt で判定`}${w.vfrom != null ? '・変動範囲内の最悪値' : ''}</div></div></div>` : '<div class="wl-result none"><div class="wl-rbody hint">風を入力すると判定します</div></div>';
 
     root.innerHTML = `
       <div class="wl-sel">
@@ -297,7 +361,7 @@
             <label>方位<select id="wl-ref"><option value="true"${w?.ref === 'true' ? ' selected' : ''}>真（気象電文）</option><option value="mag"${w?.ref !== 'true' ? ' selected' : ''}>磁（ATIS/TWR）</option></select></label>
           </div>
           <div class="row"><button type="button" class="btn" id="wl-metar"${metarW ? '' : ' disabled'}>最新 METAR を入れる</button><button type="button" class="btn" id="wl-clear">クリア</button></div>
-          <p class="hint wl-small">気象電文の風は真方位、それ以外は磁方位（${REV.om} 3-7-1(2)③）。真方位は偏差 ${esc(mv.text)} で磁方位に直して判定。VRB は全周、dddVddd は範囲内の最悪値。</p>
+          <p class="hint wl-small">気象電文の風は真方位、それ以外は磁方位（${REV.om} 3-7-1(2)③）。判定は滑走路番号×10°（05→050°、16L→160°）と、風向を 10° に丸めた値で表を引きます（METAR は真方位を偏差 ${esc(mv.text)} で磁方位に直してから丸める。ちょうど 5° は許容が厳しい方）。Tower / ATIS は通常すでに 10°。正確な磁方位（AIP の真方位−偏差）での計算が表より厳しいときは注意を表示します。VRB は全周、dddVddd は範囲内の最悪値。</p>
           ${evBox}
         </div>
         ${table}
@@ -311,8 +375,8 @@
         <li>確認のタイミング：離陸＝Take-off Clearance 時の風、着陸＝Landing Clearance 時の風。超えていても 500ft AFE までに再確認して以内なら進入継続可（${REV.om} S3-7）。飛行場対空援助業務の飛行場は「Runway is clear」の時。</li>
         <li>横風成分は平均風速、最大風速の通報があればその値（${REV.om} 3-7-1(2)②）。Autoland の風は Tower 通報の Surface Wind 基準（${REV.aom} LIM-AFS）。Flysmart では突風値を平均風の欄に入力。</li>
         <li>離着陸できない深さ：Dry snow 100mm・Wet snow 30mm・Slush / Standing water 13mm（1区分でも超えれば不可）。</li>
-        <li>滑走路別の冊子（Wind Component Table_RWY別 REV1）もありますが、ここでは相対角の表と滑走路の磁方位（AIP の真方位−磁気偏差）から求めています。</li>
-        <li>表にない角度（10° の間）は両隣の行の厳しい方で判定（アプリ独自）。</li>
+        <li>判定は Wind Component Table_RWY別と同じく、滑走路番号×10°（磁）と、風向を 10° に丸めた値で相対角の表を引きます（05→050°、16L→160°、34R→340°）。</li>
+        <li>画面の滑走路磁方位（AIP の真方位−磁気偏差、1°）と、表にない角度で両隣の厳しい方を使う計算も並行して出しています。判定は 10° の表に合わせ、精密計算の方が厳しいときだけ注意を表示します（アプリが冊子で OK の風を NG にしないため）。</li>
         <li>Route Manual の空港別の制限は未確認です。</li>
       </ul><p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} ／ ${REV.om} ／ ${REV.oen050} ／ ${REV.oen104}（Attention All Crew）。改訂時は見直しが必要。</p></details>`;
 
@@ -334,5 +398,5 @@
     q('wl-clear').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: st.icao }; render(); };
   }
   function setup(fn) { ctxFn = fn; }
-  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, WCT };
+  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, WCT };
 })();
