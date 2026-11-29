@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.49';
+  const APP_VERSION = '1.9.50';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -394,10 +394,19 @@
     const meta = $('charts-meta'), catsNav = $('chart-cats'), itemsNav = $('chart-items'), vbox = $('chart-variants'), body = $('chart-body');
     catsNav.innerHTML = ''; itemsNav.innerHTML = ''; vbox.innerHTML = ''; body.innerHTML = '';
     if (state.pack?.manifest?.packId !== chartsPackId) { for (const k of Object.keys(frameIdx)) delete frameIdx[k]; for (const k of Object.keys(radarSelTime)) delete radarSelTime[k]; chartsPackId = state.pack?.manifest?.packId; }
-    // WX の最初のサブタブ＝BRIEF（旧・独立タブ）。最後に選んだサブタブは従来どおり覚えている。初めて開いた時の既定は BRIEF
-    const cats = [{ id: 'brief', label: 'BRIEF' }, ...chartCats(), { id: 'alttrend', label: 'ALT TREND' }];
+    // WX のサブタブは明示的に2行（幅による折り返しに頼らない）。1行目＝BRIEF と ALT TREND、2行目＝地上天気図〜AIRPORT（パックの分類順のまま）。最後に選んだサブタブは従来どおり覚えている。初めて開いた時の既定は BRIEF
+    const row1 = [{ id: 'brief', label: 'BRIEF' }, { id: 'alttrend', label: 'ALT TREND' }];
+    const row2 = chartCats();
+    const cats = [...row1, ...row2];
     let cat = cats.find((c) => c.id === chartSel.cat) || cats[0];
-    cats.forEach((c) => catsNav.appendChild(chip(c.label, c === cat, () => { chartSel.cat = c.id; saveSel(); renderCharts(); })));
+    const addCatRow = (items) => {
+      const row = document.createElement('div');
+      row.className = 'chart-cats-row';
+      items.forEach((c) => row.appendChild(chip(c.label, c === cat, () => { chartSel.cat = c.id; saveSel(); renderCharts(); })));
+      catsNav.appendChild(row);
+    };
+    addCatRow(row1);
+    addCatRow(row2);
     const isBrief = cat.id === 'brief';
     $('brief-pane').hidden = !isBrief; meta.hidden = isBrief;
     if (isBrief) { meta.innerHTML = ''; renderBrief(); return; }

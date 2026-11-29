@@ -140,7 +140,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 
 
 ## ALT TREND（WX のサブタブ：人気の巡航高度）
-- 画面は英語のみ（KANTO-KYUSHU / KANTO-KINKI / JAPAN SEA × WB/EB、1H/2H/3H、FLIGHTS）。WX のサブタブは折り返して全部見える配置。
+- 画面は英語のみ（KANTO-KYUSHU / KANTO-KINKI / JAPAN SEA × WB/EB、1H/2H/3H、FLIGHTS）。WX のサブタブは明示的に2行（1行目 BRIEF と ALT TREND、2行目 地上天気図〜AIRPORT）を1つのピルグループにまとめ、横スクロールせず全部見える。一段下（ASAS/FSAS、予想時刻、1H/2H/3H など）は小さいセグメントとして区別する。
 - 集計は箱の常駐プロセス `scripts/alt_trend.py --loop`（通常の Python。モデル・LLM は呼ばない。認証なし）が約5分ごとに作る。
   - 取得: adsb.fi opendata v3（半径250NM を4地点、1.5秒間隔）。失敗した地点だけ adsb.lol（無鍵は1日500回なので上限150回）。失敗が続けば指数バックオフ（最大30分）。
   - 巡航: 気圧高度 > FL200、|VS| ≤ 500fpm、GS ≥ 200kt、MCP 高度が出ていれば現在高度から700ft以内。FL は1000ft単位に四捨五入。同じ高度で4分以上（2スナップショット以上）続いた便だけ。1便は同じ FL で1回だけ数える。

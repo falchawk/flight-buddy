@@ -174,10 +174,55 @@ label.block{margin-top:14px}
 .chips-scroll{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px;margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}
 .chips-scroll::-webkit-scrollbar{display:none}
 .chips-scroll .chip{flex:none}
-/* WX のサブタブ：横スクロールせず全部見える（折り返し。狭い画面では文字を小さく） */
-.chips-wrap{gap:4px;margin-top:8px}
-.chips-wrap .chip{flex:1 1 auto;padding:7px 5px;font-size:11px;line-height:1.2;white-space:nowrap;text-align:center}
-@media (min-width:480px){.chips-wrap{gap:8px}.chips-wrap .chip{padding:8px 14px;font-size:13.5px}}
+/* WX のサブタブ：明示的な2行（1行目 BRIEF / ALT TREND、2行目 地上天気図〜AIRPORT）を1つのピルグループにまとめる。横スクロールせず 390px 以上で全部見える */
+#chart-cats.chips-wrap{
+  display:flex;flex-direction:column;flex-wrap:nowrap;gap:2px;
+  margin:8px 0 10px;padding:3px;width:100%;box-sizing:border-box;
+  background:var(--bg-card);border:.5px solid var(--line-strong);border-radius:16px;
+  box-shadow:var(--shadow);
+}
+#chart-cats .chart-cats-row{display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;width:100%;min-width:0}
+#chart-cats .chart-cats-row:empty{display:none}
+#chart-cats .chip{
+  flex:1 1 0;min-width:0;padding:5px 0;font-size:10px;font-weight:600;
+  letter-spacing:-.03em;line-height:1.15;white-space:normal;text-wrap:balance;
+  word-break:normal;overflow-wrap:normal;text-align:center;overflow:hidden;
+  background:transparent;color:var(--text);border-radius:999px;
+}
+#chart-cats .chip.active{background:var(--accent);color:var(--on-accent)}
+/* 760px〜（本文幅が広がる／上限820px）：長いラベルも1行で収める */
+@media (min-width:760px){
+  #chart-cats.chips-wrap{gap:4px;padding:5px}
+  #chart-cats .chart-cats-row{gap:4px}
+  #chart-cats .chip{padding:7px 2px;font-size:12px;letter-spacing:-.02em;white-space:nowrap;text-wrap:nowrap}
+}
+
+/* WX の一段下（ASAS/FSAS、24時間後/48時間後、1H/2H/3H など）：一段低いセグメント。小さく、少し内側、凹んだ背景 */
+#tab-wx #chart-items.chips-sub,
+#tab-wx #chart-variants .vchips,
+#tab-wx .alttrend .at-chips{
+  margin:0 12px 6px;padding:2px;gap:2px;
+  background:var(--bg-inset);border:.5px solid var(--line);border-radius:10px;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.08);
+}
+#tab-wx #chart-items.chips-sub{margin-top:0}
+#tab-wx #chart-items .chip,
+#tab-wx #chart-variants .vchips .chip,
+#tab-wx .alttrend .at-chips .chip{
+  flex:1 1 auto;padding:5px 8px;font-size:11.5px;font-weight:600;line-height:1.2;
+  background:transparent;color:var(--text-dim);border-radius:8px;text-align:center;
+}
+#tab-wx #chart-items .chip.active,
+#tab-wx #chart-variants .vchips .chip.active,
+#tab-wx .alttrend .at-chips .chip.active{
+  background:var(--seg-bg);color:var(--seg-fg);box-shadow:0 1px 2px rgba(0,0,0,.12);
+}
+#tab-wx #chart-variants{margin:0 12px 4px}
+#tab-wx #chart-variants .vchips,
+#tab-wx #chart-variants .sel-step{margin-left:0;margin-right:0}
+#tab-wx #chart-variants .sel-step{margin-top:4px;margin-bottom:4px}
+#tab-wx #chart-variants select{font-size:13px;margin:4px 0}
+#tab-wx .alttrend .at-chips{margin:8px 12px 8px}
 /* サブ項目・期間・テーマはセグメント風 */
 .chips-sub,#notam-period,.vchips{display:flex;flex-wrap:wrap;gap:2px;background:var(--bg-elev);border-radius:12px;padding:3px;margin:8px 0}
 .chips-sub .chip,#notam-period .chip .chip,.vchips .chip{flex:1 1 auto;background:transparent;color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;text-align:center}
