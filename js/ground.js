@@ -646,7 +646,7 @@
     return { x: 0, y: 0, s: zoomView || 1 };
   }
   // 配置計画（検証用にも使う）。拡大時は画面内の OSM named ref を落とさない。交差点には置かない。
-  // 長い／曲がった誘導路は複数箇所に置き、まずは画面中央に近い位置を優先する。
+  // 基本は誘導路ごとに1つ（画面中央に最も近い位置）。画面の長い辺の約60%を超えるときだけ最大2つ、同一名は約200px以上離す。
   function taxiLabelPlan(V, layout, zoomView) {
     const zv = zoomParts(zoomView);
     const s = zv.s, tx = zv.x, ty = zv.y;
@@ -677,8 +677,8 @@
       return [w * c + h * sn, w * sn + h * c];
     };
     const pillSize = (ref, fs) => {
-      const h = fs + 6;
-      const w = Math.max(h, ref.length * fs * 0.74 + 9);
+      const h = fs + 5;
+      const w = Math.max(h, ref.length * fs * 0.72 + 7);
       return { w, h };
     };
     const cands = taxiCandidates(layout).filter((t) => lodKeep(t, showAll));
@@ -689,7 +689,7 @@
     });
     const placed = [];
     const minClear = 22;
-    const fonts = showAll ? [13, 11.5, 10] : [15, 13];
+    const fonts = showAll ? [12, 10.5, 9.5] : [12.5, 11];
     const collectFor = (t) => {
       const samples = [];
       let visM = 0;
@@ -717,18 +717,25 @@
         }
       }
       if (!samples.length) return null;
-      const visPx = visM / Math.max(0.5, mpp);
-      const spacingPx = isBaseRef(t.ref) ? 110 : 130;
-      let wantN = Math.max(1, Math.min(isBaseRef(t.ref) ? 6 : 4, Math.floor(visPx / spacingPx) + 1));
-      if (visM >= 450 && wantN < 2) wantN = 2;
-      if (visM >= 900 && isBaseRef(t.ref) && wantN < 3) wantN = 3;
+      // 画面上の見える長さ（頂点が枠内の辺）
+      let visPx = 0;
+      for (const way of t.ways) {
+        for (let i = 0; i < way.length - 1; i++) {
+          const a = toScreen(way[i]), b = toScreen(way[i + 1]);
+          const inA = a[0] >= -20 && a[0] <= V.W + 20 && a[1] >= -20 && a[1] <= V.H + 20;
+          const inB = b[0] >= -20 && b[0] <= V.W + 20 && b[1] >= -20 && b[1] <= V.H + 20;
+          if (inA || inB) visPx += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }
+      }
+      const span = Math.max(V.W, V.H);
+      const wantN = visPx > span * 0.6 ? 2 : 1;
       const preferred = samples.filter((sm) => sm.clear >= minClear);
       const pool = (preferred.length ? preferred : samples).slice();
-      return { t, samples, pool, wantN, visM };
+      return { t, samples, pool, wantN, visM, visPx };
     };
     const tryAt = (ref, sx, sy, fs, deg, clear) => {
-      const h = fs + 6;
-      const w = Math.max(h, ref.length * fs * 0.74 + 9);
+      const h = fs + 5;
+      const w = Math.max(h, ref.length * fs * 0.72 + 7);
       const [bw, bh] = boxOf(w, h, deg);
       if (collide(sx, sy, bw + 2, bh + 2)) return null;
       return { sx, sy, fs, w, h, bw, bh, deg, clear };
@@ -750,7 +757,7 @@
       if (!allowForce) return null;
       const fs = fontsTry[fontsTry.length - 1];
       const { w, h, bw, bh, deg: d2 } = (() => {
-        const h = fs + 6, w = Math.max(h, ref.length * fs * 0.74 + 9);
+        const h = fs + 5, w = Math.max(h, ref.length * fs * 0.72 + 7);
         const [bw, bh] = boxOf(w, h, deg);
         return { w, h, bw, bh, deg };
       })();
@@ -785,13 +792,13 @@
       if (!hit && byCenter[0]) hit = attempt(t.ref, byCenter[0], fonts, true);
       if (hit) commit(t, hit);
     }
-    // 2本目以降：長い誘導路の繰り返し（衝突するなら増やさない）
+    // 2本目：画面の長い辺の約60%を超える誘導路のみ。同一名は約200px以上離す。衝突するなら増やさない。
+    const minSep = 200;
     for (const job of jobs) {
       const { t, pool, wantN } = job;
       if (wantN <= 1) continue;
       const mine = placed.filter((p) => p.ref === t.ref);
       if (!mine.length) continue;
-      const minSep = isBaseRef(t.ref) ? 90 : 100;
       const farEnough = (sm) => mine.every((q) => Math.hypot(sm.sx - q.sx, sm.sy - q.sy) >= minSep);
       const rest = pool.filter(farEnough).sort((a, b) => {
         const ca = a.clear >= minClear ? 0 : 1, cb = b.clear >= minClear ? 0 : 1;
@@ -801,27 +808,12 @@
         return db - da;
       });
       for (const sm of rest) {
-        if (mine.length >= wantN) break;
+        if (mine.length >= 2) break;
         if (!farEnough(sm)) continue;
         const hit = attempt(t.ref, sm, fonts, false);
         if (hit) {
           const rec = commit(t, hit);
           if (rec) mine.push(rec);
-        }
-      }
-      // 長い幹線でもう1つ欲しいのに衝突で足りないときは、間隔を少し緩めて1つ足す
-      if (mine.length < 2 && wantN >= 2) {
-        const lo = 68;
-        const rest2 = pool.filter((sm) => mine.every((q) => Math.hypot(sm.sx - q.sx, sm.sy - q.sy) >= lo))
-          .sort((a, b) => {
-            const da = Math.min(...mine.map((q) => Math.hypot(a.sx - q.sx, a.sy - q.sy)));
-            const db = Math.min(...mine.map((q) => Math.hypot(b.sx - q.sx, b.sy - q.sy)));
-            return db - da || b.clear - a.clear;
-          });
-        for (const sm of rest2) {
-          if (sm.clear < minClear / 2) continue;
-          const hit = attempt(t.ref, sm, fonts, true);
-          if (hit) { commit(t, hit); break; }
         }
       }
     }
@@ -834,8 +826,8 @@
     for (const t of taxiLabelPlan(V, layout, zoomView)) {
       const rot = (t.deg || 0).toFixed(1);
       const fs = t.fs;
-      const h = t.h || (fs + 6);
-      const w = t.w || Math.max(h, t.ref.length * fs * 0.74 + 9);
+      const h = t.h || (fs + 5);
+      const w = t.w || Math.max(h, t.ref.length * fs * 0.72 + 7);
       const rx = Math.min(4, h / 2);
       labs.push(ns(t.x, t.y, `<g transform="rotate(${rot})"><rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx.toFixed(1)}" fill="#121820" fill-opacity="0.92" stroke="#fff" stroke-width="0.95"/><text text-anchor="middle" dominant-baseline="central" y="0.3" font-size="${fs}" font-weight="800" fill="#fff">${esc(t.ref)}</text></g>`));
     }
@@ -1035,7 +1027,9 @@
 
   function render(el, pack, ctx) {
     lastPack = pack; lastEl = el; lastCtx = ctx;
-    const airports = (ctx && ctx.airports) || [];
+    // 地上図から外した空港（OSM に誘導路名が無く、ユーザーが削除を指定）。SETTINGS / WX には残す。
+    const GROUND_SKIP = new Set(['RJDC', 'RJOA']);
+    const airports = ((ctx && ctx.airports) || []).filter((i) => !GROUND_SKIP.has(i));
     const names = (ctx && ctx.names) || {};
     if (!ui.icao || !airports.includes(ui.icao)) ui.icao = airports[0] || ui.icao;
     const icao = ui.icao;
@@ -1045,7 +1039,7 @@
       `<button type="button" class="gc-chip${ui.filter[k] ? ' on' : ''}" data-f="${k}"><b style="background:${color}"></b>${label} ${n}</button>`;
 
     if (!g) {
-      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・山口宇部・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
+      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
       bindChrome(el);
       return;
     }

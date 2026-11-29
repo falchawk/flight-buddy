@@ -73,8 +73,10 @@ check('overview only base names', ovExtra.length === 0, ovExtra.length ? `leaked
 check('overview has R, G, H', ['R', 'G', 'H'].every((r) => ovSet.has(r)), `missing ${['R','G','H'].filter((r)=>!ovSet.has(r)).join(',') || 'none'}`);
 check('overview omits H1 H2', !ovSet.has('H1') && !ovSet.has('H2'), `H1=${ovSet.has('H1')} H2=${ovSet.has('H2')}`);
 check('overview places all base', ovMissingBase.length === 0, ovMissingBase.length ? `missing ${ovMissingBase.join(',')}` : `${base.length} base`);
-const ovA = (overview.plan || []).filter((p) => p.ref === 'A').length;
-check('overview repeats long A', ovA >= 2, `A labels=${ovA}`);
+const ovCounts = {};
+for (const r of overview.placed) ovCounts[r] = (ovCounts[r] || 0) + 1;
+const ovMax = Math.max(0, ...Object.values(ovCounts));
+check('overview at most 2 per TWY', ovMax <= 2, `max=${ovMax} ${Object.entries(ovCounts).filter(([,n])=>n>1).map(([k,n])=>k+'x'+n).join(',')||'all 1'}`);
 
 // 最大拡大相当：空港全体を高解像度キャンバスに（mpp≈2m/px, zoom=1 → showAll because mpp<=11.5）
 const maxCov = G.labelCoverage(layout, 2.0, 1);
@@ -82,8 +84,10 @@ const maxSet = new Set(maxCov.placed);
 const maxMissing = all.filter((r) => !maxSet.has(r));
 const maxUnique = new Set(maxCov.placed);
 check('max zoom places every named TWY', maxMissing.length === 0, maxMissing.length ? `missing ${maxMissing.join(',')}` : `${maxUnique.size}/${all.length} (${maxCov.placed.length} labels)`);
-const maxA = (maxCov.plan || []).filter((p) => p.ref === 'A').length;
-check('max zoom repeats long A', maxA >= 3, `A labels=${maxA}`);
+const maxCounts = {};
+for (const r of maxCov.placed) maxCounts[r] = (maxCounts[r] || 0) + 1;
+const maxPer = Math.max(0, ...Object.values(maxCounts));
+check('max zoom at most 2 per TWY', maxPer <= 2, `max=${maxPer} A=${maxCounts.A||0}`);
 
 // 交差点から離れていること（長い誘導路）
 const tooClose = [];
@@ -93,6 +97,28 @@ for (const t of maxCov.plan) {
   if (longEnough && (t.clear == null || t.clear < 18)) tooClose.push(`${t.ref} clear=${t.clear}`);
 }
 check('max zoom labels away from junctions (L>=80m)', tooClose.length === 0, tooClose.length ? tooClose.slice(0, 15).join('; ') : `cleared ${maxCov.plan.filter(p=>p.clear>=18).length}/${maxCov.plan.length}`);
+
+function sameNameTooClose(plan, minPx) {
+  const by = {};
+  for (const p of plan || []) {
+    (by[p.ref] ||= []).push(p);
+  }
+  const close = [];
+  for (const [ref, arr] of Object.entries(by)) {
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        const d = Math.hypot(arr[i].x - arr[j].x, arr[i].y - arr[j].y);
+        if (d < minPx) close.push(`${ref} d=${d.toFixed(0)}`);
+      }
+    }
+  }
+  return close;
+}
+// labelCoverage uses zoomS=1, so plan x,y are screen pixels
+const closeOv = sameNameTooClose(overview.plan, 200);
+check('overview same-name spacing >=200px', closeOv.length === 0, closeOv.join('; ') || 'ok');
+const closeMax = sameNameTooClose(maxCov.plan, 200);
+check('max zoom same-name spacing >=200px', closeMax.length === 0, closeMax.join('; ') || 'ok');
 
 console.log('RJTT named TWYs (' + all.length + '): ' + all.join(' '));
 console.log('overview placed: ' + overview.placed.sort().join(' '));

@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.55';
+  const APP_VERSION = '1.9.56';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -58,9 +58,14 @@
   const countryJa = (c) => COUNTRY_JA[c] || c || '不明';
   // 画面に出す順は旧版と同じ北→南（緯度が高い方が先、同じなら経度が大きい＝東が先）。手動の並べ替えはしない
   const apPos = (icao) => { const a = airportInfo(icao), p = apIdx(icao); return { lat: a?.lat ?? p?.lat ?? -999, lon: a?.lon ?? p?.lon ?? -999 }; };
+  // 空港の表示順（SETTINGS も同じ）：北→南、同緯度は東→西、それでも同じなら ICAO。座標が無い空港は末尾。
+  function airportOrder(x, y) {
+    const a = apPos(x), b = apPos(y);
+    return (b.lat - a.lat) || (b.lon - a.lon) || x.localeCompare(y);
+  }
   function mainAirports() {
     const l = (state.airports && state.airports.length) ? state.airports : DEFAULT_MAIN_AIRPORTS;
-    return [...l].sort((x, y) => { const a = apPos(x), b = apPos(y); return (b.lat - a.lat) || (b.lon - a.lon) || x.localeCompare(y); });
+    return [...l].sort(airportOrder);
   }
   const packHas = (icao) => !state.pack || (state.pack.manifest.airports || []).includes(icao);
   const loaded = (icao) => !!state.pack?.loadedAirports?.has(icao);
@@ -85,13 +90,9 @@
   }
   // この端末がダウンロードする空港＝SETTINGS で選んだ空港＋DUTY の区間の空港
   const wantedAirports = () => [...new Set([...mainAirports(), ...dutyAirports()])];
-  // 画面に出す空港＝SETTINGS を先に、DUTY にだけある発着空港を続ける（重複なし）。ダウンロード対象は wantedAirports のまま。
+  // 画面に出す空港＝SETTINGS ＋ DUTY の発着空港（重複なし）。並びは SETTINGS と同じ airportOrder。ダウンロード対象は wantedAirports のまま。
   function displayAirports() {
-    const main = mainAirports();
-    const seen = new Set(main);
-    const extra = dutyAirports().filter((i) => !seen.has(i));
-    extra.sort((x, y) => { const a = apPos(x), b = apPos(y); return (b.lat - a.lat) || (b.lon - a.lon) || x.localeCompare(y); });
-    return [...main, ...extra];
+    return [...new Set([...mainAirports(), ...dutyAirports()])].sort(airportOrder);
   }
   const naBox = (text) => `<span class="na-text">${esc(text || '未取得')}</span>`;
 

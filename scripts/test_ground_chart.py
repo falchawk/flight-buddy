@@ -221,11 +221,12 @@ class TestTaiwanText(unittest.TestCase):
 
 class TestNewGroundAirports(unittest.TestCase):
     def test_airports_include_narita_and_keep_existing(self):
-        for icao in ("RJTT", "RJFF", "RJFR", "RJBB", "RJOO", "RJGG", "RJCC", "ROAH", "RJDC", "RJSS",
+        for icao in ("RJTT", "RJFF", "RJFR", "RJBB", "RJOO", "RJGG", "RJCC", "ROAH", "RJSS",
                      "RCTP", "RCSS", "RCKH", "RJAA"):
             self.assertIn(icao, g.AIRPORTS)
         self.assertGreaterEqual(g.AIRPORTS["RJAA"][2], 8000)
         self.assertNotIn("RJOA", g.AIRPORTS)
+        self.assertNotIn("RJDC", g.AIRPORTS)
 
     def test_rjaa_layout_from_cache(self):
         os.environ["GROUND_SKIP_GSI"] = "1"
