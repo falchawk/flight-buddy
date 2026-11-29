@@ -409,7 +409,7 @@
       }
     }
     // ラベル（誘導路名は全 named ref。拡大時は衝突が減る）
-    const labs = labelsOf(V, layout, viewOf().s || 1);
+    const labs = labelsOf(V, layout, viewOf());
     // pins
     const placed = [];
     for (const n of list) {
@@ -491,84 +491,271 @@
     }
     return out;
   }
-  function lodKeep(t, mpp, showAll) {
-    if (showAll) return true;
-    const major = t.ref.length === 1;
-    // 概観〜広域：長い幹線（1文字の誘導路）だけ
-    if (mpp > 22) return major && t.L >= 80;
-    if (mpp > 14) return major || t.L >= 420;
-    // 中間：短い枝（H1 など）を出し始める
-    if (mpp > 9) return major || t.L >= 130 || (t.ref.length === 2 && t.L >= 70);
-    if (mpp > 5.5) return t.ref.length <= 2 || t.L >= 40;
-    return true;
+  function isBaseRef(ref) {
+    return !!ref && !/\d/.test(ref);
   }
-  // 配置計画（検証用にも使う）。max zoom では OSM にある ref を落とさない。
-  function taxiLabelPlan(V, layout, zoomS) {
-    const mpp = V.mpp / (zoomS || 1);
-    const showAll = (zoomS || 1) >= 7.5 || mpp <= 4.2;
+  function distToSeg(p, a, b) {
+    if (a[0] === b[0] && a[1] === b[1]) return distM(p, a);
+    const lat = (a[0] + b[0]) / 2;
+    const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110950;
+    const ax = a[1] * kx, ay = a[0] * ky, bx = b[1] * kx, by = b[0] * ky, px = p[1] * kx, py = p[0] * ky;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const u = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+    return Math.hypot(px - (ax + u * dx), py - (ay + u * dy));
+  }
+  function distToWay(p, way) {
+    let m = Infinity;
+    for (let i = 0; i < (way || []).length - 1; i++) m = Math.min(m, distToSeg(p, way[i], way[i + 1]));
+    return m;
+  }
+  function jxIndex(layout, jx) {
+    if (layout._jxIndex && layout._jxIndex.src === jx) return layout._jxIndex;
+    const origin = jx[0] || [0, 0];
+    const cos = Math.cos((origin[0] || 0) * Math.PI / 180);
+    const toXY = (p) => [(p[1] - origin[1]) * 111320 * cos, (p[0] - origin[0]) * 110950];
+    const CELL = 30;
+    const grid = new Map();
+    for (const q of jx) {
+      const xy = toXY(q);
+      const k = Math.floor(xy[0] / CELL) + ',' + Math.floor(xy[1] / CELL);
+      let a = grid.get(k);
+      if (!a) { a = []; grid.set(k, a); }
+      a.push(q);
+    }
+    const idx = { src: jx, origin, cos, toXY, CELL, grid };
+    layout._jxIndex = idx;
+    return idx;
+  }
+  function minJxDist(p, jx, layout) {
+    if (!jx.length) return Infinity;
+    if (layout) {
+      const idx = jxIndex(layout, jx);
+      const xy = idx.toXY(p);
+      const ix = Math.floor(xy[0] / idx.CELL), iy = Math.floor(xy[1] / idx.CELL);
+      let m = Infinity, found = false;
+      for (let r = 0; r <= 6 && !found; r++) {
+        for (let dx = -r; dx <= r; dx++) {
+          for (let dy = -r; dy <= r; dy++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const a = idx.grid.get((ix + dx) + ',' + (iy + dy));
+            if (!a) continue;
+            found = true;
+            for (const q of a) m = Math.min(m, distM(p, q));
+          }
+        }
+      }
+      if (found) return m;
+    }
+    let m = Infinity;
+    for (const q of jx) m = Math.min(m, distM(p, q));
+    return m;
+  }
+  function tangentAt(way, pt) {
+    let bestI = 0, best = Infinity;
+    for (let i = 0; i < way.length - 1; i++) {
+      const d = distToSeg(pt, way[i], way[i + 1]);
+      if (d < best) { best = d; bestI = i; }
+    }
+    return [way[bestI], way[bestI + 1]];
+  }
+  function screenDeg(toScreen, way, pt) {
+    const [a, b] = tangentAt(way, pt);
+    const [x0, y0] = toScreen(a), [x1, y1] = toScreen(b);
+    let dx = x1 - x0, dy = y1 - y0;
+    if (dx * dx + dy * dy < 1e-8) return 0;
+    if (dx < 0) { dx = -dx; dy = -dy; }
+    let deg = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (deg > 90) deg -= 180;
+    if (deg < -90) deg += 180;
+    return deg;
+  }
+  function junctionsOf(layout) {
+    if (layout._jx) return layout._jx;
+    const cands = taxiCandidates(layout);
+    const origin = (cands[0] && cands[0].ways[0] && cands[0].ways[0][0]) || [0, 0];
+    const cos = Math.cos(origin[0] * Math.PI / 180);
+    const toXY = (p) => [(p[1] - origin[1]) * 111320 * cos, (p[0] - origin[0]) * 110950];
+    const distXY = (p, a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+      const u = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+      return Math.hypot(p[0] - (a[0] + u * dx), p[1] - (a[1] + u * dy));
+    };
+    const CELL = 40;
+    const grid = new Map();
+    const put = (ix, iy, seg) => {
+      const k = ix + ',' + iy;
+      let a = grid.get(k);
+      if (!a) { a = []; grid.set(k, a); }
+      a.push(seg);
+    };
+    for (const t of cands) {
+      for (const way of t.ways) {
+        for (let i = 0; i < way.length - 1; i++) {
+          const a = toXY(way[i]), b = toXY(way[i + 1]);
+          const seg = { ref: t.ref, a, b };
+          const minx = Math.min(a[0], b[0]), maxx = Math.max(a[0], b[0]);
+          const miny = Math.min(a[1], b[1]), maxy = Math.max(a[1], b[1]);
+          for (let ix = Math.floor(minx / CELL); ix <= Math.floor(maxx / CELL); ix++) {
+            for (let iy = Math.floor(miny / CELL); iy <= Math.floor(maxy / CELL); iy++) put(ix, iy, seg);
+          }
+        }
+      }
+    }
+    const near = (xy) => {
+      const ix = Math.floor(xy[0] / CELL), iy = Math.floor(xy[1] / CELL);
+      const out = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const a = grid.get((ix + dx) + ',' + (iy + dy));
+          if (a) for (const s of a) out.push(s);
+        }
+      }
+      return out;
+    };
+    const jx = [];
+    const markIfNear = (p, selfRef, lim) => {
+      const xy = toXY(p);
+      for (const seg of near(xy)) {
+        if (seg.ref === selfRef) continue;
+        if (distXY(xy, seg.a, seg.b) < lim) { jx.push(p); return; }
+      }
+    };
+    for (const t of cands) {
+      for (const way of t.ways) {
+        if (way.length < 2) continue;
+        markIfNear(way[0], t.ref, 16);
+        markIfNear(way[way.length - 1], t.ref, 16);
+      }
+    }
+    for (const t of cands) {
+      for (const way of t.ways) {
+        const n = Math.max(3, Math.round(wayLength(way) / 28));
+        for (const p of alongPts(way, n)) markIfNear(p, t.ref, 12);
+      }
+    }
+    layout._jx = jx;
+    return jx;
+  }
+  function lodKeep(t, showAll) {
+    if (showAll) return true;
+    // 広域：数字の付かない幹線名（H, G, R など）だけ
+    return isBaseRef(t.ref);
+  }
+  function zoomParts(zoomView) {
+    if (zoomView && typeof zoomView === 'object') return { x: zoomView.x || 0, y: zoomView.y || 0, s: zoomView.s || 1 };
+    return { x: 0, y: 0, s: zoomView || 1 };
+  }
+  // 配置計画（検証用にも使う）。拡大時は画面内の OSM named ref を落とさない。交差点には置かない。
+  function taxiLabelPlan(V, layout, zoomView) {
+    const zv = zoomParts(zoomView);
+    const s = zv.s, tx = zv.x, ty = zv.y;
+    const mpp = V.mpp / s;
+    const showAll = s >= 1.8 || mpp <= 11.5;
+    const toScreen = (p) => {
+      const [x, y] = V.xy(p);
+      return [tx + x * s, ty + y * s];
+    };
+    const visible = (p, m) => {
+      m = m == null ? 20 : m;
+      const [x, y] = toScreen(p);
+      return x >= -m && x <= V.W + m && y >= -m && y <= V.H + m;
+    };
+    const jx = junctionsOf(layout);
     const occupied = [];
-    const collide = (x, y, w) => {
+    const collide = (x, y, bw, bh) => {
       for (const b of occupied) {
-        if (Math.abs(b[0] - x) < (b[2] + w) / 2 && Math.abs(b[1] - y) < 10) return true;
+        if (Math.abs(b[0] - x) < (b[2] + bw) / 2 && Math.abs(b[1] - y) < (b[3] + bh) / 2) return true;
       }
       return false;
     };
-    const perp = (p, dist) => {
-      if (!p || p.length < 2) return [0, 0];
-      const a = p[0], b = p[p.length - 1];
-      const [x0, y0] = V.xy(a), [x1, y1] = V.xy(b);
-      const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1;
-      return [-dy / L * dist, dx / L * dist];
+    const boxOf = (w, h, deg) => {
+      const rad = deg * Math.PI / 180;
+      const c = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
+      return [w * c + h * sn, w * sn + h * c];
     };
-    const cands = taxiCandidates(layout).filter((t) => lodKeep(t, mpp, showAll));
+    const cands = taxiCandidates(layout).filter((t) => lodKeep(t, showAll));
     cands.sort((a, b) => {
-      const ma = a.ref.length === 1 ? 0 : 1, mb = b.ref.length === 1 ? 0 : 1;
+      const ma = isBaseRef(a.ref) ? 0 : 1, mb = isBaseRef(b.ref) ? 0 : 1;
       if (ma !== mb) return ma - mb;
       return b.L - a.L || a.ref.localeCompare(b.ref);
     });
     const placed = [];
+    const minClear = 22;
     for (const t of cands) {
-      const fs = t.ref.length > 2 ? 7 : (mpp < 9 ? 7.4 : 8);
-      const w = t.ref.length * fs * 0.72 + 4;
       const samples = [];
-      const nAlong = showAll ? 6 : (t.ref.length === 1 ? 5 : 3);
-      for (const way of (t.ref.length === 1 || showAll ? t.ways : [t.best])) {
-        alongPts(way, nAlong).forEach((pt) => samples.push({ pt, way }));
-      }
-      let pick = null;
-      for (const s of samples) {
-        if (!V.inside(s.pt, -2) && !showAll) continue;
-        if (!V.inside(s.pt, 40) && showAll) continue;
-        let [x, y] = V.xy(s.pt);
-        if (!collide(x, y, w)) { pick = { x, y, fs, w, ref: t.ref }; break; }
-        const [nx, ny] = perp(s.way, 9);
-        if (!collide(x + nx, y + ny, w)) { pick = { x: x + nx, y: y + ny, fs, w, ref: t.ref }; break; }
-        if (!collide(x - nx, y - ny, w)) { pick = { x: x - nx, y: y - ny, fs, w, ref: t.ref }; break; }
-      }
-      if (!pick && showAll) {
-        // 最大拡大：螺旋で空いた位置を探し、それでも駄目なら中点に置く（欠落させない）
-        const anchor = (t.best && V.inside(mid(t.best), 80)) ? mid(t.best) : (samples[0] ? samples[0].pt : null);
-        if (anchor) {
-          let [x, y] = V.xy(anchor);
-          for (let k = 0; k < 48; k++) {
-            const ang = k * 2.399, rad = 5 + k * 2.6;
-            const xx = x + Math.cos(ang) * rad, yy = y + Math.sin(ang) * rad;
-            if (!collide(xx, yy, w)) { x = xx; y = yy; break; }
-          }
-          pick = { x, y, fs, w, ref: t.ref };
+      for (const way of t.ways) {
+        if (!way.some((p) => visible(p, 60))) continue;
+        const L = wayLength(way);
+        const n = Math.min(showAll ? 16 : 10, Math.max(showAll ? 8 : 6, Math.round(L / 40)));
+        const raw = alongPts(way, n);
+        for (const pt of raw) {
+          if (!visible(pt, showAll ? 28 : 8)) continue;
+          const dJx = minJxDist(pt, jx, layout);
+          const dEnd = Math.min(distM(pt, way[0]), distM(pt, way[way.length - 1]));
+          const clear = Math.min(dJx, dEnd);
+          samples.push({ pt, way, clear });
         }
       }
+      if (!samples.length && showAll) {
+        for (const way of t.ways) {
+          const midPt = mid(way);
+          if (visible(midPt, 80)) samples.push({ pt: midPt, way, clear: minJxDist(midPt, jx, layout) });
+        }
+      }
+      samples.sort((a, b) => b.clear - a.clear);
+      const preferred = samples.filter((sm) => sm.clear >= minClear);
+      const order = preferred.length ? preferred.concat(samples.filter((sm) => sm.clear < minClear)) : samples;
+      const fonts = showAll ? [7.2, 6.4, 5.6] : [8, 7.2];
+      let pick = null;
+      const tryAt = (sx, sy, fs, deg, clear) => {
+        const h = fs + 3;
+        const w = t.ref.length * fs * 0.68 + 3;
+        const [bw, bh] = boxOf(w, h, deg);
+        if (collide(sx, sy, bw, bh)) return null;
+        return { sx, sy, fs, w, bw, bh, deg, clear };
+      };
+      for (const fs of fonts) {
+        for (const sm of order) {
+          const [sx, sy] = toScreen(sm.pt);
+          const deg = screenDeg(toScreen, sm.way, sm.pt);
+          let hit = tryAt(sx, sy, fs, deg, sm.clear);
+          if (hit) { pick = hit; break; }
+          const rad = (deg + 90) * Math.PI / 180;
+          const nx = Math.cos(rad), ny = Math.sin(rad);
+          for (const off of [8, 13, 18]) {
+            hit = tryAt(sx + nx * off, sy + ny * off, fs, deg, sm.clear);
+            if (hit) { pick = hit; break; }
+            hit = tryAt(sx - nx * off, sy - ny * off, fs, deg, sm.clear);
+            if (hit) { pick = hit; break; }
+          }
+          if (pick) break;
+        }
+        if (pick) break;
+      }
+      if (!pick && showAll && order.length) {
+        const sm = order[0];
+        const [sx, sy] = toScreen(sm.pt);
+        const deg = screenDeg(toScreen, sm.way, sm.pt);
+        const fs = 5.6;
+        const h = fs + 3;
+        const w = t.ref.length * fs * 0.68 + 3;
+        const [bw, bh] = boxOf(w, h, deg);
+        // 最大拡大相当：交差点から離れた中心線上に必ず置く（欠落させない）
+        pick = { sx, sy, fs, w, bw, bh, deg, clear: sm.clear, forced: true };
+      }
       if (!pick) continue;
-      occupied.push([pick.x, pick.y, pick.w]);
-      placed.push(pick);
+      const wx = (pick.sx - tx) / s, wy = (pick.sy - ty) / s;
+      occupied.push([pick.sx, pick.sy, pick.bw, pick.bh]);
+      placed.push({ x: wx, y: wy, fs: pick.fs, deg: pick.deg, ref: t.ref, w: pick.w, clear: pick.clear, forced: !!pick.forced });
     }
     return placed;
   }
-  function labelsOf(V, layout, zoomS) {
+  function labelsOf(V, layout, zoomView) {
     const labs = [];
     const o = layout.origin, sc = layout.scale;
-    for (const t of taxiLabelPlan(V, layout, zoomS)) {
-      labs.push(ns(t.x, t.y + 2.4, `<text text-anchor="middle" font-size="${t.fs}" font-weight="700" fill="var(--gc-twylab)" stroke="var(--gc-halo)" stroke-width="2.4" paint-order="stroke">${esc(t.ref)}</text>`));
+    for (const t of taxiLabelPlan(V, layout, zoomView)) {
+      const rot = (t.deg || 0).toFixed(1);
+      labs.push(ns(t.x, t.y, `<text text-anchor="middle" dominant-baseline="central" font-size="${t.fs}" font-weight="700" fill="var(--gc-twylab)" stroke="var(--gc-halo)" stroke-width="2.4" paint-order="stroke" transform="rotate(${rot})">${esc(t.ref)}</text>`));
     }
     for (const r of layout.runways || []) {
       const parts = r.id.split('/');
@@ -580,7 +767,7 @@
         const [x, y] = V.xy(thr), [ox, oy] = V.xy(other);
         const dx = x - ox, dy = y - oy, L = Math.hypot(dx, dy) || 1;
         const lx = x + dx / L * 13, ly = y + dy / L * 13;
-        labs.push(ns(lx, ly + 3.5, `<text text-anchor="middle" font-size="10" font-weight="800" fill="var(--text)" stroke="var(--gc-halo)" stroke-width="2.6" paint-order="stroke">${esc(num)}</text>`));
+        labs.push(ns(lx, ly, `<text text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="800" fill="var(--text)" stroke="var(--gc-halo)" stroke-width="2.6" paint-order="stroke">${esc(num)}</text>`));
       }
     }
     return labs;
@@ -770,7 +957,7 @@
       `<button type="button" class="gc-chip${ui.filter[k] ? ' on' : ''}" data-f="${k}"><b style="background:${color}"></b>${label} ${n}</button>`;
 
     if (!g) {
-      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
+      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・山口宇部・広島・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
       bindChrome(el);
       return;
     }
@@ -965,16 +1152,18 @@
   }
   function rerender() { if (lastEl) render(lastEl, lastPack, lastCtx); }
 
-  function labelCoverage(layout, mpp, zoomS) {
+  function labelCoverage(layout, mpp, zoomView) {
     const b = layout.bbox;
     const midLat = (b[0] + b[2]) / 2, midLon = (b[1] + b[3]) / 2;
     const hM = (b[2] - b[0]) * 110950, wM = (b[3] - b[1]) * 111320 * Math.cos(midLat * Math.PI / 180);
     const W = Math.max(240, wM / mpp + 80), H = Math.max(240, hM / mpp + 80);
     const V = new View(midLat, midLon, mpp, W, H);
     const all = taxiCandidates(layout).map((x) => x.ref);
-    const placed = taxiLabelPlan(V, layout, zoomS || 1).map((x) => x.ref);
+    const plan = taxiLabelPlan(V, layout, zoomView == null ? 1 : zoomView);
+    const placed = plan.map((x) => x.ref);
     const set = new Set(placed);
-    return { all, placed, missing: all.filter((r) => !set.has(r)), mpp, zoomS: zoomS || 1, W, H };
+    const zv = zoomParts(zoomView == null ? 1 : zoomView);
+    return { all, placed, plan, missing: all.filter((r) => !set.has(r)), mpp, zoomS: zv.s, W, H };
   }
   window.FBGround = {
     render,
@@ -983,5 +1172,8 @@
     taxiLabelPlan,
     taxiCandidates,
     labelCoverage,
+    isBaseRef,
+    junctionsOf,
+    lodKeep,
   };
 })();

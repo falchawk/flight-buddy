@@ -217,6 +217,36 @@ class TestTaiwanText(unittest.TestCase):
         self.assertAlmostEqual(ge[0]["r"], 404)
 
 
+
+
+class TestNewGroundAirports(unittest.TestCase):
+    def test_airports_include_narita_hiroshima_and_keep_existing(self):
+        for icao in ("RJTT", "RJFF", "RJFR", "RJBB", "RJOO", "RJGG", "RJCC", "ROAH", "RJDC", "RJSS",
+                     "RCTP", "RCSS", "RCKH", "RJAA", "RJOA"):
+            self.assertIn(icao, g.AIRPORTS)
+        self.assertGreaterEqual(g.AIRPORTS["RJAA"][2], 8000)
+        self.assertGreaterEqual(g.AIRPORTS["RJOA"][2], 5000)
+
+    def test_rjaa_layout_from_cache(self):
+        os.environ["GROUND_SKIP_GSI"] = "1"
+        payload, layout, _ = g.build_airport("RJAA", [])
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["quality"], "good")
+        self.assertGreaterEqual(payload["namedRefs"], 80)
+        self.assertIn("16L/34R", layout.RWY)
+        self.assertIn("16R/34L", layout.RWY)
+
+    def test_rjoa_layout_from_cache(self):
+        os.environ["GROUND_SKIP_GSI"] = "1"
+        payload, layout, _ = g.build_airport("RJOA", [])
+        self.assertTrue(payload["ok"])
+        self.assertIn("10/28", layout.RWY)
+        # OSM に誘導路名（ref）が付いていないため limited になることはある
+        self.assertIn(payload["quality"], ("good", "limited"))
+        lj = json.loads(open(os.path.join(g.ROOT, payload["file"])).read())
+        self.assertTrue(lj.get("runways"))
+
+
 if __name__ == "__main__":
 
     unittest.main()
