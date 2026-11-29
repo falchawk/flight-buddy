@@ -295,7 +295,9 @@ label.block{margin-top:14px}
 .tab-panel.map-panel{padding:0;overflow:hidden}
 .map-panel .map-box{position:absolute;inset:0;background:var(--map-sea)}
 .map-overlay{position:absolute;left:10px;bottom:10px;z-index:500;display:flex;flex-direction:column;gap:6px;pointer-events:none}
-.map-legend{display:flex;gap:4px;flex-wrap:wrap;pointer-events:auto}
+.map-legend{display:flex;gap:4px;flex-wrap:wrap;align-items:center;pointer-events:auto}
+.map-duty-key{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.04em;color:var(--text-dim);background:var(--bg-panel);padding:3px 8px;border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.map-duty-key i{display:block;width:14px;height:3px;border-radius:2px;background:#e8348f;opacity:.85}
 .map-legend .badge{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .map-legend .badge[aria-expanded="true"]{box-shadow:0 0 0 2px var(--text-dim)}
 .map-thresh.hidden{display:none}

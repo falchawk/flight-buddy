@@ -121,10 +121,18 @@
     return map;
   }
   // airports: [{icao, name, codes, lat, lon, cat, sel, popupHtml}]
-  function render(el, airports) {
+  // flightLines: [{from:{lat,lon}, to:{lat,lon}, flight?}]  DUTY 区間（旧版と同じマゼンタ直線）
+  function render(el, airports, flightLines) {
     init(el);
     apLayer.clearLayers();
     const selPts = [];
+    // 線は点の下。旧版 WxMap：color #e8348f / weight 3 / opacity 0.85 の2点 polyline（大圏ではない）
+    for (const line of flightLines || []) {
+      if (!line.from || !line.to) continue;
+      L.polyline([[line.from.lat, line.from.lon], [line.to.lat, line.to.lon]], {
+        color: '#e8348f', weight: 3, opacity: 0.85, interactive: false, className: 'fb-duty-line',
+      }).addTo(apLayer);
+    }
     for (const a of airports.slice().sort((x, y) => x.sel - y.sel)) {
       const color = CAT[a.cat] || 'var(--text-faint)';
       const html = a.sel
@@ -134,7 +142,8 @@
       m.bindTooltip(`${a.name} ${a.codes}${a.cat ? ' ・ ' + a.cat : ''}`, { direction: 'top', offset: [0, -6] });
       m.bindPopup(() => a.popupHtml(), { maxWidth: 320, className: 'fb-popup' });
       m.addTo(apLayer);
-      if (a.sel && a.lat > 18 && a.lat < 50 && a.lon > 118 && a.lon < 155) selPts.push([a.lat, a.lon]); // 初期表示は日本周辺の選択空港に合わせる（海外はパンで）
+      // 初期表示は日本周辺の選択空港＋DUTY 区間の空港に合わせる（海外はパンで）
+      if ((a.sel || a.duty) && a.lat > 18 && a.lat < 50 && a.lon > 118 && a.lon < 155) selPts.push([a.lat, a.lon]);
     }
     if (!fitted && selPts.length) { map.fitBounds(selPts, { padding: [40, 40], maxZoom: 7 }); fitted = true; }
   }

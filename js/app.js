@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.48';
+  const APP_VERSION = '1.9.49';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -66,17 +66,22 @@
   const loaded = (icao) => !!state.pack?.loadedAirports?.has(icao);
   // 選んだ空港の中身が無い理由（パックに無い／まだこの端末にダウンロードしていない）
   const missText = (icao) => (!packHas(icao) ? 'このパックに未収録の空港です' : (navigator.onLine ? 'この空港のデータをダウンロード中…' : 'この端末にまだダウンロードしていません（オンラインになると自動で取得）'));
-  // DUTY の便の出発・到着空港（DUTY の TAF 表示用に、選んだ空港と一緒にダウンロードする）
-  function dutyAirports() {
+  // DUTY の各区間（時刻表で引ける出発・到着）。見つからない便は出さない（旧版と同じ）。
+  function dutyLegs() {
     const d = state.pack?.flights; if (!d?.rows || !window.FBFlights) return [];
-    const out = new Set();
+    const date = state.duty.date || todayJst();
+    const legs = [];
     for (const f of state.duty.flights || []) {
       try {
-        const r = window.FBFlights.search(d, f, { exact: true, date: state.duty.date || todayJst() }).results.filter((x) => window.FBFlights.operatesOn(x, state.duty.date || todayJst()));
-        r.slice(0, 2).forEach((x) => { out.add(x[1]); out.add(x[2]); });
+        const r = window.FBFlights.search(d, f, { exact: true, date }).results.filter((x) => window.FBFlights.operatesOn(x, date));
+        r.slice(0, 2).forEach((x) => { if (x[1] && x[2]) legs.push({ flight: f, dep: x[1], arr: x[2] }); });
       } catch { /* ignore */ }
     }
-    return [...out].filter((i) => /^[A-Z]{4}$/.test(i));
+    return legs;
+  }
+  // DUTY の便の出発・到着空港（DUTY の TAF 表示用に、選んだ空港と一緒にダウンロードする）
+  function dutyAirports() {
+    return [...new Set(dutyLegs().flatMap((l) => [l.dep, l.arr]))].filter((i) => /^[A-Z]{4}$/.test(i));
   }
   // この端末がダウンロードする空港＝SETTINGS で選んだ空港＋DUTY の区間の空港
   const wantedAirports = () => [...new Set([...mainAirports(), ...dutyAirports()])];
@@ -603,8 +608,10 @@
     const prof = state.pack?.airports?.airports || {};
     const idx = state.pack?.index?.airports || {};
     const sel = mainAirports();
+    const legs = dutyLegs();
+    const dutyIcaos = new Set(dutyAirports());
     const list = [];
-    const ids = new Set([...(state.pack?.manifest?.airports || []), ...sel]);
+    const ids = new Set([...(state.pack?.manifest?.airports || []), ...sel, ...dutyIcaos]);
     for (const icao of ids) {
       const a = airportInfo(icao), p = prof[icao] || idx[icao];
       const lat = p?.lat ?? a?.lat, lon = p?.lon ?? a?.lon;
@@ -612,7 +619,7 @@
       const e = liveOn() ? window.FBWxLive.mergedWx(state.pack, icao) : wx[icao], mt = e?.metar?.[0];
       // 選んでいない空港は一覧（index.json）の飛行状態だけ（METAR 本文などは選んだ空港の分だけダウンロード）
       const cat = mt ? (window.FBWx.flightCategory(mt.raw, icao) || mt.fltCat) : (idx[icao]?.fltCat || null);
-      list.push({ icao, lat, lon, cat, sel: sel.includes(icao), name: apName(icao), codes: apCodes(icao),
+      list.push({ icao, lat, lon, cat, sel: sel.includes(icao), duty: dutyIcaos.has(icao), name: apName(icao), codes: apCodes(icao),
         popupHtml: () => {
           const n = state.pack?.notam?.airports?.[icao];
           const nn = n?.items?.length;
@@ -623,10 +630,19 @@
             ${e ? `<div class="hint" style="margin-top:6px">${state.pack?.notam?.ok ? `NOTAM ${nn != null ? nn + '件' : '未収録'}` : 'NOTAM 未取得'}</div>` : ''}`;
         } });
     }
-    window.FBMap.render(el, list);
+    const flightLines = [];
+    for (const leg of legs) {
+      const dep = list.find((a) => a.icao === leg.dep) || apPos(leg.dep);
+      const arr = list.find((a) => a.icao === leg.arr) || apPos(leg.arr);
+      if (dep.lat == null || dep.lon == null || arr.lat == null || arr.lon == null) continue;
+      if (dep.lat <= -999 || arr.lat <= -999) continue;
+      flightLines.push({ from: { lat: dep.lat, lon: dep.lon }, to: { lat: arr.lat, lon: arr.lon }, flight: leg.flight });
+    }
+    window.FBMap.render(el, list, flightLines);
     window.FBMap.invalidate();
     const shown = list.filter((x) => x.sel).length;
-    $('map-meta').textContent = state.pack ? `空港 ${list.length}（選択 ${shown}）・ METAR ${fmtJst(state.pack.wx?.fetchedAt)}` : 'パックがありません。';
+    const dutyTxt = flightLines.length ? `・ DUTY ${flightLines.length}区間` : '';
+    $('map-meta').textContent = state.pack ? `空港 ${list.length}（選択 ${shown}）${dutyTxt}・ METAR ${fmtJst(state.pack.wx?.fetchedAt)}` : 'パックがありません。';
   }
 
 
@@ -920,7 +936,7 @@
     $('duty-note').value = d.note || '';
     const sel = $('duty-airline');
     sel.innerHTML = AIRLINES.map((c) => `<option${c === d.airline ? ' selected' : ''}>${c}</option>`).join('');
-    $('duty-date').onchange = (e) => { d.date = e.target.value; markDutyManual(); saveDuty(); $('airport-date').value = d.date; renderAirport(); renderDuty(); };
+    $('duty-date').onchange = (e) => { d.date = e.target.value; markDutyManual(); saveDuty(); $('airport-date').value = d.date; renderAirport(); renderDuty(); renderMap(); };
     $('duty-buffer').onchange = (e) => { d.buffer = Number(e.target.value); saveDuty(); };
     $('duty-note').oninput = (e) => { d.note = e.target.value; saveDuty(); };
     sel.onchange = (e) => { d.airline = e.target.value; saveDuty(); };
@@ -931,7 +947,7 @@
       const fl = `${d.airline}${v}`;
       if (!d.flights.includes(fl)) d.flights.push(fl);
       markDutyManual();
-      $('duty-flight').value = ''; saveDuty(); renderDuty(); ensureAirports();
+      $('duty-flight').value = ''; saveDuty(); renderDuty(); renderMap(); ensureAirports();
     };
     $('duty-add').onclick = add;
     $('duty-flight').onkeydown = (e) => { if (e.key === 'Enter') add(); };
@@ -968,7 +984,7 @@
     state.duty.flights.forEach((f, i) => {
       const li = document.createElement('li');
       li.innerHTML = `<span><strong>${esc(f)}</strong>${dutyLeg(f)}</span><button class="btn btn-danger">削除</button>`;
-      li.querySelector('button').onclick = () => { state.duty.flights.splice(i, 1); markDutyManual(); saveDuty(); renderDuty(); };
+      li.querySelector('button').onclick = () => { state.duty.flights.splice(i, 1); markDutyManual(); saveDuty(); renderDuty(); renderMap(); };
       ul.appendChild(li);
     });
     const pd = state.pack?.manifest?.duty;
