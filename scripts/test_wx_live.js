@@ -40,7 +40,7 @@ const liveNewer = {
   metar: [{ raw: 'SPECI RJTT 230317Z 08020G35KT 2000 TSRA', obsTime: '2026-11-23T03:17:00Z', source: 'SWIM', type: 'SPECI' }],
   taf: { raw: 'TAF RJTT 230305Z 2306/2406 08008KT', issueTime: '2026-11-23T03:05:00Z', source: 'SWIM' },
   atis: { text: 'ATIS RJTT X\nM0300\n230300Z=', time: '2026-11-23T03:00:00Z', ident: 'X' },
-  metarSource: 'SWIM', tafSource: 'SWIM', atisSource: 'SWIM', atisFetchedAt: '2026-11-23T03:18:00Z',
+  metarSource: 'SWIM', tafSource: 'SWIM', atisSource: 'SWIM', atisFetchedAt: new Date().toISOString(),
 };
 const liveOlder = {
   metar: [{ raw: 'METAR RJTT 230200Z 04003KT', obsTime: '2026-11-23T02:00:00Z', source: 'SWIM' }],
@@ -64,6 +64,40 @@ assert.ok(m.metar[0].raw.includes('230230Z'));
 
 m = L.mergeAirport(packWx, packAtis, { metar: [{ raw: 'METAR RJTT 230230Z', obsTime: '2026-11-23T02:30:00Z' }], taf: packWx.taf, atis: packAtis, metarSource: 'SWIM' });
 assert.strictEqual(m.live.metar, false, 'equal time stays PACK');
+
+// Pack ATIS CLOSE (no Z time) fetched later must beat an older timestamped LIVE ATIS
+const packClose = { text: 'ATIS RJSS\nCLOSE', fetchedAt: '2026-11-29T14:03:27Z' };
+const liveStaleAtis = {
+  metar: [],
+  atis: { text: 'ATIS RJSS H\nS0319\n250319Z 29017G28KT=', time: '2026-11-25T03:19:00Z', ident: 'H' },
+  atisSource: 'SWIM',
+  atisFetchedAt: '2026-11-25T03:40:59Z',
+};
+m = L.mergeAirport(packWx, packClose, liveStaleAtis);
+assert.strictEqual(m.atis.text, 'ATIS RJSS\nCLOSE', 'newer pack CLOSE must win over stale live ATIS');
+assert.strictEqual(m.live.atis, false);
+assert.strictEqual(m.atisFetchedAt, '2026-11-29T14:03:27Z');
+assert.ok(L.atisTime(packClose) === L.parseIso('2026-11-29T14:03:27Z'), 'CLOSE uses fetchedAt');
+
+// No pack ATIS, only a 4-day-old live ATIS → show it but mark STALE, not LIVE
+m = L.mergeAirport(packWx, null, liveStaleAtis);
+assert.ok(m.atis.text.includes('250319Z'));
+assert.strictEqual(m.live.atis, 'stale');
+assert.ok(L.tag('stale').includes('STALE'));
+assert.ok(L.tag(true).includes('LIVE'));
+assert.ok(L.tag(false).includes('PACK'));
+
+// Fresh live ATIS still wins over an older pack CLOSE
+const packCloseOlder = { text: 'ATIS RJSS\nCLOSE', fetchedAt: '2026-11-29T13:00:00Z' };
+const liveFreshAtis = {
+  metar: [],
+  atis: { text: 'ATIS RJSS A\nS1400\n291400Z=', time: '2026-11-29T14:00:00Z', ident: 'A' },
+  atisSource: 'SWIM',
+  atisFetchedAt: new Date().toISOString().replace(/\.\d{3}/, ''),
+};
+m = L.mergeAirport(packWx, packCloseOlder, liveFreshAtis);
+assert.strictEqual(m.live.atis, true, 'fresh live ATIS still wins');
+assert.ok(m.atis.text.includes('291400Z'));
 
 // persist
 const saved = L.savePersisted({ schema: L.SCHEMA, generatedAt: '2026-11-23T03:18:00Z', airports: { RJTT: liveNewer } }, 'https://example.workers.dev/wx');

@@ -46,7 +46,10 @@
     if (!a) return NaN;
     const x = parseIso(a.time);
     if (Number.isFinite(x)) return x;
-    return fromRawZ(a.text);
+    const z = fromRawZ(a.text);
+    if (Number.isFinite(z)) return z;
+    // CLOSE など発表時刻が無い報は、取得時刻で比較する（無いと古い LIVE が勝ってしまう）
+    return parseIso(a.fetchedAt);
   }
 
   // live wins only when its report time is strictly newer. Equal or older → pack.
@@ -54,6 +57,23 @@
     if (!Number.isFinite(liveMs)) return false;
     if (!Number.isFinite(packMs)) return true;
     return liveMs > packMs;
+  }
+
+  // パックの取得の方が新しいスナップショットなら、発表時刻が取れない LIVE 報で上書きしない
+  function packSnapshotNewer(packFetched, liveFetched) {
+    const p = parseIso(packFetched), l = parseIso(liveFetched);
+    return Number.isFinite(p) && Number.isFinite(l) && p > l;
+  }
+
+  // LIVE バッジは「リレーの方が新しい」だけでなく、取得が新しいときだけ。3時間超はパックと同じ注意の目安で STALE
+  const STALE_MS = 3 * 60 * 60 * 1000;
+  function isFresh(iso) {
+    const t = parseIso(iso);
+    return Number.isFinite(t) && (Date.now() - t) <= STALE_MS;
+  }
+  function liveFlag(usedLive, fetchedAt) {
+    if (!usedLive) return false;
+    return isFresh(fetchedAt) ? true : 'stale';
   }
 
   function isSpeci(m) {
@@ -71,11 +91,14 @@
     const liveT = liveAp && liveAp.taf;
     const useLiveT = isNewer(tafTime(liveT), tafTime(packT));
     const packA = packAtis && (packAtis.text ? packAtis : null);
-    const liveA = liveAp && liveAp.atis;
-    const useLiveA = isNewer(atisTime(liveA), atisTime(packA));
+    const liveA0 = liveAp && liveAp.atis && liveAp.atis.text ? liveAp.atis : (liveAp && liveAp.atis) || null;
+    const liveA = liveA0 ? { ...liveA0, fetchedAt: (liveAp && liveAp.atisFetchedAt) || liveA0.fetchedAt } : null;
+    const useLiveA = !packSnapshotNewer(packA && packA.fetchedAt, liveA && liveA.fetchedAt)
+      && isNewer(atisTime(liveA), atisTime(packA));
     const metar = useLiveM ? liveM : packM;
     const taf = useLiveT ? liveT : packT;
     const atis = useLiveA ? liveA : packA;
+    const atisFetchedAt = useLiveA ? (liveAp.atisFetchedAt || (liveA && liveA.fetchedAt) || null) : (packAtis && packAtis.fetchedAt) || null;
     return {
       metar,
       taf: taf || null,
@@ -84,8 +107,8 @@
       tafSource: useLiveT ? (liveAp.tafSource || (liveT && liveT.source) || 'LIVE') : (packWx && (packWx.tafSource || (packT && packT.source))) || null,
       atisSource: useLiveA ? (liveAp.atisSource || 'SWIM') : (atis ? 'SWIM' : (liveAp && liveAp.atisReason) || null),
       atisReason: (!atis && liveAp && liveAp.atisReason) || null,
-      atisFetchedAt: useLiveA ? (liveAp.atisFetchedAt || null) : (packAtis && packAtis.fetchedAt) || null,
-      live: { metar: !!useLiveM, taf: !!useLiveT, atis: !!useLiveA },
+      atisFetchedAt,
+      live: { metar: !!useLiveM, taf: !!useLiveT, atis: liveFlag(useLiveA, atisFetchedAt) },
       speci: isSpeci(metar[0]),
       ok: !!(metar[0] || taf),
       fetchedAt: packWx && packWx.fetchedAt,
@@ -157,7 +180,7 @@
       text: e.atis && e.atis.text,
       source: e.atisSource,
       fetchedAt: e.atisFetchedAt,
-      live: !!(e.live && e.live.atis),
+      live: (e.live && e.live.atis) || false,
       ident: e.atis && e.atis.ident,
       time: e.atis && e.atis.time,
       reason: e.atisReason || (pack && pack.atis && pack.atis.reasons && pack.atis.reasons[icao]) || null,
@@ -186,6 +209,7 @@
   }
 
   function tag(live) {
+    if (live === 'stale') return '<span class="badge stale" title="取得から3時間以上経過">STALE</span>';
     return live
       ? '<span class="badge live" title="リレー受信の方が新しい">LIVE</span>'
       : '<span class="badge pack" title="パックの報">PACK</span>';
@@ -253,7 +277,7 @@
     SCHEMA, POLL_MS, LS_KEY,
     relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, isSpeci,
     mergeAirport, mergedWx, mergedAtis, loadPersisted, savePersisted,
-    hydrateFromPersist, poll, start, stop, pill, tag, ageText,
+    hydrateFromPersist, poll, start, stop, pill, tag, ageText, STALE_MS, isFresh, liveFlag,
     get data() { return state.data; },
     get receivedAt() { return state.receivedAt; },
     get error() { return state.error; },

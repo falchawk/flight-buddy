@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.51';
+  const APP_VERSION = '1.9.52';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -127,7 +127,7 @@
     if (liveOn()) return window.FBWxLive.mergedWx(state.pack, icao);
     return state.pack?.wx?.airports?.[icao] || null;
   }
-  function liveTag(isLive) { return liveOn() ? window.FBWxLive.tag(!!isLive) : ''; }
+  function liveTag(isLive) { return liveOn() ? window.FBWxLive.tag(isLive) : ''; }
 
   function renderStatus() {
     const online = navigator.onLine;
