@@ -54,6 +54,7 @@ import schedule  # noqa: E402
 import flights_pack  # noqa: E402
 import notam_area  # noqa: E402
 import ground_chart  # noqa: E402
+import taiwan_notam  # noqa: E402
 
 
 def log(*a):
@@ -711,6 +712,18 @@ def build(args):
             write_json(os.path.join(pack_dir, "notam.json"), load_notams(notam_file, airports))
         else:
             write_json(os.path.join(pack_dir, "notam.json"), swim_staging.notam_json(swim, targets))
+
+        # ---- 台北FIR（RC**）NOTAM：FAA NOTAM Search（登録不要・SWIMとは別系統）。失敗してもパックは続ける
+        try:
+            notam_d = read_json(os.path.join(pack_dir, "notam.json"), {}) or {}
+            tw_ids = taiwan_notam.taiwan_icaos(airports)
+            if tw_ids:
+                notam_d = taiwan_notam.merge_into(notam_d, tw_ids)
+                write_json(os.path.join(pack_dir, "notam.json"), notam_d)
+                n_tw = sum(len(((notam_d.get("airports") or {}).get(i) or {}).get("items") or []) for i in tw_ids)
+                log(f"台湾NOTAM: {n_tw}件（{', '.join(tw_ids)}、出所は国際Series A、Series Cは含まず）")
+        except Exception as e:  # noqa: BLE001
+            log("台湾NOTAM マージ失敗（パックは続行、SWIMには影響しない）:", type(e).__name__, e)
 
         # ---- 空域 NOTAM（NOTAM タブの「空域」）：FIR のエンルート／警報＋ILS・航法援助の停波（出所：SWIM）。取れなければ前回分
         try:

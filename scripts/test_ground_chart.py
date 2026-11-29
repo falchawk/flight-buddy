@@ -167,6 +167,56 @@ class TestCoordAndList(unittest.TestCase):
         self.assertIn("arp", payload)
 
 
+
+class TestTaiwanText(unittest.TestCase):
+    def test_get_e_without_f_or_g(self):
+        text = "A3865/26 NOTAMN \nQ) RCAA/QMXLC/IV/M/A/000/999/2505N12114E005\nA) RCTP B) 2611010000 C) 2612312359\nE) PORTION OF TWY L BEHIND PRKG BAY 525 CLSD \nFOR ACFT PRKG AND TOWING."
+        e = g.get_E(text)
+        self.assertIn("TWY L", e)
+        self.assertIn("CLSD", e)
+        self.assertIn("PRKG BAY 525", e)
+
+    def test_get_e_strips_usns_junk(self):
+        text = "A0669/24 NOTAMN\nQ) RCAA/QOBCE/IV/M/AE/000/004/2503N12133E005\nA) RCSS B) 2404302300 C) 2705311100\nE) TOWER CRANES AT SONGSHAN.\n\nCNS123W SEQUENCE CHECK\nCNN038W DUPLICATE NOTAM\nTRANSACTION ROLLED BACK, RETCODE = 14"
+        e = g.get_E(text)
+        self.assertIn("TOWER CRANES", e)
+        self.assertNotIn("CNS123W", e)
+        self.assertNotIn("TRANSACTION", e)
+
+    def test_get_e_still_stops_at_f(self):
+        text = "U2261/26 NOTAMN\nQ) RCAA/QWULW/IV/BO/AW/000/016/2235N12021E003\nA) RCKH\nB) 2609301600 C) 2611301600\nE) UNMANNED ACFT WILL BE RELEASED:\n5.AREA AS FLW:\n223556N 1201927E\n223542N 1202300E\n223346N 1202302E\n223556N 1201927E\nF) SFC G) 1600FT AMSL"
+        e = g.get_E(text)
+        self.assertIn("UNMANNED ACFT", e)
+        self.assertIn("223556N", e)
+        self.assertNotIn("1600FT", e)
+
+    def test_coords_with_space_or_slash(self):
+        pts = g.parse_coords("250344.75N 1211338.96E")
+        self.assertEqual(len(pts), 1)
+        self.assertAlmostEqual(pts[0][0], 25 + 3 / 60 + 44.75 / 3600, places=5)
+        self.assertAlmostEqual(pts[0][1], 121 + 13 / 60 + 38.96 / 3600, places=5)
+        pts2 = g.parse_coords("250334.1N/1213450.9E")
+        self.assertEqual(len(pts2), 1)
+
+    def test_area_as_flw_polygon(self):
+        e = "UNMANNED ACFT WILL BE RELEASED: 5.AREA AS FLW: 223556N 1201927E 223542N 1202300E 223346N 1202302E 223324N 1202127E 223404N 1201930E 223556N 1201927E"
+        ge = g.parse_coord_geoms(e)
+        self.assertEqual(ge[0]["t"], "poly")
+        self.assertGreaterEqual(len(ge[0]["pts"]), 4)
+
+    def test_twy_closed_taiwan_phrasing(self):
+        s, ok = g.summarize("TWY S BTN TWY B (EXCLUDED) AND TWY C (EXCLUDED) CLSD DUE TO WIP")
+        self.assertTrue(ok)
+        self.assertIn("閉鎖", s)
+        self.assertIn("TWY S", s)
+
+    def test_japanese_packed_coords_unchanged(self):
+        e = "UNMANNED ACFT: AREA: RADIUS 404M CENTER 354333N1394306E (TOSHIMA-KU IN TOKYO)"
+        ge = g.parse_coord_geoms(e)
+        self.assertEqual(ge[0]["t"], "circle")
+        self.assertAlmostEqual(ge[0]["r"], 404)
+
+
 if __name__ == "__main__":
 
     unittest.main()

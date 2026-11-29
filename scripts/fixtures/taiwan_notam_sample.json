@@ -1,0 +1,49 @@
+{
+  "notamList": [
+    {
+      "facilityDesignator": "RCKH",
+      "notamNumber": "U2261/26",
+      "icaoId": "RCKH",
+      "issueDate": "09/07/2026 0306",
+      "startDate": "09/30/2026 1600",
+      "endDate": "11/30/2026 1600",
+      "icaoMessage": "U2261/26 NOTAMN\r\nQ) RCAA/QWULW/IV/BO/AW/000/016/2235N12021E003\r\nA) RCKH\r\nB) 2609301600 C) 2611301600\r\nE) UNMANNED ACFT WILL BE RELEASED:\r\n1.CASE NR:AB260814003101\r\n2.LCA:XIAOGANG DISTRICT, KAOHSIUNG CITY\r\n3.THE AREA OVERLAPS PART OF VFR CORRIDOR C9 AND C15, \r\n  ACFT ARE CTN ADZ.\r\n4.COOR TEL:0937-565491, 0955-758659, 0912-218136\r\n5.AREA AS FLW:\r\n223556N 1201927E\r\n223542N 1202300E\r\n223346N 1202302E\r\n223324N 1202127E\r\n223404N 1201930E\r\n223556N 1201927E\r\nF) SFC G) 1600FT AMSL",
+      "featureName": "International",
+      "sourceType": "I"
+    },
+    {
+      "facilityDesignator": "RCTP",
+      "notamNumber": "A3647/26",
+      "icaoId": "RCTP",
+      "issueDate": "10/02/2026 0915",
+      "startDate": "10/03/2026 1700",
+      "endDate": "01/01/2027 0800EST",
+      "icaoMessage": "A3647/26 NOTAMN\r\nQ) RCAA/QOBCE/IV/M/A/000/002/2504N12114E001\r\nA) RCTP\r\nB) 2610031700 C) 2701010800EST\r\nE) OBST ERECTED DUE TO NEW GP ANTENNA WIP, INFO AS FLW:\r\n1.COORD: 250344.75N 1211338.96E\r\n2.MAX HGT: 15M AGL\r\n3.LOW-INTENSITY TYPE B OBST LGT ON TOP.",
+      "featureName": "International",
+      "sourceType": "I"
+    },
+    {
+      "facilityDesignator": "RCTP",
+      "notamNumber": "A3865/26",
+      "icaoId": "RCTP",
+      "issueDate": "10/16/2026 0024",
+      "startDate": "10/16/2026 0024",
+      "endDate": "01/12/2027 0800EST",
+      "icaoMessage": "A3865/26 NOTAMR A2436/26\r\nQ) RCAA/QMXLC/IV/BO/A/000/999/2505N12114E005\r\nA) RCTP\r\nB) 2610160024 C) 2701120800EST\r\nE) PORTION OF TWY L BEHIND PRKG BAY 525 CLSD \r\nFOR ACFT PRKG AND TOWING.\r\nRMK: DEP ACFT IN PRKG BAY 524 PUSH BACK TO FACE EAST \r\nUNTIL ABEAM PRKG BAY 520, THEN TAX.",
+      "featureName": "International",
+      "sourceType": "I"
+    },
+    {
+      "facilityDesignator": "RCKH",
+      "notamNumber": "A3875/26",
+      "icaoId": "RCKH",
+      "issueDate": "10/16/2026 0822",
+      "startDate": "10/23/2026 2230",
+      "endDate": "01/14/2027 2230",
+      "icaoMessage": "A3875/26 NOTAMN\r\nQ) RCAA/QMXLC/IV/BO/A/000/999/2235N12021E005\r\nA) RCKH\r\nB) 2610232230 C) 2701142230\r\nE) TWY S BTN TWY B (EXCLUDED) AND TWY C (EXCLUDED) CLSD DUE TO\r\nWIP.",
+      "featureName": "International",
+      "sourceType": "I"
+    }
+  ],
+  "totalNotamCount": 4
+}

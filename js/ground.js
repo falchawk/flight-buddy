@@ -770,7 +770,7 @@
       `<button type="button" class="gc-chip${ui.filter[k] ? ' on' : ''}" data-f="${k}"><b style="background:${color}"></b>${label} ${n}</button>`;
 
     if (!g) {
-      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・仙台など）です。次のパック更新後に表示されます。</div>`;
+      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
       bindChrome(el);
       return;
     }

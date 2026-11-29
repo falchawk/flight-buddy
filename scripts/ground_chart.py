@@ -38,7 +38,7 @@ SNAP_M = 250
 MIN_NAMED_REFS = 8
 SCHEMA = "flight-buddy-ground/1"
 
-# SFJ 就航地＋主要国内（大阪伊丹・新千歳・那覇）
+# 主要国内空港＋パックに含まれる台北FIR空港（RC**）
 AIRPORTS = {
     "RJTT": (35.5496, 139.786, 9000),
     "RJFF": (33.5857, 130.4507, 5000),
@@ -50,6 +50,9 @@ AIRPORTS = {
     "ROAH": (26.1932, 127.6458, 6000),
     "RJDC": (33.9301, 131.2782, 4000),
     "RJSS": (38.1398, 140.9186, 5000),
+    "RCTP": (25.0779, 121.233, 8000),
+    "RCSS": (25.0695, 121.5516, 5000),
+    "RCKH": (22.5772, 120.3498, 6000),
 }
 
 JST = dt.timezone(dt.timedelta(hours=9))
@@ -430,25 +433,37 @@ class Layout:
 
 # --------------------------------------------------------------------------- NOTAM text
 COORD_RE = re.compile(
-    r"(\d{2})(\d{2})(\d{2}(?:\.\d+)?)([NS])(\d{3})(\d{2})(\d{2}(?:\.\d+)?)([EW])"
+    r"(\d{2})(\d{2})(\d{2}(?:\.\d+)?)([NS])[\s/]*(\d{3})(\d{2})(\d{2}(?:\.\d+)?)([EW])"
+)
+USNS_JUNK_RE = re.compile(
+    r"\n(?:CNS\d+\w?|CNN\d+\w?)\b[\s\S]*\Z|\nTRANSACTION ROLLED BACK[\s\S]*\Z",
+    re.I,
 )
 TOKEN_RE = re.compile(
     r"(?<![A-Z0-9/.-])([A-Z]\d{0,2}[A-Z]?)(?:\(((?:BTN|INT OF|FM|BEHIND)[^()]*)\))?(?![A-Za-z0-9/-])"
 )
 
 
+def norm_notam_text(text):
+    t = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return USNS_JUNK_RE.sub("", t).strip()
+
+
 def get_E(text):
-    m = re.search(r"\nE\)(.*?)(?=\n[FG]\)|\)\s*$)", text or "", re.S)
+    # F)/G) で切る。SWIM/AFTN は全体が (...) で終わるので、従来どおり末尾の ) の手前まで。
+    # F)/G) も閉じ括弧も無い本文（台湾の一部 A 系列など）は末尾まで取る。
+    t = norm_notam_text(text)
+    m = re.search(r"\nE\)(.*?)(?=\n[FG]\)|\)\s*$|\Z)", t, re.S)
     return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
 
 
 def get_Q(text):
-    m = re.search(r"Q\)([^\n]*)", text or "")
+    m = re.search(r"Q\)([^\n]*)", norm_notam_text(text))
     return (m.group(1).split("/") if m else [""] * 8)
 
 
 def get_D(text):
-    m = re.search(r"\nD\)(.*?)(?=\nE\))", text or "", re.S)
+    m = re.search(r"\nD\)(.*?)(?=\nE\))", norm_notam_text(text), re.S)
     return re.sub(r"\s+", " ", m.group(1)).strip() if m else None
 
 
@@ -558,8 +573,8 @@ def parse_coord_geoms(e):
             out.append({"t": "circle", "p": pts[0], "r": r})
     if out:
         return out
-    # 多角形
-    bm = re.search(r"BOUNDED BY(?: FLW POINTS?)?[^\n]*", e, re.I)
+    # 多角形・作業区域（BOUNDED BY / AREA AS FLW / OPR AREA / OPR COORD）
+    bm = re.search(r"(?:BOUNDED BY(?: FLW POINTS?)?|AREA AS FLW|OPR AREA|OPR COORD)[^\n]*", e, re.I)
     if bm:
         # その句から次のセクション（数字. or RMK or WT:）まで
         start = bm.start()
@@ -569,6 +584,9 @@ def parse_coord_geoms(e):
             if pts[0] != pts[-1]:
                 pts = pts + [pts[0]]
             out.append({"t": "poly", "pts": pts})
+            return out
+        if len(pts) == 2:
+            out.append({"t": "line", "pts": pts})
             return out
     # 線（船舶など）
     lm = re.search(r"A LINE CONNECTING[^\n]*", e, re.I)
@@ -929,8 +947,8 @@ def summarize(e, q_code=""):
         if rwys:
             return tail("RWY " + "・".join(rwys) + f" {verb}"), True
         spots = []
-        for s in re.findall(r"SPOT ([0-9,]+)", body):
-            spots += s.split(",")
+        for s in re.findall(r"(?:SPOT|PRKG BAY)\s+([0-9,]+)", body):
+            spots += [x for x in s.split(",") if x]
         if spots and not re.search(r"\bTWY\b", body):
             return tail("SPOT " + ",".join(spots) + f" {verb}"), True
         if "COMPASS AREA" in body:
@@ -977,9 +995,12 @@ def resolve(layout: Layout, item):
             names.append("RWY " + m.group(1))
         else:
             unres.append("RWY " + m.group(1))
-    # spots
-    for m in re.finditer(r"SPOT ([0-9,]+)", E.split(" RMK")[0] if "SPOT" in E else E):
+    # spots / parking bays（台湾 NOTAM は PRKG BAY と書くことがある）
+    spot_src = E.split(" RMK")[0] if ("SPOT" in E or "PRKG BAY" in E) else E
+    for m in re.finditer(r"(?:SPOT|PRKG BAY)\s+([0-9,]+)", spot_src):
         for s in m.group(1).split(","):
+            if not s:
+                continue
             if s in layout.SPOT:
                 c = centroid_pts(pts_of(layout.SPOT[s][0]))
                 if c:
@@ -1219,6 +1240,9 @@ def stitch_gsi_photo(icao, bbox, force=False):
     if not bbox or len(bbox) < 4:
         return None
     s, w, n, e = bbox
+    # 地理院タイルは日本付近のみ（台湾など範囲外は取らない）
+    if n < 20 or s > 46 or e < 122 or w > 154:
+        return None
     pad_lat = (n - s) * 0.14
     pad_lon = (e - w) * 0.14
     s, w, n, e = s - pad_lat, w - pad_lon, n + pad_lat, e + pad_lon
@@ -1427,7 +1451,12 @@ def build_airport(icao, items, lat=None, lon=None, rad=None, osm=None, meta=None
     if photo:
         attr = attr + " ／ 地理院タイル（航空写真）出典：国土地理院"
     try:
-        coast_file, coast_bytes = write_coast_blob()
+        bb = lj.get("bbox") or []
+        in_jp = len(bb) >= 4 and not (bb[2] < 20 or bb[0] > 46 or bb[3] < 122 or bb[1] > 154)
+        if in_jp:
+            coast_file, coast_bytes = write_coast_blob()
+        else:
+            coast_file, coast_bytes = None, 0
     except Exception as ex:  # noqa: BLE001
         log(f"{icao}: 海岸線blob失敗:", type(ex).__name__, ex)
         coast_file, coast_bytes = None, 0

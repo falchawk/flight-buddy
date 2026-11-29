@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.50';
+  const APP_VERSION = '1.9.51';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -845,23 +845,27 @@
     const inPeriod = (it) => !state.notamHours || (it.issued && ref - new Date(it.issued).getTime() <= state.notamHours * 3600000);
     for (const icao of mainAirports()) {
       const box = document.createElement('div'); box.className = 'card';
-      const items = (n?.airports?.[icao]?.items || []).slice();
+      const ap = n?.airports?.[icao];
+      const items = (ap?.items || []).slice();
       items.sort((a, b) => String(b.issued || '').localeCompare(String(a.issued || '')));
       const shown = items.filter(inPeriod);
       const hidden = items.length - shown.length;
+      // 空港独自ソース（FAA など）は、SWIM 全体の ok=false でもその空港の件を出す
+      const hasLocal = !!(ap && (items.length || ap.ok || ap.source));
       let body;
       if (!n) body = '<p class="hint">パックがありません。</p>';
-      else if (!n.ok) body = `<p class="hint">未取得：${esc(n.note || '')}</p>`;
-      else if (!n.airports?.[icao]) body = '<p class="hint">このパックに未収録です。</p>';
-      else if (n.airports[icao].status) body = `<p class="hint">${esc(n.airports[icao].status)}</p>`;
+      else if (!hasLocal && !n.ok) body = `<p class="hint">未取得：${esc(n.note || '')}</p>`;
+      else if (!ap) body = '<p class="hint">このパックに未収録です。</p>';
+      else if (ap.status && !items.length) body = `<p class="hint">${esc(ap.status)}</p>`;
       else if (!items.length) body = '<p class="hint">該当NOTAMなし（このパックの範囲）</p>';
       else {
         const hideNote = hidden > 0 ? `<p class="hint">期間外 ${hidden}件は非表示</p>` : '';
         const rows = shown.map((it) => `<div class="notam-item"><span class="nid">${esc(it.id || '')}</span> <span class="hint">発行 ${esc(fmtJst(it.issued))}${it.effectiveFrom ? ` ／ 有効 ${esc(fmtUtc(it.effectiveFrom))}〜${esc(it.effectiveTo ? fmtUtc(it.effectiveTo) : 'PERM')}` : ''}</span><pre>${esc(it.text || '')}</pre></div>`).join('');
         body = (shown.length ? hideNote + rows : `<p class="hint">この期間に発行されたNOTAMはありません。</p>${hideNote}`);
       }
-      const badge = n?.ok && items.length ? `<span class="badge">${state.notamHours ? `${shown.length}件` : `全${items.length}件`}</span>` : '';
-      box.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${badge}</div>${body}`;
+      const badge = items.length ? `<span class="badge">${state.notamHours ? `${shown.length}件` : `全${items.length}件`}</span>` : '';
+      const src = ap?.source ? `<p class="hint">出所：${esc(ap.source)}${ap.fetchedAt ? `（${esc(fmtJst(ap.fetchedAt))}取得・${esc(ageText(ap.fetchedAt))}）` : ''}${ap.carriedOver ? '（前回取得を表示）' : ''}</p>` : '';
+      box.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${badge}</div>${src}${body}`;
       list.appendChild(box);
     }
     if (n?.source) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = `出所：${n.source}${n.fetchedAt ? `（${fmtJst(n.fetchedAt)}取得・${ageText(n.fetchedAt)}）` : ''} ／ 6時間ごとに更新（00/06/12/18時 JST）`; list.appendChild(p); }
