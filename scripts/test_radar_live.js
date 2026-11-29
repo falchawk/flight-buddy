@@ -393,6 +393,70 @@ assert.ok(!/readAsDataURL/.test(code), 'must not base64-encode overlays on the p
 assert.ok(!/更新中/.test(code), 'must not add an updating indicator');
 assert.ok(!/packDownload|FBPack|download\(/.test(code), 'must not gate prefetch on pack download');
 
+// 表示中の object URL は件数を超えても破棄しない（地図の上に「？」だけ残る不具合の再発防止）
+{
+  const revoked = new Set();
+  let seq = 0;
+  const prevURL = sandbox.URL;
+  sandbox.URL = {
+    createObjectURL() { return 'blob:test/' + (++seq); },
+    revokeObjectURL(u) { revoked.add(u); },
+  };
+  const recs = [];
+  for (let i = 0; i < 40; i++) {
+    const frames = [];
+    for (let j = 0; j < 8; j++) {
+      frames.push({
+        time: `2026-11-23T${String(j).padStart(2, '0')}:00:00Z`,
+        kind: j < 6 ? '実況' : '予想',
+        label: 'x',
+        overlay: { n: i * 8 + j },
+      });
+    }
+    const rec = {
+      product: 'nowcast',
+      area: `a${String(i).padStart(2, '0')}`,
+      frames,
+      latestTime: '2026-11-23T05:00:00Z',
+      receivedAt: '2026-11-23T05:00:00Z',
+    };
+    L._state.cache[`${rec.product}:${rec.area}`] = rec;
+    recs.push(rec);
+    L.attachObjectUrls(rec);
+  }
+  const liveUrls = recs.flatMap((r) => r.frames.map((f) => f.objectUrl));
+  assert.ok(liveUrls.length >= 320, 'all-region live frames exceed the old 280 cap');
+  assert.ok(liveUrls.every(Boolean), 'every frame got an objectUrl');
+  assert.strictEqual(liveUrls.filter((u) => revoked.has(u)).length, 0, 'must not revoke in-use overlay URLs');
+  assert.ok(liveUrls.every((u) => L._state.objectUrls.includes(u)));
+
+  const dummy = [];
+  for (let i = 0; i < 20; i++) {
+    const u = sandbox.URL.createObjectURL({});
+    dummy.push(u);
+    L._state.objectUrls.push(u);
+  }
+  const first = recs[0].frames[0];
+  first.objectUrl = null;
+  L.attachObjectUrls(recs[0]);
+  for (const u of dummy) assert.ok(revoked.has(u), 'unreferenced dummy URLs may be cleaned up');
+  for (const rec of recs) {
+    for (const fr of rec.frames) {
+      assert.ok(fr.objectUrl && !revoked.has(fr.objectUrl), 'in-use URLs stay valid after cleanup');
+    }
+  }
+
+  const broken = recs[1].frames[0];
+  const stale = broken.objectUrl;
+  sandbox.URL.revokeObjectURL(stale);
+  const ix = L._state.objectUrls.indexOf(stale);
+  if (ix >= 0) L._state.objectUrls.splice(ix, 1);
+  L.attachObjectUrls(recs[1]);
+  assert.ok(broken.objectUrl && broken.objectUrl !== stale, 'recreate from overlay after stale URL');
+  assert.ok(!revoked.has(broken.objectUrl));
+  sandbox.URL = prevURL;
+}
+
 console.log('OK test_radar_live.js');
 
 })().catch((e) => { console.error(e); process.exit(1); });

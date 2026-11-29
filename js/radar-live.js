@@ -136,6 +136,7 @@
   }
 
   function toDisplayFrame(lf, rec, packFrames) {
+    ensureFrameUrl(lf);
     const overlay = lf.url ? { url: lf.url } : (lf.objectUrl ? { url: lf.objectUrl } : null);
     return {
       label: lf.label,
@@ -359,25 +360,65 @@
 
   function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
-  function rememberUrl(u) {
-    if (u) state.objectUrls.push(u);
-    if (state.objectUrls.length > 280) {
-      const old = state.objectUrls.shift();
-      try { URL.revokeObjectURL(old); } catch (e) { /* ignore */ }
-    }
-    return u;
-  }
-
-  function attachObjectUrls(rec) {
-    if (!rec || !rec.frames) return rec;
-    for (const fr of rec.frames) {
-      if (fr.objectUrl || fr.url) continue;
-      if (fr.overlay && typeof URL !== 'undefined' && URL.createObjectURL) {
-        fr.objectUrl = rememberUrl(URL.createObjectURL(fr.overlay));
-      } else if (fr.overlayB64) {
-        fr.url = fr.overlayB64.indexOf('data:') === 0 ? fr.overlayB64 : `data:image/png;base64,${fr.overlayB64}`;
+  // キャッシュ中の object URL は破棄しない。
+  // 以前は 280 件の FIFO で古い URL を revoke していたが、全20地域×雨・雷の実況+予想を先読みすると
+  // 上限を超え、表示中のエコーだけが壊れた画像（地図の上の「？」）になり、地図と境界だけが残った。
+  function usedObjectUrls() {
+    const used = new Set();
+    for (const key of Object.keys(state.cache)) {
+      const rec = state.cache[key];
+      for (const fr of (rec && rec.frames) || []) {
+        if (fr && fr.objectUrl) used.add(fr.objectUrl);
       }
     }
+    return used;
+  }
+  function isLiveObjectUrl(u) {
+    return !!u && state.objectUrls.indexOf(u) >= 0;
+  }
+  function forgetUnreferencedUrls() {
+    if (typeof URL === 'undefined' || !URL.revokeObjectURL) {
+      const used = usedObjectUrls();
+      state.objectUrls = state.objectUrls.filter((url) => used.has(url));
+      return;
+    }
+    const used = usedObjectUrls();
+    const next = [];
+    const seen = new Set();
+    for (const url of state.objectUrls) {
+      if (!url || seen.has(url) || !used.has(url)) {
+        if (url && !used.has(url)) {
+          try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+        }
+        continue;
+      }
+      seen.add(url);
+      next.push(url);
+    }
+    state.objectUrls = next;
+  }
+  function rememberUrl(u) {
+    if (u) state.objectUrls.push(u);
+    return u;
+  }
+  // すでに revoke された objectUrl が残っていても、Blob から作り直す。
+  // objectUrl をフレームに付けてから未参照分を片付ける（付け前に片付けると今作った URL が消える）。
+  function ensureFrameUrl(fr) {
+    if (!fr) return fr;
+    if (fr.url) return fr;
+    if (fr.objectUrl && isLiveObjectUrl(fr.objectUrl)) return fr;
+    if (fr.objectUrl) fr.objectUrl = null;
+    if (fr.overlay && typeof URL !== 'undefined' && URL.createObjectURL) {
+      fr.objectUrl = rememberUrl(URL.createObjectURL(fr.overlay));
+    } else if (fr.overlayB64) {
+      fr.url = fr.overlayB64.indexOf('data:') === 0 ? fr.overlayB64 : `data:image/png;base64,${fr.overlayB64}`;
+    }
+    return fr;
+  }
+  function attachObjectUrls(rec) {
+    if (!rec || !rec.frames) return rec;
+    for (const fr of rec.frames) ensureFrameUrl(fr);
+    forgetUnreferencedUrls();
     return rec;
   }
 
@@ -687,6 +728,7 @@
     pruneLiveFrames, pool, prefetchJobs, prefetchAll, readLatest,
     badgeText, badgeHtml, get, refresh, watch, unwatch, start, tick, hydrate,
     frameForPersist, recForPersist, yieldToMain,
+    rememberUrl, ensureFrameUrl, attachObjectUrls, usedObjectUrls, isLiveObjectUrl,
     _state: state,
     _savePersisted: savePersisted,
     _queuePersist: queuePersist,
