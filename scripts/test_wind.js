@@ -157,3 +157,161 @@ assert.deepStrictEqual(arr(W.nearestWindTens(360)), [0]);
 }
 
 console.log('OK test_wind.js');
+
+// --- 早見表（v1.9.58、手入力とは独立） ---
+assert.equal(typeof W.parseAtisWind, 'function');
+assert.equal(typeof W.quickrefRows, 'function');
+assert.equal(typeof W.quickrefResolve, 'function');
+assert.equal(typeof W.qrCenterMag, 'function');
+
+assert.strictEqual(W.qrCenterMag(318), 320);
+assert.strictEqual(W.qrCenterMag(314), 310);
+assert.strictEqual(W.qrCenterMag(315), 320); // ちょうど 5° は上側
+assert.strictEqual(W.qrCenterMag(5), 10);
+assert.strictEqual(W.qrCenterMag(355), 0);
+assert.strictEqual(W.qrCenterMag(360), 0);
+assert.strictEqual(W.qrCenterMag(320), 320);
+
+const RJTT_ATIS = `ATIS RJTT P
+M1500
+(APCH)ILS Y RWY34R
+LDG RWY 34R
+DEP RWY 05
+DEP FREQ 126.0,
+RWY16R/34L AND RWY04/22 CLSD,
+M
+291500Z 32009KT 30KM FEW030SC 08/M05 
+Q1025/A3027=
+Q/THREE ZERO TWO SEVEN`;
+
+{
+  const p = W.parseAtisWind(RJTT_ATIS);
+  assert.strictEqual(p.dir, 320);
+  assert.strictEqual(p.spd, 9);
+  assert.strictEqual(p.gust, null);
+  assert.strictEqual(p.ident, 'P');
+  assert.strictEqual(p.timeZ, '1500');
+  assert.strictEqual(p.ddhhmm, '291500');
+  assert.strictEqual(p.close, false);
+}
+
+{
+  const p = W.parseAtisWind('ATIS RJAA\nCLOSE');
+  assert.ok(p);
+  assert.strictEqual(p.close, true);
+  assert.strictEqual(p.dir, null);
+  assert.strictEqual(p.spd, null);
+}
+
+{
+  const p = W.parseAtisWind('ATIS RJBB T\nM1500\nM\n291500Z AUTO 13007KT 9999 FEW031//\n10/05 Q1027/A3033=');
+  assert.strictEqual(p.dir, 130);
+  assert.strictEqual(p.spd, 7);
+  assert.strictEqual(p.ident, 'T');
+  assert.strictEqual(p.close, false);
+}
+
+{
+  const ap = {
+    atis: { text: RJTT_ATIS, fetchedAt: '2026-11-29T15:10:00Z' },
+    metar: { raw: 'METAR RJTT 291500Z 31009KT 9999 FEW030 08/M05 Q1025 NOSIG', obsTime: '2026-11-29T15:00:00Z' },
+  };
+  const src = W.quickrefResolve(ap, mv);
+  assert.strictEqual(src.src, 'atis');
+  assert.strictEqual(src.wind.dir, 320);
+  assert.strictEqual(src.wind.spd, 9);
+  assert.strictEqual(src.wind.ref, 'mag');
+  assert.ok(src.label.includes('ATIS P 1500Z'));
+  assert.ok(src.label.includes('320/09'));
+  assert.ok(src.label.includes('磁'));
+  assert.ok(src.label.includes('00:00 JST'), src.label);
+}
+
+{
+  // ATIS CLOSE → METAR 真→磁（310°T + 8°W = 318°M → 320）
+  const ap = {
+    atis: { text: 'ATIS RJAA\nCLOSE', fetchedAt: '2026-11-29T15:10:00Z' },
+    metar: { raw: 'METAR RJTT 291500Z 31009KT 9999 FEW030 08/M05 Q1025 NOSIG', obsTime: '2026-11-29T15:00:00Z' },
+  };
+  const src = W.quickrefResolve(ap, mv);
+  assert.strictEqual(src.src, 'metar');
+  assert.strictEqual(src.wind.dir, 310);
+  assert.strictEqual(src.wind.ref, 'true');
+  assert.ok(src.label.includes('ATIS CLOSE のため'));
+  assert.ok(src.label.includes('METAR 1500Z'));
+  assert.ok(src.label.includes('310/09'));
+  assert.ok(src.label.includes('320/09'), src.label);
+  assert.ok(src.label.includes('真') && src.label.includes('磁'), src.label);
+}
+
+{
+  const src = W.quickrefResolve({ atis: { text: 'ATIS RJTT Z\nM1200\n121200Z VRB03KT 9999 SKC 10/05 Q1020=' } }, mv);
+  assert.ok(src.note && src.note.includes('VRB'), src.note);
+  assert.strictEqual(src.wind.dir, 'VRB');
+}
+
+{
+  // 例：羽田 05 離陸 機長 CEO DRY、ATIS 320/09、±30
+  const tbl = W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag', src: 'atis' }, mv, 30);
+  assert.ok(tbl.ok);
+  assert.strictEqual(tbl.center, 320);
+  assert.strictEqual(tbl.use, 9);
+  assert.deepStrictEqual(arr(tbl.rows.map((r) => r.dir)), [290, 300, 310, 320, 330, 340, 350]);
+  const by = Object.fromEntries(tbl.rows.map((r) => [r.dir, r]));
+  assert.strictEqual(by[290].off.text, 'T30');
+  assert.strictEqual(by[300].off.text, '40');
+  assert.strictEqual(by[310].off.text, '38');
+  assert.strictEqual(by[320].off.text, '38');
+  assert.strictEqual(by[330].off.text, '38');
+  assert.strictEqual(by[340].off.text, '40');
+  assert.strictEqual(by[350].off.text, '43');
+  assert.strictEqual(by[290].prec.text, 'T23');
+  assert.strictEqual(by[300].prec.text, 'T30');
+  assert.strictEqual(by[310].prec.v, 38);
+  assert.strictEqual(by[340].prec.v, 38);
+  assert.strictEqual(by[350].prec.v, 40);
+  assert.ok(by[290].caut && by[300].caut && by[340].caut && by[350].caut);
+  assert.ok(!by[310].caut && !by[320].caut && !by[330].caut);
+  assert.ok(tbl.rows.every((r) => r.state === 'ok'));
+}
+
+{
+  assert.strictEqual(W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 20).rows.length, 5);
+  assert.strictEqual(W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 40).rows.length, 9);
+  const d40 = arr(W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 40).rows.map((r) => r.dir));
+  assert.deepStrictEqual(d40, [280, 290, 300, 310, 320, 330, 340, 350, 0]);
+  const by = Object.fromEntries(W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 40).rows.map((r) => [r.dir, r]));
+  assert.strictEqual(by[280].off.text, 'T23');
+  assert.strictEqual(by[0].off.text, '49');
+}
+
+{
+  // 真方位 METAR 310°T → 中心 320、値は ATIS と同じ
+  const tbl = W.quickrefRows(capDryTo, rwy05, { dir: 310, spd: 9, gust: null, ref: 'true', src: 'metar' }, mv, 30);
+  assert.strictEqual(tbl.magDir, 318);
+  assert.strictEqual(tbl.center, 320);
+  assert.strictEqual(tbl.rows.find((r) => r.dir === 320).off.v, 38);
+}
+
+{
+  // 突風があればそれで OK/NG。320 の許容 38、G40 は NG、9 は OK
+  const g = W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: 40, ref: 'mag' }, mv, 30);
+  assert.strictEqual(g.use, 40);
+  assert.ok(g.usedGust);
+  assert.strictEqual(g.rows.find((r) => r.dir === 320).state, 'ng');
+  const no = W.quickrefRows(capDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 30);
+  assert.strictEqual(no.rows.find((r) => r.dir === 320).state, 'ok');
+}
+
+{
+  // 副操縦士操縦：90° 付近は F19
+  const tbl = W.quickrefRows(foDryTo, rwy05, { dir: 320, spd: 9, gust: null, ref: 'mag' }, mv, 30);
+  assert.strictEqual(tbl.rows.find((r) => r.dir === 320).off.text, 'F19');
+  assert.strictEqual(tbl.rows.find((r) => r.dir === 320).off.v, 19);
+}
+
+{
+  const ev = W.evaluate(capDryTo, rwy16L, mag(270, 35), mv);
+  assert.strictEqual(ev.state, 'chk', 'existing evaluate must stay caution for 16L 270/35');
+}
+

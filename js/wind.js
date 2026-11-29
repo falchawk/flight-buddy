@@ -171,8 +171,10 @@
   // ---------------------------------------------------------------- 状態
   const LSK = 'fb.wind';
   const lsGet = () => { try { return JSON.parse(localStorage.getItem(LSK) || '{}'); } catch { return {}; } };
-  const st = Object.assign({ icao: null, rwy: null, pilot: 'cap', type: 'ceo', phase: 'LDG', rwycc: 6, appr: 'none', autoland: false, wind: null }, lsGet());
+  const st = Object.assign({ icao: null, rwy: null, pilot: 'cap', type: 'ceo', phase: 'LDG', rwycc: 6, appr: 'none', autoland: false, wind: null, qrLayout: 'list', qrSpan: 30 }, lsGet());
   if (!['cap', 'fo'].includes(st.pilot)) st.pilot = 'cap'; // 旧版で保存された選択肢は機長操縦に戻す
+  if (!['list', 'grid'].includes(st.qrLayout)) st.qrLayout = 'list';
+  if (![20, 30, 40, '20', '30', '40'].includes(st.qrSpan)) st.qrSpan = 30;
   const save = () => { try { localStorage.setItem(LSK, JSON.stringify(st)); } catch { /* ignore */ } };
   let ctxFn = () => ({ airports: [] });
 
@@ -294,6 +296,171 @@
     return `<svg viewBox="0 0 320 320" class="wl-svg" role="img" aria-label="風向別の許容風速"><defs><marker id="wl-arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" class="wl-arrow"/></marker><marker id="wl-arr2" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" class="wl-arrow2"/></marker></defs>${parts.join('')}</svg>`;
   }
 
+
+  // ---------------------------------------------------------------- 早見表（ATIS/METAR の通報風向 ±範囲。手入力欄とは独立）
+  function parseAtisWind(text) {
+    const raw = String(text || '');
+    if (!raw.trim()) return null;
+    const identM = raw.match(/^\s*ATIS\s+[A-Z0-9]{4}(?:\s+([A-Z]))?\b/m);
+    const ident = identM && identM[1] ? identM[1] : null;
+    const mTime = raw.match(/\bM(\d{4})\b/);
+    const z6 = raw.match(/\b(\d{2})(\d{4})Z\b/);
+    const timeZ = mTime ? mTime[1] : (z6 ? z6[2] : null);
+    const ddhhmm = z6 ? (z6[1] + z6[2]) : null;
+    const w = parseMetarWind(raw);
+    const closed = !w && /\bCLOSE\b/i.test(raw);
+    if (!w && !closed && !ident && !timeZ) return null;
+    return { dir: w?.dir ?? null, spd: w?.spd ?? null, gust: w?.gust ?? null, vfrom: w?.vfrom, vto: w?.vto, ident, timeZ, ddhhmm, close: closed, raw: w?.raw || (closed ? 'CLOSE' : '') };
+  }
+  function jstHM(d) {
+    if (!d || Number.isNaN(d.getTime())) return '';
+    const t = new Date(d.getTime() + 9 * 3600 * 1000);
+    return `${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')} JST`;
+  }
+  function obsDate(ddhhmm, fetchedAt) {
+    if (!ddhhmm) return fetchedAt ? new Date(fetchedAt) : null;
+    const base = fetchedAt ? new Date(fetchedAt) : new Date();
+    if (Number.isNaN(base.getTime())) return null;
+    const y = base.getUTCFullYear(), mo = base.getUTCMonth();
+    const dd = Number(ddhhmm.slice(0, 2)), hh = Number(ddhhmm.slice(2, 4)), mm = Number(ddhhmm.slice(4, 6));
+    let d = new Date(Date.UTC(y, mo, dd, hh, mm, 0));
+    const diff = d.getTime() - base.getTime();
+    if (diff > 20 * 86400000) d = new Date(Date.UTC(y, mo - 1, dd, hh, mm, 0));
+    else if (diff < -20 * 86400000) d = new Date(Date.UTC(y, mo + 1, dd, hh, mm, 0));
+    return d;
+  }
+  // 早見表の中心（磁、10°）。ちょうど 5° は上側（335→340）
+  function qrCenterMag(dirMag) {
+    const d = norm(dirMag);
+    const n = d / 10;
+    const lo = Math.floor(n + 1e-12);
+    const frac = n - lo;
+    return norm(frac < 0.5 - 1e-9 ? lo * 10 : (lo + 1) * 10);
+  }
+  function qrDirs(center, span) {
+    const out = [];
+    for (let a = -span; a <= span; a += 10) out.push(norm(center + a));
+    return out;
+  }
+  function qrUse(w) {
+    if (!w || w.spd == null || !Number.isFinite(w.spd)) return null;
+    return w.gust != null && Number.isFinite(w.gust) && w.gust > w.spd ? w.gust : w.spd;
+  }
+  function qrSpdText(dir, w) {
+    const d = dir === 'VRB' ? 'VRB' : d3(dir);
+    const s = String(w.spd).padStart(2, '0');
+    return `${d}/${s}${w.gust != null && Number.isFinite(w.gust) ? `G${w.gust}` : ''}`;
+  }
+  function quickrefResolve(ap, mv) {
+    const atisP = ap?.atis?.text ? parseAtisWind(ap.atis.text) : null;
+    const metar = ap?.metar?.raw ? parseMetarWind(ap.metar.raw) : null;
+    const atisOk = atisP && atisP.spd != null && Number.isFinite(atisP.spd) && atisP.dir != null;
+    if (atisOk && atisP.dir !== 'VRB') {
+      const w = { dir: atisP.dir, spd: atisP.spd, gust: atisP.gust, vfrom: atisP.vfrom, vto: atisP.vto, ref: 'mag', src: 'atis' };
+      return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, atisP, ap.atis, mv) };
+    }
+    if (atisOk && atisP.dir === 'VRB') {
+      return { wind: { dir: 'VRB', spd: atisP.spd, gust: atisP.gust, ref: 'mag', src: 'atis' }, src: 'atis', note: 'ATIS の風向が VRB のため、特定の風向の±範囲は表示できません。' };
+    }
+    if (metar && metar.spd != null && Number.isFinite(metar.spd) && metar.dir != null && metar.dir !== 'VRB' && mv) {
+      const w = { dir: metar.dir, spd: metar.spd, gust: metar.gust, vfrom: metar.vfrom, vto: metar.vto, ref: 'true', src: 'metar', obs: ap.metar?.obsTime || null, raw: metar.raw };
+      const why = atisP?.close ? 'ATIS CLOSE のため ' : '';
+      return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, metar, ap.metar, mv, why) };
+    }
+    if (metar && metar.dir === 'VRB') {
+      return { wind: { dir: 'VRB', spd: metar.spd, gust: metar.gust, ref: 'true', src: 'metar' }, src: 'metar', note: 'METAR の風向が VRB のため、特定の風向の±範囲は表示できません。' };
+    }
+    if (atisP?.close && !metar) return { note: 'ATIS は CLOSE で、METAR もありません。' };
+    if (!atisP && !metar) return { note: 'この空港の ATIS / METAR がありません。' };
+    return { note: '通報風を読み取れませんでした。' };
+  }
+  function qrSourceLabel(kind, w, parsed, srcObj, mv, prefix = '') {
+    const z = kind === 'atis' ? (parsed.timeZ || null) : (w.obs ? new Date(w.obs).toISOString().slice(11, 16).replace(':', '') : null);
+    const when = kind === 'atis'
+      ? jstHM(obsDate(parsed.ddhhmm, srcObj?.fetchedAt) || (z ? obsDate(null, srcObj?.fetchedAt && `${String(srcObj.fetchedAt).slice(0, 11)}${z.slice(0, 2)}:${z.slice(2)}:00Z`) : (srcObj?.fetchedAt ? new Date(srcObj.fetchedAt) : null)))
+      : jstHM(w.obs ? new Date(w.obs) : (srcObj?.obsTime ? new Date(srcObj.obsTime) : null));
+    const zTxt = z ? `${z.slice(0, 2)}${z.slice(2)}Z` : '';
+    if (kind === 'atis') {
+      const id = parsed.ident ? ` ${parsed.ident}` : '';
+      const j = when ? `・${when}` : '';
+      return `${prefix}ATIS${id}${zTxt ? ` ${zTxt}` : ''} ${qrSpdText(w.dir, w)}（磁${j}）`;
+    }
+    const magDir = qrCenterMag(norm(w.dir - mv.deg));
+    const trueTxt = qrSpdText(w.dir, w);
+    const magTxt = qrSpdText(magDir, w);
+    const j = when ? `・${when}` : '';
+    return `${prefix}METAR${zTxt ? ` ${zTxt}` : ''} ${trueTxt}（真）→ ${magTxt}（磁${j}）`;
+  }
+  function quickrefRows(lim, rwy, w, mv, span) {
+    const sp = Number(span);
+    if (![20, 30, 40].includes(sp)) return { ok: false, reason: 'span' };
+    if (!lim?.permitted) return { ok: false, reason: 'unpermitted' };
+    if (!w || w.dir == null || w.dir === 'VRB' || w.spd == null || !Number.isFinite(w.spd)) return { ok: false, reason: 'no-dir' };
+    if (!rwy || !mv) return { ok: false, reason: 'no-rwy' };
+    const tableRwy = rwyTableMag(rwy);
+    if (tableRwy == null) return { ok: false, reason: 'no-rwy' };
+    const magDir = w.ref === 'true' ? norm(w.dir - mv.deg) : norm(w.dir);
+    const center = qrCenterMag(magDir);
+    const use = qrUse(w);
+    const rows = qrDirs(center, sp).map((dir) => {
+      const offA = fold(norm(dir - tableRwy)), offRow = Math.round(offA / 10);
+      const off = rowCell(lim, offRow);
+      const prec = cellAt(lim, norm(dir - rwy.mag));
+      return { dir, off, prec, caut: prec.v < off.v, state: use != null && use > off.v ? 'ng' : 'ok', officialAngle: offA, officialRow: offRow };
+    });
+    return { ok: true, center, magDir, use, usedGust: use !== w.spd, rows };
+  }
+  function qrMarkCls(c) { return ({ '*': 'nl', T: 't', E: 'e', H: 'h', F: 'f', '': 'x' }[c.mark]); }
+  function renderQuickref(lim, rwy, ap, mv) {
+    const span = Number(st.qrSpan) || 30;
+    const layout = st.qrLayout === 'grid' ? 'grid' : 'list';
+    const src = quickrefResolve(ap, mv);
+    const cond = [
+      st.phase === 'TO' ? '離陸' : '着陸',
+      st.pilot === 'fo' ? '副操縦士操縦' : '機長操縦',
+      String(st.type || '').toUpperCase(),
+      `RWYCC ${RWYCC[st.rwycc] || st.rwycc}`,
+    ];
+    if (st.phase === 'LDG' && st.appr === 'cat1low') cond.push('CAT I RVR/CMV<1200m');
+    if (st.phase === 'LDG' && (st.appr === 'cat2' || st.autoland)) cond.push('CAT II/Autoland');
+    const head = `<div class="wl-qr">
+      <div class="wl-qr-h">
+        <div class="wl-h2">早見表 <span class="hint">通報の ±${span}°</span></div>
+        ${seg('qrSpan', [{ id: 20, label: '±20°' }, { id: 30, label: '±30°' }, { id: 40, label: '±40°' }], span)}
+        ${seg('qrLayout', [{ id: 'list', label: 'リスト' }, { id: 'grid', label: 'ストリップ' }], layout)}
+      </div>`;
+    const footNote = lim.permitted && rwy
+      ? `<p class="wl-qr-note">数字は滑走路番号×10°と風向 10° の表。⚠ は正確な磁方位（${Number(rwy.mag).toFixed(1)}°M）だと許容がより厳しい行。手入力の風とは別に、ATIS（なければ METAR）を使います。</p>`
+      : '';
+    if (!lim.permitted) {
+      return `${head}<p class="wl-qr-meta">${esc(cond.join(' ／ '))}</p><p class="hint wl-small">${(lim.reasons || []).map(esc).join('<br>') || '離着陸不可の条件です。'}</p>${footNote}</div>`;
+    }
+    if (src.note || !src.wind) {
+      return `${head}<p class="wl-qr-meta">${src.label ? `${esc(src.label)} ／ ` : ''}${esc(cond.join(' ／ '))}</p><p class="hint wl-small">${esc(src.note || '通報風がありません。')}</p>${footNote}</div>`;
+    }
+    const tbl = quickrefRows(lim, rwy, src.wind, mv, span);
+    if (!tbl.ok) {
+      return `${head}<p class="wl-qr-meta">${esc(src.label || '')} ／ ${esc(cond.join(' ／ '))}</p><p class="hint wl-small">早見表を作れませんでした。</p>${footNote}</div>`;
+    }
+    const meta = `<p class="wl-qr-meta">${esc(src.label)} ／ ${esc(cond.join(' ／ '))}</p>`;
+    if (layout === 'list') {
+      const body = tbl.rows.map((r) => {
+        const cur = r.dir === tbl.center;
+        const stt = cur ? `<span class="rep">通報</span><span class="st">${r.state === 'ng' ? 'NG' : 'OK'}</span>` : `<span class="st">${r.state === 'ng' ? 'NG' : 'OK'}</span>`;
+        const caut = r.caut ? `<span class="wl-qr-caut">⚠ 精密 ${esc(r.prec.text)}</span>` : '';
+        return `<tr class="${r.state}${cur ? ' cur' : ''}"><td>${d3(r.dir)}°</td><td class="m-${qrMarkCls(r.off)}">${esc(r.off.text)}<small>kt</small></td><td>${stt}${caut}</td></tr>`;
+      }).join('');
+      return `${head}${meta}<table class="wl-qr-list"><thead><tr><th>風向（磁）</th><th>許容</th><th></th></tr></thead><tbody>${body}</tbody></table>${footNote}</div>`;
+    }
+    const cells = tbl.rows.map((r) => {
+      const cur = r.dir === tbl.center;
+      const tag = cur ? `通報 ${r.state === 'ng' ? 'NG' : 'OK'}` : (r.state === 'ng' ? 'NG' : 'OK');
+      const caut = r.caut ? `<span class="caut">⚠ ${esc(r.prec.text)}</span>` : '';
+      return `<div class="wl-qr-cell ${r.state}${cur ? ' cur' : ''}"><span class="d">${d3(r.dir)}°</span><span class="v m-${qrMarkCls(r.off)}">${esc(r.off.text)}<small>kt</small></span><span class="tag">${tag}</span>${caut}</div>`;
+    }).join('');
+    return `${head}${meta}<div class="wl-qr-grid s${span}">${cells}</div>${footNote}</div>`;
+  }
+
   // ---------------------------------------------------------------- 画面
   const seg = (name, items, cur) => `<div class="vchips wl-seg" data-k="${name}">${items.map((i) => `<button type="button" class="chip${String(i.id) === String(cur) ? ' active' : ''}" data-v="${esc(i.id)}">${esc(i.label)}${i.sub ? `<small>${esc(i.sub)}</small>` : ''}</button>`).join('')}</div>`;
   function render() {
@@ -338,6 +505,8 @@
     const evHead = ev.state === 'ok' ? 'OK' : ev.state === 'chk' ? '⚠ OK' : 'NG';
     const evBox = ev ? `<div class="wl-result ${ev.state}"><div class="wl-rhead">${evHead}</div><div class="wl-rbody"><div>${esc(ev.msg)}</div>${ev.hw != null ? `<div>${ev.hw >= 0 ? '向かい風' : '背風'} ${Math.abs(ev.hw).toFixed(1)}kt ／ 横風 ${ev.xw.toFixed(1)}kt（${ev.xwSide === 'R' ? '右' : '左'}から）</div>` : ''}${ev.caution ? `<div class="wl-caution">${esc(ev.caution)}</div>` : ''}<div class="hint wl-small">${ev.magDir != null ? `風向 ${d3(ev.magDir)}°M（機首から ${ev.angle.toFixed(1)}°）・` : '風向 VRB（全周の最悪値で判定）・'}${ev.usedGust ? `最大風速 ${ev.use}kt で判定（${REV.om} 3-7-1(2)②）` : `${ev.use}kt で判定`}${w.vfrom != null ? '・変動範囲内の最悪値' : ''}</div></div></div>` : '<div class="wl-result none"><div class="wl-rbody hint">風を入力すると判定します</div></div>';
 
+    const qrBlock = renderQuickref(lim, rwy, ap, mv);
+
     root.innerHTML = `
       <div class="wl-sel">
         <div class="wl-row2"><label>空港<select id="wl-ap">${optAp}</select></label><label>滑走路<select id="wl-rwy">${optRw}</select></label></div>
@@ -349,6 +518,7 @@
       </div>
       <div class="card wl-card">
         <div class="wl-h">RWY ${esc(rwy.id)} <span class="hint">${d3(rwy.mag)}°M（真方位 ${rwy.trueBrg.toFixed(1)}°・偏差 ${esc(mv.text)}）</span></div>
+        ${qrBlock}
         ${lim.permitted ? summary : `<div class="wl-result ng"><div class="wl-rhead">不可</div><div class="wl-rbody">${lim.reasons.map(esc).join('<br>')}</div></div>`}
         <div class="wl-fig">${diagram(lim, rwy, ev, w, mv)}</div>
         <p class="hint wl-small wl-figkey">緑＝許容範囲（中心からの距離＝風速 kt・外周 50kt で打ち切り）。${lim.permitted && [...Array(19).keys()].some((r) => rowCell(lim, r).mark === 'E') ? '<span class="m-e">■</span>＝エンジン制限（E）の角度。' : ''}矢印は滑走路の進行方向。</p>
@@ -398,5 +568,5 @@
     q('wl-clear').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: st.icao }; render(); };
   }
   function setup(fn) { ctxFn = fn; }
-  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, WCT };
+  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag };
 })();

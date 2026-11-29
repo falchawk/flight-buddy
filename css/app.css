@@ -762,6 +762,50 @@ label.block{margin-top:14px}
 .wl-notes ul{margin:6px 0 4px;padding-left:18px;font-size:12.5px;line-height:1.55}
 .wl-notes li{margin:3px 0}
 
+/* WIND 早見表（追加。既存の図・表・入力は変更しない） */
+.wl-qr{margin:6px 0 4px}
+.wl-qr-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 2px}
+.wl-qr-h .wl-h2{margin:0;margin-right:auto}
+.wl-qr-h .wl-seg{margin:0}
+.wl-qr-h .wl-seg .chip{padding:5px 8px;font-size:11.5px}
+.wl-qr-meta{font-size:11px;color:var(--text-dim);line-height:1.4;margin:1px 2px 5px}
+.wl-qr-meta b{color:var(--text);font-weight:700}
+.wl-qr-list{width:100%;border-collapse:separate;border-spacing:0 1px;font-variant-numeric:tabular-nums;font-size:13.5px}
+.wl-qr-list th{font-size:10px;color:var(--text-dim);font-weight:600;text-align:left;padding:0 8px 1px}
+.wl-qr-list td{background:var(--bg-elev);padding:4px 8px;vertical-align:middle}
+.wl-qr-list td:first-child{border-radius:8px 0 0 8px;font-weight:700;letter-spacing:.02em;width:22%}
+.wl-qr-list td:nth-child(2){font-weight:800;font-size:16px;width:26%}
+.wl-qr-list td:nth-child(2) small{font-size:10.5px;font-weight:600;color:var(--text-dim);margin-left:1px}
+.wl-qr-list td:last-child{border-radius:0 8px 8px 0;text-align:right}
+.wl-qr-list tr.ok td{background:rgba(52,199,89,.12)}
+.wl-qr-list tr.ng td{background:var(--bad-bg)}
+.wl-qr-list tr.cur td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+.wl-qr-list tr.cur td:first-child{box-shadow:inset 2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+.wl-qr-list tr.cur td:last-child{box-shadow:inset -2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+.wl-qr-list .rep{display:inline-block;font-size:10px;font-weight:800;color:var(--on-accent);background:var(--accent);border-radius:999px;padding:1px 7px;margin-right:4px;letter-spacing:.02em}
+.wl-qr-list .st{font-size:12px;font-weight:800}
+.wl-qr-list tr.ok .st{color:var(--green)}
+.wl-qr-list tr.ng .st{color:var(--danger-fg)}
+.wl-qr-caut{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:700;color:var(--warn-fg);margin-left:4px;white-space:nowrap}
+.wl-qr-grid{display:grid;gap:4px;margin-top:2px}
+.wl-qr-grid.s20{grid-template-columns:repeat(5,1fr)}
+.wl-qr-grid.s30{grid-template-columns:repeat(7,1fr)}
+.wl-qr-grid.s40{grid-template-columns:repeat(5,1fr)}
+.wl-qr-cell{background:var(--bg-elev);border-radius:10px;padding:7px 2px 8px;text-align:center;font-variant-numeric:tabular-nums;min-width:0}
+.wl-qr-cell.ok{background:rgba(52,199,89,.12)}
+.wl-qr-cell.ng{background:var(--bad-bg)}
+.wl-qr-cell.cur{box-shadow:inset 0 0 0 2px var(--accent)}
+.wl-qr-cell .d{display:block;font-size:11px;font-weight:700;color:var(--text-dim);letter-spacing:.02em}
+.wl-qr-cell.cur .d{color:var(--accent)}
+.wl-qr-cell .v{display:block;font-size:16px;font-weight:800;line-height:1.25;margin-top:2px}
+.wl-qr-cell .v small{font-size:9px;font-weight:600;color:var(--text-dim)}
+.wl-qr-cell .tag{display:block;font-size:9px;font-weight:800;margin-top:3px;min-height:12px}
+.wl-qr-cell.ok .tag{color:var(--green)}
+.wl-qr-cell.ng .tag{color:var(--danger-fg)}
+.wl-qr-cell .caut{display:block;font-size:9px;font-weight:700;color:var(--warn-fg);margin-top:1px;line-height:1.2}
+.wl-qr-note{font-size:10.5px;color:var(--text-dim);line-height:1.35;margin:4px 2px 0}
+
+
 /* 近リアルタイム気象（LIVE リレー） */
 #wx-live-pill[hidden]{display:none!important}
 .badge.live{color:#fff;background:var(--o-green,#34c759);letter-spacing:.04em}
