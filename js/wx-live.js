@@ -65,8 +65,8 @@
     return Number.isFinite(p) && Number.isFinite(l) && p > l;
   }
 
-  // LIVE バッジは「リレーの方が新しい」だけでなく、取得が新しいときだけ。3時間超はパックと同じ注意の目安で STALE
-  const STALE_MS = 3 * 60 * 60 * 1000;
+  // LIVE バッジは「リレーの方が新しい」だけでなく、取得が新しいときだけ。1時間半超は STALE（パックの3時間注意とは別）
+  const STALE_MS = 90 * 60 * 1000;
   function isFresh(iso) {
     const t = parseIso(iso);
     return Number.isFinite(t) && (Date.now() - t) <= STALE_MS;
@@ -209,7 +209,7 @@
   }
 
   function tag(live) {
-    if (live === 'stale') return '<span class="badge stale" title="取得から3時間以上経過">STALE</span>';
+    if (live === 'stale') return '<span class="badge stale" title="取得から1時間半以上経過">STALE</span>';
     return live
       ? '<span class="badge live" title="リレー受信の方が新しい">LIVE</span>'
       : '<span class="badge pack" title="パックの報">PACK</span>';

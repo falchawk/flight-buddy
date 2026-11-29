@@ -83,7 +83,9 @@ assert.ok(L.atisTime(packClose) === L.parseIso('2026-11-29T14:03:27Z'), 'CLOSE u
 m = L.mergeAirport(packWx, null, liveStaleAtis);
 assert.ok(m.atis.text.includes('250319Z'));
 assert.strictEqual(m.live.atis, 'stale');
+assert.strictEqual(L.STALE_MS, 90 * 60 * 1000, 'ATIS LIVE/STALE is 90 minutes');
 assert.ok(L.tag('stale').includes('STALE'));
+assert.ok(L.tag('stale').includes('1時間半'));
 assert.ok(L.tag(true).includes('LIVE'));
 assert.ok(L.tag(false).includes('PACK'));
 
