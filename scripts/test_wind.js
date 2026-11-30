@@ -22,6 +22,7 @@ assert.ok(W, 'FBWind exported');
 assert.equal(typeof W.evaluate, 'function');
 assert.equal(typeof W.rwyTableMag, 'function');
 assert.equal(typeof W.nearestWindTens, 'function');
+assert.equal(typeof W.tableWindDirs, 'function');
 const arr = (a) => Array.from(a);
 
 const mv = { deg: -8, text: '8°W（2021）' }; // West
@@ -315,3 +316,21 @@ Q/THREE ZERO TWO SEVEN`;
   assert.strictEqual(ev.state, 'chk', 'existing evaluate must stay caution for 16L 270/35');
 }
 
+// --- 0–180° 表の左右磁方位は滑走路番号×10°（北は 360） ---
+assert.strictEqual(W.tableWindDirs(rwy05, 0), '050');
+assert.strictEqual(W.tableWindDirs(rwy05, 80), '330 ／ 130');
+assert.strictEqual(W.tableWindDirs(rwy05, 90), '320 ／ 140');
+assert.strictEqual(W.tableWindDirs(rwy05, 50), '360 ／ 100');
+assert.strictEqual(W.tableWindDirs(rwy05, 180), '230');
+assert.strictEqual(W.tableWindDirs(rwy16L, 0), '160');
+assert.strictEqual(W.tableWindDirs(rwy16L, 110), '050 ／ 270');
+assert.strictEqual(W.tableWindDirs({ id: '34R' }, 0), '340');
+assert.strictEqual(W.tableWindDirs({ id: '34R' }, 20), '320 ／ 360');
+assert.strictEqual(W.tableWindDirs({ id: '36' }, 0), '360'); // 36→360≡0 → d3 は 360
+assert.strictEqual(W.tableWindDirs({ id: '04' }, 0), '040');
+
+// 精密磁方位（見出し 051°M）は表の列と独立
+assert.strictEqual(rwy05.mag, 50.56);
+assert.notStrictEqual(W.tableWindDirs(rwy05, 0), '051');
+
+console.log('OK test_wind.js tableWindDirs');

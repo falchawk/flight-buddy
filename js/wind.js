@@ -185,6 +185,14 @@
     if (!Number.isFinite(n)) return null;
     return norm(n * 10);
   }
+  // 0–180° 表の「風向（磁）左／右」。滑走路番号×10°（05→050）。北は 360。
+  function tableWindDirs(rwy, a) {
+    const tableRwy = rwyTableMag(rwy);
+    if (tableRwy == null) return '';
+    if (a === 0) return d3(tableRwy);
+    if (a === 180) return d3(tableRwy + 180);
+    return `${d3(tableRwy - a)} ／ ${d3(tableRwy + a)}`;
+  }
   // 風向（磁）を 10° に丸める。ちょうど 5°（例 335）は両隣を返し、呼び出し側で厳しい方を使う。
   function nearestWindTens(dirMag) {
     const d = norm(dirMag);
@@ -496,7 +504,7 @@
       const hiRows = ev?.tableRows?.length ? ev.tableRows : (ev?.worst ? ev.worst.cell.rows : (ev?.angle != null ? [Math.round(ev.angle / 10) * 10] : []));
       const rows = []; for (let r = 0; r <= 18; r++) {
         const c = rowCell(lim, r), a = r * 10;
-        const dirs = a === 0 ? d3(rwy.mag) : a === 180 ? d3(rwy.mag + 180) : `${d3(rwy.mag - a)} ／ ${d3(rwy.mag + a)}`;
+        const dirs = tableWindDirs(rwy, a);
         rows.push(`<tr class="${hiRows.includes(a) ? 'cur' : ''}${a > 90 ? ' tail' : ''}"><td>${a}°</td><td class="m-${markCls(c)}">${esc(c.text)}</td><td>${dirs}</td></tr>`);
       }
       table = `<table class="wl-tbl"><thead><tr><th>機首から</th><th>許容 kt</th><th>風向（磁）左 ／ 右</th></tr></thead><tbody>${rows.join('')}</tbody></table>
@@ -568,5 +576,5 @@
     q('wl-clear').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: st.icao }; render(); };
   }
   function setup(fn) { ctxFn = fn; }
-  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag };
+  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag };
 })();
