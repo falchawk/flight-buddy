@@ -54,6 +54,7 @@ import schedule  # noqa: E402
 import flights_pack  # noqa: E402
 import notam_area  # noqa: E402
 import ground_chart  # noqa: E402
+import inversion  # noqa: E402
 import taiwan_notam  # noqa: E402
 
 
@@ -547,10 +548,11 @@ def merge_prev_products(new, prev):
 AP_DIR = "ap"
 
 
-def split_pack(pack_dir, charts, grounds=None):
+def split_pack(pack_dir, charts, grounds=None, inv=None):
     """組み立て済みの wx/notam/atis/airports/charts を、共有ファイル＋空港別ファイルに分ける。
     戻り値: {ICAO: [blob path, ...]}（空港別の画像）"""
     grounds = grounds or {}
+    inv = inv or {}
     wx = read_json(os.path.join(pack_dir, "wx.json"), {}) or {}
     notam = read_json(os.path.join(pack_dir, "notam.json"), {}) or {}
     atis = read_json(os.path.join(pack_dir, "atis.json"), {}) or {}
@@ -575,6 +577,8 @@ def split_pack(pack_dir, charts, grounds=None):
         g = grounds.get(icao)
         if g:
             d["ground"] = g
+        if inv.get(icao):
+            d["inv"] = inv[icao]
         write_json(os.path.join(pack_dir, AP_DIR, f"{icao}.json"), d)
         mt = ((e or {}).get("metar") or [{}])[0]
         index[icao] = {k: v for k, v in {"name": (p or {}).get("name"), "iata": (p or {}).get("iata"), "lat": (p or {}).get("lat"), "lon": (p or {}).get("lon"),
@@ -632,6 +636,7 @@ def join_pack(pack_dir):
     """空港別ファイルを元の形（wx/notam/atis/airports/charts の airports 付き）に戻す（前回分の引き継ぎ用）。旧形式はそのまま。"""
     out = {k: read_json(os.path.join(pack_dir, f"{k}.json")) for k in ("wx", "notam", "atis", "airports", "charts", "flights", "brief", "duty_default", "notam_area", "alt_trend")}
     out["ground"] = {}
+    out["inv"] = {}
     apd = os.path.join(pack_dir, AP_DIR)
     if not os.path.isdir(apd):
         return out
@@ -656,6 +661,8 @@ def join_pack(pack_dir):
             series.append(d["series"])
         if d.get("ground"):
             out["ground"][icao] = d["ground"]
+        if d.get("inv"):
+            out["inv"][icao] = d["inv"]
     for c in (out.get("charts") or {}).get("categories", []):
         for it in c["items"]:
             if it["id"] == "apseries":
@@ -706,6 +713,17 @@ def build(args):
                     for k in ("runways", "freqs", "elevationFt", "magdec", "name", "iata"):
                         p[k] = p.get(k) or pp.get(k)
         write_json(os.path.join(pack_dir, "airports.json"), profiles)
+
+        # ---- 気温の鉛直分布（WX の逆転層表示）：Open-Meteo の予報モデル気温。全空港を1回の一括リクエスト・3時間おき。失敗しても前回分を引き継いでパックは続ける
+        inv = {}
+        try:
+            pa = profiles.get("airports") or {}
+            coords = {i: (pa[i].get("lat"), pa[i].get("lon")) for i in airports if i in pa}
+            elevs = {i: round(pa[i]["elevationFt"] * 0.3048) for i in coords if isinstance(pa[i].get("elevationFt"), (int, float))}
+            inv = inversion.build(coords, prev.get("inv"), elevs)
+        except Exception as e:  # noqa: BLE001
+            log("気温の鉛直分布の作成失敗（パックは続行）:", type(e).__name__, e)
+            inv = prev.get("inv") or {}
 
         notam_file = args.notam_file if args.notam_file and os.path.exists(args.notam_file) else None
         if notam_file:
@@ -878,7 +896,7 @@ def build(args):
             return {"changed": False, "packId": prev_manifest["packId"], "airports": len(prev_manifest.get("airports", [])),
                     "charts": n_frames, "chartMode": "unchanged", "chartErrors": charts.get("errors", []),
                     "chartStats": charts.get("stats")}
-        ap_blob_paths = split_pack(pack_dir, charts, grounds)
+        ap_blob_paths = split_pack(pack_dir, charts, grounds, inv)
     except BaseException:
         shutil.rmtree(pack_dir, ignore_errors=True)
         raise

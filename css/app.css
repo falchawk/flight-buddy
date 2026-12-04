@@ -877,3 +877,24 @@ label.block{margin-top:14px}
 .at-empty{font-size:12px;color:var(--text-faint);letter-spacing:.06em;padding:4px 0}
 .at-empty.big{font-size:14px;font-weight:600;color:var(--text-dim);padding:10px 0 4px}
 .at-foot{font-size:10.5px;color:var(--text-faint);line-height:1.5;margin:8px 2px 4px}
+
+/* ---------- 気温の鉛直分布（逆転層）：WX > AIRPORT の各空港カード */
+details.inv{margin-top:10px;border-top:.5px solid var(--line);padding-top:2px}
+details.inv>summary{font-size:13px;font-weight:600;color:var(--text)}
+.inv-sum{font-weight:600;color:var(--text-dim);margin-left:4px}
+.inv-sum.inv-yes{color:var(--hl-danger)}
+.inv-body{margin-top:6px}
+.inv-time{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-dim)}
+.inv-when{white-space:nowrap;font-variant-numeric:tabular-nums}
+.inv-range{flex:1;min-width:0;padding:0;border:0;background:transparent;accent-color:var(--accent)}
+.inv-chart{margin:6px 0 2px}
+.inv-svg{width:100%;height:auto;display:block;max-width:420px}
+.inv-grid{stroke:var(--line-strong);stroke-width:.5}
+.inv-ax{fill:var(--text-dim);font-size:9px}
+.inv-line{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round}
+.inv-hl{fill:none;stroke:var(--hl-danger);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.inv-band{fill:var(--hl-danger);opacity:.13}
+.inv-dot{fill:var(--bg-card);stroke:var(--accent);stroke-width:1.5}
+.inv-pt{fill:var(--text);font-size:9px;font-variant-numeric:tabular-nums}
+.inv-lbl{fill:var(--hl-danger);font-size:10px;font-weight:700}
+.inv-credit{margin-top:2px}

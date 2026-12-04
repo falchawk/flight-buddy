@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.62';
+  const APP_VERSION = '1.9.63';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -318,9 +318,12 @@
       if (apProf(icao)?.foreign) body += `<div class="sub-label">ATIS</div>${naBox('海外空港の ATIS は対象外（国内 SWIM のみ）')}`; else
       body += `<div class="sub-label">ATIS ${a && atisFetched ? `<span class="hint">${esc(fmtJst(atisFetched))}取得</span>` : ''} ${liveTag(atisLive)} <span class="doc-status ${a ? 'ok' : 'fail'}">${a ? (aLive && aLive.source ? esc(aLive.source) : 'SWIM') : '未取得'}</span></div>${a ? `<pre class="raw">${esc(a.text)}</pre>` : naBox(`未取得${atisReason ? `（${atisReason}）` : (atis?.note ? `（${atis.note}）` : '')}`)}`;
       const fp = apProf(icao);
+      // 気温の鉛直分布（逆転層）：ダウンロード済みの空港だけ（パックの inv。Open-Meteo の予報モデル）
+      if (window.FBInversion && (e || loaded(icao))) body += window.FBInversion.html(icao, state.pack?.inv?.[icao], Date.now(), window.FBInversion.state(icao));
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="codes hint">${esc(apCodes(icao))}</span></span>${fp?.foreign ? `<span class="badge">${esc(countryJa(fp.country))}</span>` : ''}</div>${body}`;
       list.appendChild(card);
     }
+    if (window.FBInversion) window.FBInversion.wire(list, (i) => state.pack?.inv?.[i]);
   }
 
   // ---------------------------------------------------------------- CHARTS（旧 Flight Buddy の8分類）

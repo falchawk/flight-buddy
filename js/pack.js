@@ -221,6 +221,7 @@
         if (d.atisReason) out.atis.reasons[icao] = d.atisReason;
         if (d.profile) out.airports.airports[icao] = d.profile;
         if (d.series) series[icao] = d.series;
+        if (d.inv) { out.inv = out.inv || {}; out.inv[icao] = d.inv; }
         if (d.ground) {
           out.ground = out.ground || {};
           out.ground[icao] = d.ground;
