@@ -8,7 +8,7 @@ function harness(results, extra = {}) {
   const env = { online: true, visible: true };
   const h = create({
     run: async (o) => { runs.push({ at: t, o }); const r = results.shift() || 'ok'; return r; },
-    delays: [15000, 45000, 120000, 300000], jitter: 0, minGap: 10000,
+    delays: [3000, 10000, 60000], jitter: 0, minGap: 10000,
     now: () => t, random: () => 0.5,
     setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, at: t + ms }); return id; },
     clearTimeout: (id) => timers.delete(id),
@@ -30,29 +30,28 @@ function harness(results, extra = {}) {
 }
 
 (async () => {
-  // 1) 失敗 → 15秒・45秒・2分・5分で再試行し、その後は止まる（連打しない）
+  // 1) 失敗 → 3秒・10秒・1分で再試行し、その後は止まる（連打しない）
   {
-    const x = harness(['fail', 'fail', 'fail', 'fail', 'fail']);
+    const x = harness(['fail', 'fail', 'fail', 'fail']);
     await x.h.trigger('start');
     assert.strictEqual(x.runs.length, 1);
-    await x.advance(14000); assert.strictEqual(x.runs.length, 1, '15秒前は走らない');
-    await x.advance(1500); await x.flush(); assert.strictEqual(x.runs.length, 2);
-    await x.advance(45000); await x.flush(); assert.strictEqual(x.runs.length, 3);
-    await x.advance(120000); await x.flush(); assert.strictEqual(x.runs.length, 4);
-    await x.advance(300000); await x.flush(); assert.strictEqual(x.runs.length, 5);
-    await x.advance(3600000); await x.flush(); assert.strictEqual(x.runs.length, 5, '上限後は次のトリガーまで走らない');
+    await x.advance(2500); assert.strictEqual(x.runs.length, 1, '3秒前は走らない');
+    await x.advance(800); await x.flush(); assert.strictEqual(x.runs.length, 2);
+    await x.advance(10000); await x.flush(); assert.strictEqual(x.runs.length, 3);
+    await x.advance(60000); await x.flush(); assert.strictEqual(x.runs.length, 4);
+    await x.advance(3600000); await x.flush(); assert.strictEqual(x.runs.length, 4, '上限後は次のトリガーまで走らない');
     assert.strictEqual(x.timers.size, 0);
   }
   // 2) 途中で成功したら止まり、回数も戻る
   {
     const x = harness(['fail', 'ok', 'fail']);
     await x.h.trigger('start');
-    await x.advance(16000); await x.flush();
+    await x.advance(3500); await x.flush();
     assert.strictEqual(x.runs.length, 2);
     await x.advance(600000); await x.flush(); assert.strictEqual(x.runs.length, 2, '成功後は再試行しない');
     assert.strictEqual(x.h._state().attempt, 0);
     await x.h.trigger('visible'); assert.strictEqual(x.runs.length, 3, '次のトリガーは通常どおり1回走る');
-    await x.advance(16000); await x.flush(); assert.strictEqual(x.runs.length, 4, '失敗後の最初の再試行は 15 秒に戻る');
+    await x.advance(3500); await x.flush(); assert.strictEqual(x.runs.length, 4, '失敗後の最初の再試行は 3 秒に戻る');
   }
   // 3) 10秒以内の重複トリガー（visible と online が同時に来る等）は1回にまとまる
   {
@@ -109,11 +108,23 @@ function harness(results, extra = {}) {
     const x = harness([], { run: async () => { n++; if (n === 1) throw new Error('boom'); return 'ok'; } });
     await x.h.trigger('start'); assert.strictEqual(x.timers.size, 1);
   }
-  // 10) ゆらぎ：±20% の範囲
+  // 10) ゆらぎ：±20% の範囲（3秒×1.2＝3.6秒）
   {
     const x = harness(['fail'], { jitter: 0.2, random: () => 1 });
     await x.h.trigger('start');
-    const at = [...x.timers.values()][0].at; assert.strictEqual(at, 18000);
+    const at = [...x.timers.values()][0].at; assert.strictEqual(at, 3600);
+  }
+  // 11) ゆらぎが大きくても、3秒の再試行は約2秒を下回らない
+  {
+    const x = harness(['fail'], { jitter: 1, random: () => 0 });
+    await x.h.trigger('start');
+    const at = [...x.timers.values()][0].at; assert.strictEqual(at, 2000);
+  }
+  // 12) 既定の ±20% では 3秒×0.8＝2.4秒（下限には達しない）
+  {
+    const x = harness(['fail'], { jitter: 0.2, random: () => 0 });
+    await x.h.trigger('start');
+    const at = [...x.timers.values()][0].at; assert.strictEqual(at, 2400);
   }
   console.log('OK test_sync_retry.js');
 })().catch((e) => { console.error(e); process.exit(1); });
