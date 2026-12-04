@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// 自動 SYNC の再試行（js/sync-retry.js）：間隔・上限・連打防止・オフライン/非表示・手動の扱い
+// 自動 SYNC の再試行と10分おきの定期確認（js/sync-retry.js）：間隔・上限・連打防止・オフライン/非表示・手動・定期の扱い
 const assert = require('assert');
-const { create } = require('../js/sync-retry.js');
+const { create, INTERVAL } = require('../js/sync-retry.js');
 
 function harness(results, extra = {}) {
   let t = 0, seq = 0; const timers = new Map(); const runs = [];
   const env = { online: true, visible: true };
   const h = create({
     run: async (o) => { runs.push({ at: t, o }); const r = results.shift() || 'ok'; return r; },
-    delays: [3000, 10000, 60000], jitter: 0, minGap: 10000,
+    delays: [3000, 10000, 60000], jitter: 0, minGap: 10000, interval: 0,
     now: () => t, random: () => 0.5,
     setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, at: t + ms }); return id; },
     clearTimeout: (id) => timers.delete(id),
@@ -65,7 +65,7 @@ function harness(results, extra = {}) {
   {
     let release; const gate = new Promise((r) => { release = r; });
     const runs = [];
-    const h = create({ run: async () => { runs.push(1); await gate; return 'ok'; }, minGap: 0, isOnline: () => true, isVisible: () => true });
+    const h = create({ run: async () => { runs.push(1); await gate; return 'ok'; }, minGap: 0, interval: 0, isOnline: () => true, isVisible: () => true });
     const p1 = h.trigger('start'); const p2 = h.trigger('manual');
     assert.strictEqual(await p2, 'busy'); release(); await p1;
     assert.strictEqual(runs.length, 1);
@@ -126,5 +126,112 @@ function harness(results, extra = {}) {
     await x.h.trigger('start');
     const at = [...x.timers.values()][0].at; assert.strictEqual(at, 2400);
   }
+  // 13) 既定の定期間隔は 10 分。成功後、10 分ちょうどで次の確認が走る（それより前は走らない）
+  {
+    assert.strictEqual(INTERVAL, 600000);
+    const x = harness(['ok', 'ok', 'ok'], { interval: undefined });
+    await x.h.trigger('start');
+    assert.strictEqual(x.runs.length, 1);
+    assert.strictEqual(x.h._state().periodPending, true);
+    await x.advance(599000); assert.strictEqual(x.runs.length, 1, '10分より前は走らない');
+    await x.advance(2000); await x.flush(); assert.strictEqual(x.runs.length, 2);
+    await x.advance(600000); await x.flush(); assert.strictEqual(x.runs.length, 3, 'その後も10分おき');
+  }
+  // 14) 画面が隠れている間は定期確認をしない。戻った時の visible が走り、そこから 10 分をやり直す
+  {
+    const x = harness(['ok', 'ok', 'ok'], { interval: 600000 });
+    await x.h.trigger('start');
+    x.env.visible = false;
+    await x.advance(600000); await x.flush();
+    assert.strictEqual(x.runs.length, 1, '隠れている間は定期確認しない');
+    assert.strictEqual(x.h._state().periodPending, false);
+    x.env.visible = true;
+    await x.h.trigger('visible');
+    assert.strictEqual(x.runs.length, 2);
+    await x.advance(599000); assert.strictEqual(x.runs.length, 2);
+    await x.advance(2000); await x.flush(); assert.strictEqual(x.runs.length, 3);
+  }
+  // 15) オフラインの間は定期確認をしない。オンライン復帰のトリガーが走り、そこから 10 分をやり直す
+  {
+    const x = harness(['ok', 'ok', 'ok'], { interval: 600000 });
+    await x.h.trigger('start');
+    x.env.online = false;
+    await x.advance(600000); await x.flush();
+    assert.strictEqual(x.runs.length, 1, 'オフライン中は定期確認しない');
+    x.env.online = true;
+    await x.h.trigger('online');
+    assert.strictEqual(x.runs.length, 2);
+    await x.advance(600000); await x.flush(); assert.strictEqual(x.runs.length, 3);
+  }
+  // 16) 手動 SYNC は 10 分タイマーをやり直す（元の期限では走らない）
+  {
+    const x = harness(['ok', 'ok', 'ok'], { interval: 600000 });
+    await x.h.trigger('start');
+    await x.advance(200000);
+    await x.h.trigger('manual');
+    assert.strictEqual(x.runs.length, 2);
+    await x.advance(400000); await x.flush();
+    assert.strictEqual(x.runs.length, 2, '手動前に数えた 10 分では走らない');
+    await x.advance(200000); await x.flush();
+    assert.strictEqual(x.runs.length, 3, '手動の完了から 10 分後に走る');
+  }
+  // 17) 取得中は定期も visible も重ねない。終わってから 10 分を数える
+  {
+    let t = 0, seq = 0; const timers = new Map(); const runs = [];
+    let release; const gate = new Promise((r) => { release = r; });
+    const h = create({
+      run: async () => { runs.push(t); await gate; return 'ok'; },
+      interval: 600000, minGap: 0, delays: [], jitter: 0,
+      now: () => t,
+      setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, at: t + ms }); return id; },
+      clearTimeout: (id) => timers.delete(id),
+      isOnline: () => true, isVisible: () => true,
+    });
+    async function advance(ms) {
+      const end = t + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]); t = Math.max(t, due[1].at); due[1].fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      t = end;
+    }
+    const p1 = h.trigger('start');
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(runs.length, 1);
+    assert.strictEqual(h._state().running, true);
+    assert.strictEqual(h._state().periodPending, false, '取得中は定期を予約しない（開始時にクリア）');
+    assert.strictEqual(await h.trigger('visible'), 'throttled');
+    assert.strictEqual(runs.length, 1, '取得中は重ねない');
+    await advance(600000);
+    assert.strictEqual(runs.length, 1, '取得中に10分進めても定期は走らない');
+    release(); await p1;
+    assert.strictEqual(h._state().periodPending, true);
+    await advance(599000); assert.strictEqual(runs.length, 1);
+    await advance(2000); await new Promise((r) => setImmediate(r));
+    assert.strictEqual(runs.length, 2, '完了から10分後に定期が走る');
+  }
+  // 18) 定期の直前に visible が走ったら束ねて1回にし、定期はやり直し
+  {
+    const x = harness(['ok', 'ok', 'ok'], { interval: 600000 });
+    await x.h.trigger('start');
+    await x.advance(599000);
+    await x.h.trigger('visible');
+    assert.strictEqual(x.runs.length, 2);
+    await x.advance(2000); await x.flush();
+    assert.strictEqual(x.runs.length, 2, '元の 10 分では走らない（束ねてやり直し）');
+    await x.advance(598000); await x.flush();
+    assert.strictEqual(x.runs.length, 3);
+  }
+  // 19) interval: 0 なら定期確認は予約しない（再試行のテストを邪魔しない）
+  {
+    const x = harness(['ok']);
+    await x.h.trigger('start');
+    assert.strictEqual(x.h._state().periodPending, false);
+    await x.advance(600000); await x.flush();
+    assert.strictEqual(x.runs.length, 1);
+  }
+
   console.log('OK test_sync_retry.js');
 })().catch((e) => { console.error(e); process.exit(1); });

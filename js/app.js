@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.68';
+  const APP_VERSION = '1.9.69';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -1208,7 +1208,7 @@
     }
     return outcome;
   }
-  // 自動 SYNC（起動・画面に戻った・オンライン復帰）。失敗したら js/sync-retry.js が間隔を空けて再試行する。表示は従来どおり（成功すれば失敗表示は消える）
+  // 自動 SYNC（起動・画面に戻った・オンライン復帰、表示中かつオンラインなら10分おき）。失敗したら js/sync-retry.js が間隔を空けて再試行する。表示は従来どおり（成功すれば失敗表示は消える）。force は付けないので、目録だけ見て変わっていれば中身を取る
   const autoSync = window.FBSyncRetry.create({
     run: (o) => refresh(!!o.force),
     isOnline: () => navigator.onLine,
