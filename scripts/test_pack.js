@@ -19,7 +19,7 @@ const sandbox = {
   caches: { open: async () => ({}), keys: async () => [], delete: async () => {}, has: async () => false },
   crypto: { subtle: null },
   fetch: async () => { throw new Error('no network in test'); },
-  URL, Response, Request, Headers, Date, Math, JSON, Number, Boolean, String, Array, Object, RegExp, Error,
+  URL, Response, Request, Headers, AbortController, Date, Math, JSON, Number, Boolean, String, Array, Object, RegExp, Error,
   parseInt, isNaN, parseFloat, Infinity, NaN,
   setTimeout, clearTimeout, setInterval, clearInterval, console, Uint8Array, Promise,
 };
@@ -54,6 +54,20 @@ assert.ok(Date.now() - y0 >= 0);
 
 assert.ok(code.includes('yieldToMain'), 'download loop must yield to the main thread');
 assert.ok(code.includes('throttleProgress'), 'progress UI must be throttled');
+
+// checkRemote：正常系、そして「ヘッダは届いたが本文が止まった」時も時間切れで失敗する（取得が終わらず SYNC が無視され続けるのを防ぐ）
+{
+  sandbox.fetch = async () => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ packId: 'X' }) });
+  assert.deepStrictEqual(await P.checkRemote(), { packId: 'X' });
+  const realST = sandbox.setTimeout;
+  sandbox.setTimeout = (fn, ms) => realST(fn, ms >= 10000 ? 20 : ms); // 10 秒の時間切れを 20ms に縮める
+  sandbox.fetch = async (url, o) => ({ ok: true, status: 200, headers: { get: () => null },
+    json: () => new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) });
+  await assert.rejects(() => P.checkRemote(), (e) => e.name === 'AbortError');
+  sandbox.setTimeout = realST;
+  sandbox.fetch = async () => ({ ok: false, status: 503, headers: { get: () => null }, json: async () => ({}) });
+  await assert.rejects(() => P.checkRemote(), /manifest HTTP 503/);
+}
 
 console.log('OK test_pack.js');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.63';
+  const APP_VERSION = '1.9.65';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -1134,7 +1134,7 @@
     if (v.ok) { await showPack(cur.packId); return; }
     if (!navigator.onLine) return;
     if (refreshing) { setTimeout(ensureAirports, 1500); return; }
-    if (state.packSource === 'previous') { refresh(false); return; }
+    if (state.packSource === 'previous') { refresh(false).then((r) => { if (r === 'fail') autoSync.noteFailure(); }); return; }
     refreshing = true;
     try {
       await window.FBPack.download(cur, (d, t, db, tb) => { state.downloading = `${d}/${t}（${fmtBytes(db)} / ${fmtBytes(tb)}）`; renderStatus(); }, wantedAirports());
@@ -1143,11 +1143,13 @@
     } catch (e) {
       state.downloading = null; state.remoteError = e.message;
       if (pendingLiveRender) applyLiveRender(); else renderStatus();
+      autoSync.noteFailure();
     } finally { refreshing = false; }
   }
   async function refresh(force = false) {
-    if (refreshing) return; refreshing = true;
+    if (refreshing) return 'skip'; refreshing = true;
     $('refresh-btn').classList.add('spinning');
+    let outcome = 'ok';
     try {
       const m = await window.FBPack.checkRemote();
       state.remoteError = null;
@@ -1170,12 +1172,20 @@
       state.downloading = null;
       state.remoteError = navigator.onLine ? (e.name === 'AbortError' ? 'タイムアウト' : e.message) : 'オフライン';
       if (state.packSource === 'latest') state.packSource = 'cached';
+      outcome = 'fail';
       if (pendingLiveRender) applyLiveRender();
       else { renderStatus(); renderPackInfo(); }
     } finally {
       refreshing = false; $('refresh-btn').classList.remove('spinning');
     }
+    return outcome;
   }
+  // 自動 SYNC（起動・画面に戻った・オンライン復帰）。失敗したら js/sync-retry.js が間隔を空けて再試行する。表示は従来どおり（成功すれば失敗表示は消える）
+  const autoSync = window.FBSyncRetry.create({
+    run: (o) => refresh(!!o.force),
+    isOnline: () => navigator.onLine,
+    isVisible: () => document.visibilityState !== 'hidden',
+  });
 
 
   // ---------------------------------------------------------------- WX だけ更新（公開パックの気象部分だけ。端末は外部の気象サイトに直接アクセスしない）
@@ -1236,10 +1246,10 @@
     $('airport-date').onchange = renderAirport;
     document.querySelectorAll('#notam-mode .chip').forEach((b) => { b.onclick = () => { state.notamMode = b.dataset.mode; lsSet(LS.notamMode, state.notamMode); applyNotamMode(); }; });
     document.querySelectorAll('#notam-period .chip').forEach((b) => { b.onclick = () => { state.notamHours = Number(b.dataset.hours); lsSet(LS.notamH, state.notamHours); renderNotam(); }; });
-    $('refresh-btn').onclick = () => refresh(false);
-    $('pack-redownload').onclick = () => refresh(true);
+    $('refresh-btn').onclick = () => autoSync.trigger('manual');
+    $('pack-redownload').onclick = () => autoSync.trigger('manual', { force: true });
     $('pack-clear').onclick = async () => { if (!confirm('保存済みパックを消去しますか？（オフラインで見られなくなります）')) return; await window.FBPack.clearAll(); state.pack = null; renderAll(); };
-    window.addEventListener('online', () => { renderStatus(); renderCharts(); refresh(false); });
+    window.addEventListener('online', () => { renderStatus(); renderCharts(); autoSync.trigger('online'); });
     window.addEventListener('offline', () => { renderStatus(); renderCharts(); });
     startClock();
     setupBrandLightbox();
@@ -1264,8 +1274,8 @@
     }
     const packs = window.FBPack.list();
     if (packs.length) { state.packSource = 'cached'; await showPack(packs[0].packId); } else renderAll();
-    refresh(false);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine) refresh(false); });
+    autoSync.trigger('start');
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine) autoSync.trigger('visible'); });
   }
   document.addEventListener('DOMContentLoaded', start);
   window.FBApp = { state, refresh, ensureAirports };

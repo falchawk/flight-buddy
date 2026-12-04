@@ -32,6 +32,15 @@
     const t = setTimeout(() => ctl.abort(), ms);
     try { return await fetch(url, { ...opts, signal: ctl.signal }); } finally { clearTimeout(t); }
   }
+  // 本文の受信が止まった時も時間切れにする（ヘッダだけ届いて本文が来ない場合に、取得が永久に終わらず以後の SYNC が無視されるのを防ぐ）
+  async function fetchRead(url, opts, ms, read) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const res = await fetch(url, { ...opts, signal: ctl.signal });
+      return { res, body: res.ok ? await read(res) : null };
+    } finally { clearTimeout(t); }
+  }
   async function sha256Hex(buf) {
     if (!crypto.subtle) return null;
     const h = await crypto.subtle.digest('SHA-256', buf);
@@ -40,19 +49,18 @@
   const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', json: 'application/json' };
 
   async function checkRemote() {
-    const res = await fetchWithTimeout(new URL(`data/latest/manifest.json?ts=${Date.now()}`, BASE).href, { cache: 'no-store' }, 7000);
+    const { res, body } = await fetchRead(new URL(`data/latest/manifest.json?ts=${Date.now()}`, BASE).href, { cache: 'no-store' }, 10000, (r) => (r.headers.get('X-FB-From-Cache') ? null : r.json()));
     if (res.headers.get('X-FB-From-Cache')) throw new Error('オフライン（最新を確認できません）');
     if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
-    return res.json();
+    return body;
   }
 
   async function fetchVerified(url, expectSha, type) {
     let lastErr = null;
     for (let i = 0; i < 3; i++) {
       try {
-        const res = await fetchWithTimeout(url, { cache: 'reload' }, 30000);
+        const { res, body: buf } = await fetchRead(url, { cache: 'reload' }, 30000, (r) => r.arrayBuffer());
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const buf = await res.arrayBuffer();
         if (expectSha) {
           const h = await sha256Hex(buf);
           if (h && h !== expectSha) throw new Error('sha256不一致');
