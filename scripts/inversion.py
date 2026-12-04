@@ -2,13 +2,14 @@
 """WX タブ「気温の鉛直分布（逆転層）」用の予報モデル気温を取得する（Open-Meteo・無料公開 API・認証なし）。
 
   ・パックの全空港を、緯度・経度のカンマ区切りの一括リクエスト（3分割）で取る。
-  ・変数は 34 個：2m / 80m / 180m の気温、1000・950・925・850・700・600・500・400・300・250・200hPa の気温とジオポテンシャル高度、
-    2m と 1000・950・925・850・700・600・500・400hPa の露点温度
-    （80m/180m の露点は Open-Meteo に無い。300・250・200hPa の露点は非常に乾燥していて、1日の消費を約8,000以下に抑えるため外した。200hPa は約39,500ft）。
-    （Open-Meteo の消費は「変数が10個以下なら1地点1.0、それ以上は変数数÷10」。34変数＝1地点3.4、286空港で約972。上限は 1分600・1時間5,000・1日10,000）
-  ・1分の上限に余裕を持たせるため、空港を3つに分けて 62 秒あけて取る（1分あたり約324）。
-  ・取得は3時間おき（パックは15分ごとに作られるが、前回パックの inv が175分未満の空港はそれを引き継ぐ）。
-    1日 8回 × 約972 ≒ 7,780/日（上限の約8割）。失敗したら前回の値を引き継ぎ（carriedOver）、30分あけて再試行する。
+  ・変数は 43 個：2m / 80m / 180m の気温、1000・975・950・925・900・850・800・700・600・500・400・300・250・200hPa の気温とジオポテンシャル高度、
+    2m と 1000・975・950・925・900・850・800・700・600・500・400hPa の露点温度
+    （80m/180m の露点は Open-Meteo に無い。300・250・200hPa の露点は非常に乾燥していて、かつ MSM 上層に相対湿度が無い。200hPa は約39,500ft）。
+    （Open-Meteo の消費は「変数が10個以下なら1地点1.0、それ以上は変数数÷10」。43変数＝1地点4.3、286空港で約1,230。上限は 1分600・1時間5,000・1日10,000）
+  ・1分の上限に余裕を持たせるため、空港を3つに分けて 62 秒あけて取る（1分あたり約413）。
+  ・取得は JST の 00・04・08・12・16・20 時ちょうど以降、最初のパック作成で行う（4時間等間隔。時刻がずれない）。
+    1日 6回 × 約1,230 ≒ 7,380/日。失敗したら前回の値を引き継ぎ（carriedOver）、同じ枠の中で 30 分あけて1回だけ再試行する。
+    再試行を含めても JST 1日あたり最大おおよそ 8 回分（約9,840）までとし、1日10,000 を超えないようにする。
   ・保存先は空港別ファイル ap/<ICAO>.json の "inv"。系列は文字列（カンマ区切り）で持ってファイルを小さくする。
   ・逆転層の判定・描画は端末側（js/inversion.js）。ここは生の気温と高さだけを渡す。
 """
@@ -24,13 +25,16 @@ import urllib.parse
 import urllib.request
 
 API = "https://api.open-meteo.com/v1/forecast"
-LEVELS = (1000, 950, 925, 850, 700, 600, 500, 400, 300, 250, 200)
-HOURS = 30                    # 現在の時刻から30時間分（3時間おき更新でも先24時間を必ず見せられる）
-DUE_MIN = 175                 # 前回取得からこの分数たったら取り直す（3時間おき。パック作成の15分刻みの揺れを吸収）
-RETRY_MIN = 30                # 失敗後の再試行間隔
+LEVELS = (1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200)
+HOURS = 30                    # 現在の時刻から30時間分（4時間おき更新でも先24時間を必ず見せられる）
+RETRY_MIN = 30                # 失敗後、同じ枠の中で再試行するまでの待ち（分）
+JST = dt.timezone(dt.timedelta(hours=9))
+SLOT_HOURS = (0, 4, 8, 12, 16, 20)   # JST。この時刻以降の最初のパック作成で取る（4時間等間隔）
+MAX_TRIES_PER_SLOT = 2        # 予定の1回 ＋ 30分後の再試行1回
+MAX_CYCLES_PER_DAY = 8        # 予定6回 ＋ 再試行の余裕2回。286×8×4.3 ≒ 9,838 < 10,000
 UA = "FlightBuddyPackBuilder/1.0 (personal briefing tool)"
-DEW_LEVELS = (1000, 950, 925, 850, 700, 600, 500, 400)
-CHUNK_MAX = 100               # 1回のリクエストの最大地点数（286空港 → 96+96+94。34変数×100地点≒340 < 600）
+DEW_LEVELS = (1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400)
+CHUNK_MAX = 100               # 1回のリクエストの最大地点数（286空港 → 96+96+94。43変数×100地点≒430 < 600）
 CHUNK_PAUSE_S = 62            # 分割したリクエストの間隔（1分の上限は 600）
 VARS = ["temperature_2m", "temperature_80m", "temperature_180m"] \
     + [f"temperature_{p}hPa" for p in LEVELS] + [f"geopotential_height_{p}hPa" for p in LEVELS] \
@@ -58,23 +62,82 @@ def _parse(s):
         return None
 
 
+def slot_start(now=None):
+    """いま含まれる4時間枠の開始時刻（aware、UTC）。JST の 00/04/08/12/16/20 時。"""
+    now = now or _utcnow()
+    j = now.astimezone(JST)
+    h = max(hh for hh in SLOT_HOURS if hh <= j.hour)
+    return j.replace(hour=h, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
+
+
+def _jst_day(now):
+    return now.astimezone(JST).date().isoformat()
+
+
+def day_fetch_count(prev_inv, icaos, now=None):
+    """JST 本日、すでに Open-Meteo へ取りに行った空港回数（成功・失敗どちらも）。"""
+    now = now or _utcnow()
+    day = _jst_day(now)
+    n = 0
+    for i in icaos:
+        e = (prev_inv or {}).get(i) or {}
+        if e.get("fetchDay") == day:
+            n += int(e.get("dayFetches") or 0)
+    return n
+
+
 def stale_ids(prev_inv, icaos, now=None):
-    """今回取り直す空港。前回の取得から DUE_MIN 分以上たった空港と、前回パックに無い空港。
-    直近 RETRY_MIN 分以内に取得を試みて失敗した空港（triedAt）は待つ。"""
+    """今回取り直す空港。JST の 4 時間枠（00/04/08/12/16/20 時）にまだ成功していない空港と、
+    前回パックに無い・系列が足りない空港。同じ枠での失敗は RETRY_MIN 分あけて1回だけ再試行する。
+    再試行は JST 1日の取得回数が MAX_CYCLES_PER_DAY 回分を超えない範囲に限る（予定の取得は除く）。"""
     now = now or _utcnow()
     prev_inv = prev_inv or {}
-    out = []
+    slot = slot_start(now)
+    cap = max(1, len(icaos)) * MAX_CYCLES_PER_DAY
+    used = day_fetch_count(prev_inv, icaos, now)
+    must, retry = [], []
     for i in icaos:
         e = prev_inv.get(i)
-        if not e or not e.get("s") or any(k not in e["s"] for k in KEYS):   # 露点や上層が無い旧形式のパックも取り直す
-            out.append(i)
-            continue
-        tr = _parse(e.get("triedAt"))
-        if tr and (now - tr).total_seconds() < RETRY_MIN * 60:
+        if not e or not e.get("s") or any(k not in e["s"] for k in KEYS):   # 露点や下層・上層が無い旧形式のパックも取り直す
+            must.append(i)
             continue
         f = _parse(e.get("fetchedAt"))
-        if f is None or (now - f).total_seconds() >= DUE_MIN * 60:
-            out.append(i)
+        if f is not None and f >= slot:
+            continue
+        tr = _parse(e.get("triedAt"))
+        if tr is not None and tr >= slot:
+            tries = int(e.get("tries") or 1)
+            if tries >= MAX_TRIES_PER_SLOT:
+                continue
+            if (now - tr).total_seconds() < RETRY_MIN * 60:
+                continue
+            retry.append(i)
+        else:
+            must.append(i)
+    room = cap - used - len(must)
+    if room <= 0:
+        return must
+    return must + retry[:room]
+
+
+def _attempt_stamp(old, now, slot, new=None):
+    """取得の試行を記録する。new があれば成功分、無ければ前回分の引き継ぎ（失敗）。"""
+    day = _jst_day(now)
+    src = old or {}
+    prev_n = int(src.get("dayFetches") or 0) if src.get("fetchDay") == day else 0
+    if new is not None:
+        out = dict(new)
+        out.pop("carriedOver", None)
+        out.pop("triedAt", None)
+        out.pop("tries", None)
+    else:
+        tr = _parse(src.get("triedAt"))
+        out = dict(src)
+        out["carriedOver"] = True
+        out["triedAt"] = _iso(now)
+        out["tries"] = (int(src.get("tries") or 1) + 1) if (tr is not None and tr >= slot) else 1
+    out["fetchDay"] = day
+    out["dayFetches"] = prev_n + 1
     return out
 
 
@@ -169,20 +232,22 @@ def build(coords, prev_inv, elevations=None):
     """パック作成から呼ぶ。必ず {ICAO: entry} を返す（失敗しても前回分を引き継ぐ。例外は出さない）。"""
     prev_inv = prev_inv or {}
     now = _utcnow()
+    slot = slot_start(now)
     res = {i: e for i, e in prev_inv.items() if i in coords}
     todo = stale_ids(prev_inv, list(coords), now)
     if not todo:
         return res
     try:
         new, failed = fetch(coords, elevations, only=todo)
-        res.update(new)
-        for i in set(todo) - set(new):   # 取れなかった空港は前回分（無ければ無し）。30分あけて再試行
-            if prev_inv.get(i):
-                res[i] = dict(prev_inv[i], carriedOver=True, triedAt=_iso(now))
+        for i in todo:
+            if i in new:
+                res[i] = _attempt_stamp(prev_inv.get(i), now, slot, new[i])
+            elif prev_inv.get(i):   # 取れなかった空港は前回分（無ければ無し）。同じ枠で30分あけて1回再試行
+                res[i] = _attempt_stamp(prev_inv[i], now, slot, None)
         return res
     except Exception as e:  # noqa: BLE001
         log("取得失敗 → 前回分を引き継ぎ:", type(e).__name__, e)
         for i in todo:
             if prev_inv.get(i):
-                res[i] = dict(prev_inv[i], carriedOver=True, triedAt=_iso(now))
+                res[i] = _attempt_stamp(prev_inv[i], now, slot, None)
         return res

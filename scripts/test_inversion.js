@@ -54,22 +54,30 @@ console.log('test_inversion OK');
 {
   const s = {
     t2: S([14]), t80: S([13]), t180: S([12]),
-    p1000: S([11]), p950: S([9]), p925: S([7]), p850: S([5]), p700: S([0]),
+    p1000: S([11]), p975: S([10]), p950: S([9]), p925: S([7]), p900: S([6]), p850: S([5]), p800: S([3]), p700: S([0]),
     p600: S([-8]), p500: S([-18]), p400: S([-30]), p300: S([-44]), p250: S([-51]), p200: S([-58]),
-    z1000: S([110]), z950: S([540]), z925: S([770]), z850: S([1480]), z700: S([3100]),
+    z1000: S([110]), z975: S([320]), z950: S([540]), z925: S([770]), z900: S([1000]), z850: S([1480]), z800: S([2000]), z700: S([3100]),
     z600: S([4200]), z500: S([5570]), z400: S([7180]), z300: S([9160]), z250: S([10360]), z200: S([11780]),
-    d2: S([9]), d1000: S([8]), d950: S([5]), d925: S([3]), d850: S([-2]), d700: S([-25]),
+    d2: S([9]), d1000: S([8]), d975: S([7]), d950: S([5]), d925: S([3]), d900: S([1]), d850: S([-2]), d800: S([-10]), d700: S([-25]),
     d600: S([-30]), d500: S([-40]), d400: S([-50]),
   };
   const d = mk({ s, n: 1 });
   const x = I.analyze(d, 0);
   assert.ok(x.pts.some((p) => p.label === '200hPa'));
   assert.ok(x.pts.find((p) => p.label === '200hPa').ft > 38000, x.pts.find((p) => p.label === '200hPa').ft);
+  const labs = x.pts.map((p) => p.label);
+  for (const k of ['975hPa', '900hPa', '800hPa']) assert.ok(labs.includes(k), k);
+  assert.ok(labs.indexOf('975hPa') < labs.indexOf('950hPa'));
+  assert.ok(labs.indexOf('900hPa') < labs.indexOf('850hPa'));
+  assert.ok(labs.indexOf('800hPa') < labs.indexOf('700hPa'));
+  assert.ok(x.dews.some((p) => p.label === '975hPa'));
+  assert.ok(x.dews.some((p) => p.label === '900hPa'));
+  assert.ok(x.dews.some((p) => p.label === '800hPa'));
   assert.ok(x.dews.some((p) => p.label === '700hPa'));
   assert.ok(x.dews.some((p) => p.label === '400hPa'));
   assert.ok(!x.dews.some((p) => p.label === '200hPa'));
   const h3 = I.html('RJFR', d, Date.parse('2026-12-04T00:30:00Z'), {});
-  assert.ok(h3.includes('40,000') && h3.includes('200hPa') && h3.includes('700hPa'), h3.slice(h3.indexOf('legend'), h3.indexOf('legend')+400));
+  assert.ok(h3.includes('40,000') && h3.includes('200hPa') && h3.includes('975') && h3.includes('800hPa'), h3.slice(h3.indexOf('legend'), h3.indexOf('legend')+500));
   // 縦軸：10,000ft 以下がグラフの半分以上。1,000ft の位置は、上限10,000ft の旧√目盛と同程度
   const H=400,T=14,B=28,h=H-B-T;
   const y0 = I.yPos(0, 40000, H, T, B), y10 = I.yPos(10000, 40000, H, T, B), y40 = I.yPos(40000, 40000, H, T, B);

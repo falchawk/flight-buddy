@@ -714,7 +714,7 @@ def build(args):
                         p[k] = p.get(k) or pp.get(k)
         write_json(os.path.join(pack_dir, "airports.json"), profiles)
 
-        # ---- 気温の鉛直分布（WX の逆転層表示）：Open-Meteo の予報モデル気温。全空港を1回の一括リクエスト・3時間おき。失敗しても前回分を引き継いでパックは続ける
+        # ---- 気温の鉛直分布（WX の逆転層表示）：Open-Meteo の予報モデル気温。全空港を3分割リクエスト・JST 4時間等間隔（00/04/08/12/16/20時）。失敗しても前回分を引き継いでパックは続ける
         inv = {}
         try:
             pa = profiles.get("airports") or {}

@@ -1,10 +1,10 @@
 // WX > AIRPORT > 「気温の鉛直分布」サブタブ（飛行場時系列の隣）。気温と露点温度の折れ線＋逆転層。
-// データはパックの空港別ファイル ap/<ICAO>.json の inv（scripts/inversion.py が Open-Meteo の予報モデル気温を3時間おきに取得）。
+// データはパックの空港別ファイル ap/<ICAO>.json の inv（scripts/inversion.py が Open-Meteo の予報モデル気温を4時間おきに取得）。
 // 判定・描画は端末内。観測ではなくモデル値。気圧面が地面より下になる層は使わない。
 (function (global) {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LEVELS = [1000, 950, 925, 850, 700, 600, 500, 400, 300, 250, 200];
-  const DEW_LEVELS = [1000, 950, 925, 850, 700, 600, 500, 400];   // 露点を持つ気圧面（80m/180m は Open-Meteo に無い。300/250/200hPa は消費抑制のため未取得）
+  const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200];
+  const DEW_LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400];   // 露点を持つ気圧面（80m/180m は Open-Meteo に無い。300/250/200hPa は MSM に相対湿度が無く未取得）
   const FT = 3.28084;
   const MIN_RISE = 0.2;      // この値以上、高さとともに気温が上がる区間を逆転層とみなす（℃）
   const ABOVE_GROUND = 50;   // 気圧面は地面よりこれ以上（m）上にあるものだけ使う
@@ -127,13 +127,33 @@
     const dline = dews.length > 1 ? `<path class="inv-dline" d="${dews.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.ft).toFixed(1)}`).join(' ')}"/>` : '';
     const ddots = dews.map((p) => `<rect class="inv-ddot" x="${(X(p.t) - 2.6).toFixed(1)}" y="${(Y(p.ft) - 2.6).toFixed(1)}" width="5.2" height="5.2"><title>露点 ${esc(p.label)}  ${p.t.toFixed(1)}℃  ${ftTxt(p.ft)}</title></rect>`).join('');
     const dots = pts.map((p) => `<circle class="inv-dot" cx="${X(p.t).toFixed(1)}" cy="${Y(p.ft).toFixed(1)}" r="3"><title>${esc(p.label)}  ${p.t.toFixed(1)}℃  ${ftTxt(p.ft)}</title></circle>`).join('');
-    // 値のラベル：気温は点の右（左寄りの点）か左、露点は気温の反対側に置いて重ならないようにする
-    const labs = pts.map((p) => {
+    // 値のラベル：気温は点の右、露点は左。下層（975/900/800hPa など）が近いときは縦に少しずらして重ならないようにする
+    const spreadY = (ys, minGap, yMin, yMax) => {
+      const a = ys.map((y, i) => ({ i, y })).sort((p, q) => p.y - q.y);
+      for (let k = 0; k < 8; k++) {
+        for (let i = 1; i < a.length; i++) {
+          const d = a[i].y - a[i - 1].y;
+          if (d < minGap) {
+            const half = (minGap - d) / 2;
+            a[i - 1].y -= half;
+            a[i].y += half;
+          }
+        }
+        if (a.length && a[0].y < yMin) { const s = yMin - a[0].y; for (const p of a) p.y += s; }
+        if (a.length && a[a.length - 1].y > yMax) { const s = a[a.length - 1].y - yMax; for (const p of a) p.y -= s; }
+      }
+      const out = Array(ys.length);
+      for (const p of a) out[p.i] = p.y;
+      return out;
+    };
+    const ty = spreadY(pts.map((p) => Y(p.ft) + 3), 11, T + 8, H - B - 2);
+    const dy = spreadY(dews.map((p) => Y(p.ft) + 3), 11, T + 8, H - B - 2);
+    const labs = pts.map((p, i) => {
       const x = X(p.t);
-      return `<text class="inv-pt" x="${(x + 6).toFixed(1)}" y="${(Y(p.ft) + 3).toFixed(1)}" text-anchor="start">${p.t.toFixed(1)}</text>`;
-    }).join('') + dews.map((p) => {
+      return `<text class="inv-pt" x="${(x + 6).toFixed(1)}" y="${ty[i].toFixed(1)}" text-anchor="start">${p.t.toFixed(1)}</text>`;
+    }).join('') + dews.map((p, i) => {
       const x = X(p.t);
-      return `<text class="inv-dpt" x="${(x - 6).toFixed(1)}" y="${(Y(p.ft) + 3).toFixed(1)}" text-anchor="end">${p.t.toFixed(1)}</text>`;
+      return `<text class="inv-dpt" x="${(x - 6).toFixed(1)}" y="${dy[i].toFixed(1)}" text-anchor="end">${p.t.toFixed(1)}</text>`;
     }).join('');
     return `<svg class="inv-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="気温の鉛直分布">${bands}${g}${dline}<path class="inv-line" d="${line}"/>${hl}${ddots}${dots}${labs}</svg>`;
   }
@@ -157,7 +177,7 @@
       + `<input type="range" class="inv-range" min="0" max="${inv.n - 1}" step="1" value="${idx}" aria-label="時刻"></div>`
       + `<div class="inv-chart">${chart(a)}</div>`
       + `<div class="inv-key"><span><i class="k-t"></i>気温</span><span><i class="k-d"></i>露点温度</span><span><i class="k-i"></i>逆転層（高さとともに気温が上がる層）</span></div>`
-      + `<div class="legend">縦軸は空港上の高さ（ft）。10,000ft より下を広く、それより上を約40,000ft（200hPa）まで表示します。点は気温が 2m・80m・180m と各気圧面（1000〜200hPa）、露点温度が 2m と 1000〜400hPa（700hPa を含む）です。空港の標高より下になる気圧面は使っていません。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
+      + `<div class="legend">縦軸は空港上の高さ（ft）。10,000ft より下を広く、それより上を約40,000ft（200hPa）まで表示します。点は気温が 2m・80m・180m と各気圧面（1000〜200hPa、下層は 975・900・800hPa を含む）、露点温度が 2m と 1000〜400hPa です。空港の標高より下になる気圧面は使っていません。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
       + `<p class="hint">予報モデルの値で、観測ではありません。地面近くの薄い逆転（放射霧の夜など）は、実際より弱く出る・出ないことがあります。${fetched ? `${fetched}。` : ''}</p>`
       + `<p class="hint inv-credit">気温の鉛直分布：Open-Meteo（CC BY 4.0）</p>`
       + `</div>`;
