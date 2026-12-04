@@ -38,3 +38,15 @@ const h = I.html('RJFR', inv, Date.parse('2026-12-04T01:30:00Z'), {});
 assert.ok(h.includes('Open-Meteo（CC BY 4.0）') && h.includes('<svg') && h.includes('逆転層あり'));
 assert.ok(I.html('RJXX', null, Date.now(), {}).includes('まだありません'));
 console.log('test_inversion OK');
+// 露点温度：2m と気圧面。地面より下の気圧面は使わない。系列が無い旧形式でも例外なく出る
+{
+  const d = mk({ elev: 657, s: { t2: S([3.5]), t80: S([4.4]), t180: S([3.3]), p1000: S([5.8]), p950: S([3.7]), p925: S([2]), p850: S([1]), p700: S([-8]),
+    z1000: S([196]), z950: S([618]), z925: S([843]), z850: S([1540]), z700: S([3128]), d2: S([2.5]), d1000: S([4]), d950: S([2]), d925: S([1]), d850: S([-20]) }, n: 1 });
+  const x = I.analyze(d, 0);
+  assert.deepStrictEqual(x.dews.map((p) => p.label), ['2m', '850hPa']);
+  const h2 = I.html('RJAF', d, Date.parse('2026-12-04T00:30:00Z'), {});
+  assert.ok(h2.includes('inv-dline') && h2.includes('露点温度') && h2.includes('地表 気温−露点 1.0℃'), h2.slice(0, 300));
+  const old = I.analyze(inv, 0); assert.deepStrictEqual(old.dews, []);   // 旧形式（露点なし）
+  assert.ok(!I.html('RJFR', inv, Date.parse('2026-12-04T00:30:00Z'), {}).includes('inv-dline'));
+  console.log('test_inversion dewpoint OK');
+}

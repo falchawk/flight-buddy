@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.65';
+  const APP_VERSION = '1.9.66';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -318,12 +318,9 @@
       if (apProf(icao)?.foreign) body += `<div class="sub-label">ATIS</div>${naBox('海外空港の ATIS は対象外（国内 SWIM のみ）')}`; else
       body += `<div class="sub-label">ATIS ${a && atisFetched ? `<span class="hint">${esc(fmtJst(atisFetched))}取得</span>` : ''} ${liveTag(atisLive)} <span class="doc-status ${a ? 'ok' : 'fail'}">${a ? (aLive && aLive.source ? esc(aLive.source) : 'SWIM') : '未取得'}</span></div>${a ? `<pre class="raw">${esc(a.text)}</pre>` : naBox(`未取得${atisReason ? `（${atisReason}）` : (atis?.note ? `（${atis.note}）` : '')}`)}`;
       const fp = apProf(icao);
-      // 気温の鉛直分布（逆転層）：ダウンロード済みの空港だけ（パックの inv。Open-Meteo の予報モデル）
-      if (window.FBInversion && (e || loaded(icao))) body += window.FBInversion.html(icao, state.pack?.inv?.[icao], Date.now(), window.FBInversion.state(icao));
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="codes hint">${esc(apCodes(icao))}</span></span>${fp?.foreign ? `<span class="badge">${esc(countryJa(fp.country))}</span>` : ''}</div>${body}`;
       list.appendChild(card);
     }
-    if (window.FBInversion) window.FBInversion.wire(list, (i) => state.pack?.inv?.[i]);
   }
 
   // ---------------------------------------------------------------- CHARTS（旧 Flight Buddy の8分類）
@@ -428,11 +425,41 @@
     if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません（旧形式のパック）。更新をお待ちください。</span>'; return; }
     const errs = ch.errors || [];
     meta.innerHTML = `取得 ${esc(fmtJst(ch.fetchedAt))}（${esc(ageText(ch.fetchedAt))}）・ 端末に保存済み（Windy 以外はオフライン表示可）${errs.length ? ` <details class="chart-errors"><summary>今回取得できなかった図 ${errs.length}件</summary><div class="hint">${errs.map(esc).join('<br>')}</div></details>` : ''}`;
-    const items = cat.items || [];
+    // AIRPORT の「飛行場時系列」の隣に「気温の鉛直分布」（逆転層。パックの inv から端末内で描く）
+    const items = (cat.id === 'airport' && window.FBInversion && !(cat.items || []).some((it) => it.id === 'inversion'))
+      ? (() => { const l = (cat.items || []).slice(); const i = l.findIndex((it) => it.id === 'apseries'); l.splice(i < 0 ? l.length : i + 1, 0, { id: 'inversion', label: '気温の鉛直分布', product: { type: 'inversion', title: '気温の鉛直分布（逆転層）' } }); return l; })()
+      : (cat.items || []);
     let item = items.find((it) => it.id === chartSel.item[cat.id]) || items[cat.defaultItem || 0] || items[0];
     if (items.length > 1) items.forEach((it) => itemsNav.appendChild(chip(it.label, it === item, () => { chartSel.item[cat.id] = it.id; saveSel(); renderCharts(); })));
     if (!item) return;
     renderProduct(cat, item, vbox, body);
+  }
+  // WX > AIRPORT > 気温の鉛直分布。空港の選び方は飛行場時系列と同じ（SETTINGS で選んだ空港。パックの全空港から選べる）
+  function renderInversion(panel, head, vbox, body, key) {
+    const sel = mainAirports();
+    const inv = (i) => state.pack?.inv?.[i];
+    const have = sel.filter((i) => inv(i));
+    const missing = sel.filter((i) => !inv(i));
+    if (!have.length) {
+      panel.innerHTML = head() + `<div class="chart-stage"><p class="hint">選択空港（${esc(sel.join(', '))}）の気温の鉛直分布はこのパックにありません（SETTINGS で空港を選ぶと、その空港のデータをダウンロードします）。</p></div>`;
+      body.appendChild(panel); return;
+    }
+    if (missing.length) vbox.insertAdjacentHTML('beforeend', `<div class="hint">気温の鉛直分布なし：${esc(missing.join(', '))}</div>`);
+    const cur = have.includes(chartSel.variant[key]) ? chartSel.variant[key] : have[0];
+    const pick = (id) => { chartSel.variant[key] = id; saveSel(); renderCharts(); };
+    if (have.length > 10) {
+      const s = document.createElement('select');
+      s.innerHTML = have.map((i) => `<option value="${esc(i)}"${i === cur ? ' selected' : ''}>${esc(i)} ${esc(apName(i))}</option>`).join('');
+      s.onchange = () => pick(s.value);
+      vbox.appendChild(s);
+    } else if (have.length > 1) {
+      const w = document.createElement('div'); w.className = 'vchips';
+      have.forEach((i) => w.appendChild(chip(i, i === cur, () => pick(i))));
+      vbox.appendChild(w);
+    }
+    panel.innerHTML = head() + `<div class="inv-wrap"><div class="inv-ap">${esc(apName(cur))} <span class="codes hint">${esc(apCodes(cur))}</span></div>${window.FBInversion.html(cur, inv(cur), Date.now(), window.FBInversion.state(cur))}</div>`;
+    body.appendChild(panel);
+    window.FBInversion.wire(panel, inv);
   }
   function renderProduct(cat, item, vbox, body) {
     const p = item.product || {};
@@ -448,6 +475,7 @@
       body.appendChild(panel); return;
     }
     if (p.type === 'wxtext') { renderWxText(panel, head); body.appendChild(panel); return; }
+    if (p.type === 'inversion') { renderInversion(panel, head, vbox, body, key); return; }
     let variants = (p.variants || []).slice();
     if (item.id === 'apseries') {
       const sel = mainAirports();

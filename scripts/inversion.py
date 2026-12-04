@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """WX タブ「気温の鉛直分布（逆転層）」用の予報モデル気温を取得する（Open-Meteo・無料公開 API・認証なし）。
 
-  ・パックの全空港を1回の一括リクエスト（緯度・経度のカンマ区切り）で取る。
-  ・変数は 13 個：2m / 80m / 180m の気温、1000・950・925・850・700hPa の気温とジオポテンシャル高度。
-    （Open-Meteo の消費は「変数が10個以下なら1地点1.0、それ以上は変数数÷10」。13変数＝1地点1.3、286空港で約372。上限は 1分600・1時間5,000・1日10,000）
-  ・取得は3時間おき（パックは15分ごとに作られるが、前回パックの inv が175分未満ならそれを引き継ぐ）。
-    1日 8回 × 約372 ≒ 3,000/日。失敗したら前回の値を引き継ぎ（carriedOver）、30分あけて再試行する。
+  ・パックの全空港を、緯度・経度のカンマ区切りの一括リクエスト（2分割）で取る。
+  ・変数は 18 個：2m / 80m / 180m の気温、1000・950・925・850・700hPa の気温とジオポテンシャル高度、
+    2m と 1000・950・925・850hPa の露点温度（700hPa の露点は乾いて高い所なので外した。80m/180m の露点は Open-Meteo に無い）。
+    （Open-Meteo の消費は「変数が10個以下なら1地点1.0、それ以上は変数数÷10」。18変数＝1地点1.8、286空港で約515。上限は 1分600・1時間5,000・1日10,000）
+  ・1分の上限に余裕を持たせるため、空港を2つに分けて 62 秒あけて取る（1分あたり約260）。
+  ・取得は3時間おき（パックは15分ごとに作られるが、前回パックの inv が175分未満の空港はそれを引き継ぐ）。
+    1日 8回 × 約515 ≒ 4,100/日（上限の約4割）。失敗したら前回の値を引き継ぎ（carriedOver）、30分あけて再試行する。
   ・保存先は空港別ファイル ap/<ICAO>.json の "inv"。系列は文字列（カンマ区切り）で持ってファイルを小さくする。
   ・逆転層の判定・描画は端末側（js/inversion.js）。ここは生の気温と高さだけを渡す。
 """
@@ -26,9 +28,14 @@ HOURS = 30                    # 現在の時刻から30時間分（3時間おき
 DUE_MIN = 175                 # 前回取得からこの分数たったら取り直す（3時間おき。パック作成の15分刻みの揺れを吸収）
 RETRY_MIN = 30                # 失敗後の再試行間隔
 UA = "FlightBuddyPackBuilder/1.0 (personal briefing tool)"
+DEW_LEVELS = (1000, 950, 925, 850)
+CHUNK_MAX = 150               # 1回のリクエストの最大地点数（286空港 → 143 + 143）
+CHUNK_PAUSE_S = 62            # 分割したリクエストの間隔（1分の上限は 600）
 VARS = ["temperature_2m", "temperature_80m", "temperature_180m"] \
-    + [f"temperature_{p}hPa" for p in LEVELS] + [f"geopotential_height_{p}hPa" for p in LEVELS]
-KEYS = ["t2", "t80", "t180"] + [f"p{p}" for p in LEVELS] + [f"z{p}" for p in LEVELS]   # VARS と同じ順
+    + [f"temperature_{p}hPa" for p in LEVELS] + [f"geopotential_height_{p}hPa" for p in LEVELS] \
+    + ["dew_point_2m"] + [f"dew_point_{p}hPa" for p in DEW_LEVELS]
+KEYS = ["t2", "t80", "t180"] + [f"p{p}" for p in LEVELS] + [f"z{p}" for p in LEVELS] \
+    + ["d2"] + [f"d{p}" for p in DEW_LEVELS]   # VARS と同じ順
 
 
 def log(*a):
@@ -50,32 +57,28 @@ def _parse(s):
         return None
 
 
-def is_due(prev_inv, icaos, now=None):
-    """前回パックの inv（{ICAO: entry}）から、いま取り直すべきかを返す。"""
+def stale_ids(prev_inv, icaos, now=None):
+    """今回取り直す空港。前回の取得から DUE_MIN 分以上たった空港と、前回パックに無い空港。
+    直近 RETRY_MIN 分以内に取得を試みて失敗した空港（triedAt）は待つ。"""
     now = now or _utcnow()
     prev_inv = prev_inv or {}
-    newest, tried = None, None
+    out = []
     for i in icaos:
         e = prev_inv.get(i)
-        if not e or not e.get("s"):
-            return True if not _recent(prev_inv, now) else False   # 空港が欠けている。ただし直近に失敗していれば待つ
+        if not e or not e.get("s") or "d2" not in e["s"]:   # 露点が無い旧形式（v1.9.63 のパック）も取り直す
+            out.append(i)
+            continue
+        tr = _parse(e.get("triedAt"))
+        if tr and (now - tr).total_seconds() < RETRY_MIN * 60:
+            continue
         f = _parse(e.get("fetchedAt"))
-        if f and (newest is None or f < newest):
-            newest = f          # 一番古い取得時刻で判断する
-    if newest is None:
-        return True
-    if (now - newest).total_seconds() < DUE_MIN * 60:
-        return False
-    return not _recent(prev_inv, now)
+        if f is None or (now - f).total_seconds() >= DUE_MIN * 60:
+            out.append(i)
+    return out
 
 
-def _recent(prev_inv, now):
-    """直近 RETRY_MIN 分以内に取得を試みて失敗していれば True（再試行を待つ）。"""
-    for e in prev_inv.values():
-        t = _parse((e or {}).get("triedAt"))
-        if t and (now - t).total_seconds() < RETRY_MIN * 60:
-            return True
-    return False
+def is_due(prev_inv, icaos, now=None):
+    return bool(stale_ids(prev_inv, icaos, now))
 
 
 def _get(url, timeout=90):
@@ -93,11 +96,7 @@ def _fmt(v, nd):
     return f"{v:.{nd}f}" if nd else str(int(round(v)))
 
 
-def fetch(coords, elevations=None, attempts=3):
-    """coords: {ICAO: (lat, lon)}。戻り値: {ICAO: entry}。一括1リクエスト。失敗は例外。"""
-    ids = [i for i, c in coords.items() if c and c[0] is not None and c[1] is not None]
-    if not ids:
-        return {}
+def _fetch_chunk(coords, ids, elevations):
     q = urllib.parse.urlencode({
         "latitude": ",".join(f"{coords[i][0]:.4f}" for i in ids),
         "longitude": ",".join(f"{coords[i][1]:.4f}" for i in ids),
@@ -105,17 +104,17 @@ def fetch(coords, elevations=None, attempts=3):
     }, safe=",")
     url = f"{API}?{q}"
     last = None
-    for k in range(attempts):
+    for k in range(3):
         try:
             data, hdr = _get(url)
             break
         except urllib.error.HTTPError as e:
             last = e
-            log(f"HTTP {e.code} ({k+1}/{attempts})")
+            log(f"HTTP {e.code} ({k+1}/3)")
             time.sleep(65 if e.code == 429 else 5 * (k + 1))
         except Exception as e:  # noqa: BLE001
             last = e
-            log(f"取得失敗 ({k+1}/{attempts}): {type(e).__name__} {e}")
+            log(f"取得失敗 ({k+1}/3): {type(e).__name__} {e}")
             time.sleep(5 * (k + 1))
     else:
         raise RuntimeError(f"Open-Meteo 取得失敗: {last}")
@@ -144,19 +143,45 @@ def fetch(coords, elevations=None, attempts=3):
     return out
 
 
+def fetch(coords, elevations=None, only=None):
+    """coords: {ICAO: (lat, lon)}。only があればその空港だけ。空港を CHUNK_MAX 以下に分けて CHUNK_PAUSE_S 秒あけて取る。
+    戻り値: ({ICAO: entry}, [取れなかった空港])。"""
+    ids = [i for i in (only if only is not None else coords) if coords.get(i) and coords[i][0] is not None and coords[i][1] is not None]
+    if not ids:
+        return {}, []
+    n_chunks = -(-len(ids) // CHUNK_MAX)
+    size = -(-len(ids) // n_chunks)
+    out, failed = {}, []
+    for k in range(n_chunks):
+        part = ids[k * size:(k + 1) * size]
+        if k:
+            time.sleep(CHUNK_PAUSE_S)
+        try:
+            out.update(_fetch_chunk(coords, part, elevations))
+        except Exception as e:  # noqa: BLE001
+            log(f"チャンク {k+1}/{n_chunks} 失敗: {type(e).__name__} {e}")
+            failed += part
+    return out, failed
+
+
 def build(coords, prev_inv, elevations=None):
     """パック作成から呼ぶ。必ず {ICAO: entry} を返す（失敗しても前回分を引き継ぐ。例外は出さない）。"""
     prev_inv = prev_inv or {}
     now = _utcnow()
-    if not is_due(prev_inv, list(coords), now):
-        return {i: e for i, e in prev_inv.items() if i in coords}
+    res = {i: e for i, e in prev_inv.items() if i in coords}
+    todo = stale_ids(prev_inv, list(coords), now)
+    if not todo:
+        return res
     try:
-        new = fetch(coords, elevations)
-        miss = [i for i in coords if i not in new and coords[i][0] is not None]
-        for i in miss:      # この回で値が来なかった空港だけ前回分
+        new, failed = fetch(coords, elevations, only=todo)
+        res.update(new)
+        for i in set(todo) - set(new):   # 取れなかった空港は前回分（無ければ無し）。30分あけて再試行
             if prev_inv.get(i):
-                new[i] = dict(prev_inv[i], carriedOver=True)
-        return new
+                res[i] = dict(prev_inv[i], carriedOver=True, triedAt=_iso(now))
+        return res
     except Exception as e:  # noqa: BLE001
         log("取得失敗 → 前回分を引き継ぎ:", type(e).__name__, e)
-        return {i: dict(e0, carriedOver=True, triedAt=_iso(now)) for i, e0 in prev_inv.items() if i in coords}
+        for i in todo:
+            if prev_inv.get(i):
+                res[i] = dict(prev_inv[i], carriedOver=True, triedAt=_iso(now))
+        return res
