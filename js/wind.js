@@ -3,10 +3,9 @@
 // ほかの数値も SFJ 規程類（AOM REV31 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025' };
+  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1' };
 
   const WCT = {
-    ref: 'Applicable Performance Table / Wind Component Table REV6（10/SEP/2026）',
     // 行＝機首からの風の角度 0〜180°（10°ごと・左右同じ）。値は許容風速 kt（gust 含む）。印は表のとおり
     // 列：RWYCC 6 DRY / 5 GOOD / 4 GOOD-MED / 3 MED / 2 MED-POOR / 1 POOR（着陸はさらに CAT I(1) RVR/CMV<1200m・CAT II/Autoland）
     TO_NEO: [
@@ -85,7 +84,7 @@
   const COLS = { 6: 0, 5: 1, 4: 2, 3: 3, 2: 4, 1: 5, cat1: 6, cat2al: 7 };
   const COL_LABEL = { 6: 'RWYCC 6 DRY', 5: 'RWYCC 5 GOOD', 4: 'RWYCC 4 GOOD-MED', 3: 'RWYCC 3 MED', 2: 'RWYCC 2 MED-POOR', 1: 'RWYCC 1 POOR', cat1: 'CAT I(1) RVR/CMV<1200m', cat2al: 'CAT II/Autoland' };
   const RWYCC = { 6: '6 DRY', 5: '5 GOOD（WET 3mm以下 等）', 4: '4 GOOD TO MEDIUM', 3: '3 MEDIUM', 2: '2 MEDIUM TO POOR', 1: '1 POOR', 0: '0 LESS THAN POOR（離着陸不可）' };
-  // 副操縦士（右席）が離着陸を操縦する場合（機長が誰であっても）。表には含まれないのでアプリで計算
+  // 副操縦士（右席）が離着陸を操縦する場合。表には含まれないのでアプリで計算
   const FO = { xwFactor: 0.5, tw: 10, rwycc: [6, 5], ref: `${REV.om} 8-11-1(3)②` };
   const REFS = { rcam: `${REV.aom} LIM-AG-OPS RCAM`, tw: `${REV.aom} LIM-AG-OPS`, afs: `${REV.aom} LIM-AFS`, cat1: `${REV.om} 6-4`, cat2: `${REV.om} 6-5`, neoTo: REV.oen050 };
 
@@ -543,20 +542,7 @@
           ${evBox}
         </div>
         ${table}
-      </div>
-      <details class="card wl-card wl-notes"><summary>注記・出典</summary><ul>
-        <li>参考用の補助です。AOM が優先。使用にあたっては PF / PM で確認してください。</li>
-        <li>OM の制限はすべて同時に適用。最も厳しい値を表示しています。</li>
-        <li>横風（RCAM）は会社の最大値で、離陸滑走開始後・着陸決定後の一時的な超過は可（${REV.aom} LIM-AG-OPS）。背風 15kt・Autoland 10kt は AFM LIMITATION で超過不可。</li>
-        <li>副操縦士（右席）の操縦は機長が誰であっても OM の制限（横風は AOM 値の 1/2・背風 10kt・DRY/WET のみ）。表には含まれないのでアプリで計算（${esc(FO.ref)}）。</li>
-        <li>滑走路状態が混在・3区分で異なる場合は最も悪い値（${REV.aom} LIM-AG-OPS）。AIREP が SNOWTAM より悪いときは機長判断で RWYCC を下げてよい。上げるのは不可。</li>
-        <li>確認のタイミング：離陸＝Take-off Clearance 時の風、着陸＝Landing Clearance 時の風。超えていても 500ft AFE までに再確認して以内なら進入継続可（${REV.om} S3-7）。飛行場対空援助業務の飛行場は「Runway is clear」の時。</li>
-        <li>横風成分は平均風速、最大風速の通報があればその値（${REV.om} 3-7-1(2)②）。Autoland の風は Tower 通報の Surface Wind 基準（${REV.aom} LIM-AFS）。Flysmart では突風値を平均風の欄に入力。</li>
-        <li>離着陸できない深さ：Dry snow 100mm・Wet snow 30mm・Slush / Standing water 13mm（1区分でも超えれば不可）。</li>
-        <li>判定は Wind Component Table_RWY別と同じく、滑走路番号×10°（磁）と、風向を 10° に丸めた値で相対角の表を引きます（05→050°、16L→160°、34R→340°）。</li>
-        <li>画面の滑走路磁方位（AIP の真方位−磁気偏差、1°）と、表にない角度で両隣の厳しい方を使う計算も並行して出しています。判定は 10° の表に合わせ、精密計算の方が厳しいときだけ注意を表示します（アプリが冊子で OK の風を NG にしないため）。</li>
-        <li>Route Manual の空港別の制限は未確認です。</li>
-      </ul><p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} ／ ${REV.om} ／ ${REV.oen050} ／ ${REV.oen104}（Attention All Crew）。改訂時は見直しが必要。</p></details>`;
+      </div>`;
 
     const q = (id) => document.getElementById(id);
     q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };
