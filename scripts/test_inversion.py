@@ -15,7 +15,7 @@ NOW = dt.datetime(2026, 12, 4, 6, 0, tzinfo=dt.timezone.utc)
 
 
 def ent(minutes_ago, tried=None):
-    e = {"t0": "2026-12-04T03:00Z", "n": 30, "elev": 5, "s": {"t2": "1,2", "d2": "0,1"}, "fetchedAt": I._iso(NOW - dt.timedelta(minutes=minutes_ago))}
+    e = {"t0": "2026-12-04T03:00Z", "n": 30, "elev": 5, "s": {k: "1,2" for k in I.KEYS}, "fetchedAt": I._iso(NOW - dt.timedelta(minutes=minutes_ago))}
     if tried is not None:
         e["triedAt"] = I._iso(NOW - dt.timedelta(minutes=tried))
     return e
@@ -62,7 +62,7 @@ class T(unittest.TestCase):
         self.assertEqual(e["s"]["t2"], "0.0,"); self.assertEqual(e["s"]["z1000"].split(",")[1], "")
         self.assertEqual(out["RJAF"]["elev"], 657)
         self.assertEqual(set(e["s"]), set(I.KEYS))   # 気温・高さ・露点の全系列
-        self.assertEqual(len(I.VARS), len(I.KEYS)); self.assertEqual(len(I.VARS), 18)
+        self.assertEqual(len(I.VARS), len(I.KEYS)); self.assertEqual(len(I.VARS), 34)
         with mock.patch.object(I, "_get", return_value=([loc(6)], {})):
             out, failed = I.fetch({"A": (1, 1), "B": (2, 2)})   # 応答の地点数が合わない → その分は失敗として返す
         self.assertEqual((out, sorted(failed)), ({}, ["A", "B"]))
@@ -78,12 +78,20 @@ class T(unittest.TestCase):
             return {i: ent(0) for i in ids}
         with mock.patch.object(I, "_fetch_chunk", side_effect=fake), mock.patch.object(I.time, "sleep") as sl:
             out, failed = I.fetch(coords)
-        self.assertEqual(calls, [143, 143]); self.assertEqual(len(out), 143); self.assertEqual(len(failed), 143)
-        sl.assert_called_with(I.CHUNK_PAUSE_S)
+        self.assertEqual(calls, [96, 96, 94]); self.assertEqual(len(out), 190); self.assertEqual(len(failed), 96)
+        self.assertEqual(sl.call_count, 2); sl.assert_called_with(I.CHUNK_PAUSE_S)
 
     def test_old_format_without_dewpoint_is_refetched(self):
         e = ent(10); e["s"] = {"t2": "1"}
         self.assertEqual(I.stale_ids({"RJFR": e}, ["RJFR"], NOW), ["RJFR"])
+
+    def test_old_format_without_upper_levels_is_refetched(self):
+        e = ent(10)
+        e["s"] = {k: "1" for k in I.KEYS if not k.endswith(("200", "250", "300", "400", "500", "600")) and k != "d700"}
+        self.assertIn("d2", e["s"]); self.assertNotIn("p200", e["s"]); self.assertNotIn("d700", e["s"])
+        self.assertEqual(I.stale_ids({"RJFR": e}, ["RJFR"], NOW), ["RJFR"])
+        full = ent(10); full["s"] = {k: "1" for k in I.KEYS}
+        self.assertEqual(I.stale_ids({"RJFR": full}, ["RJFR"], NOW), [])
 
     def test_split_join_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:

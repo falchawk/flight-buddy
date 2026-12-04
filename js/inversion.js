@@ -3,8 +3,8 @@
 // 判定・描画は端末内。観測ではなくモデル値。気圧面が地面より下になる層は使わない。
 (function (global) {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LEVELS = [1000, 950, 925, 850, 700];
-  const DEW_LEVELS = [1000, 950, 925, 850];   // 露点を持つ気圧面（80m/180m の露点は無い）
+  const LEVELS = [1000, 950, 925, 850, 700, 600, 500, 400, 300, 250, 200];
+  const DEW_LEVELS = [1000, 950, 925, 850, 700, 600, 500, 400];   // 露点を持つ気圧面（80m/180m は Open-Meteo に無い。300/250/200hPa は消費抑制のため未取得）
   const FT = 3.28084;
   const MIN_RISE = 0.2;      // この値以上、高さとともに気温が上がる区間を逆転層とみなす（℃）
   const ABOVE_GROUND = 50;   // 気圧面は地面よりこれ以上（m）上にあるものだけ使う
@@ -85,9 +85,19 @@
     return Math.max(0, Math.min(inv.n - 1, i));
   }
 
+  // 縦軸：10,000ft までは √目盛（地面近くの逆転を広く見せる）、それより上は等間隔で約40,000ftまで。
+  // グラフを高くして、10,000ft 以下が以前（上限10,000ft のとき）と同程度の高さになるようにしている。
+  const LOW_FRAC = 0.58, LOW_FT = 10000;
+  function yPos(ft, top, H, T, B) {
+    const h = H - B - T, ft0 = Math.max(0, ft);
+    if (!(top > LOW_FT)) return (H - B) - Math.sqrt(ft0 / Math.max(top, 1)) * h;
+    if (ft0 <= LOW_FT) return (H - B) - LOW_FRAC * h * Math.sqrt(ft0 / LOW_FT);
+    return (H - B) - LOW_FRAC * h - (1 - LOW_FRAC) * h * (ft0 - LOW_FT) / (top - LOW_FT);
+  }
+
   // ---- SVG
   function chart(a) {
-    const W = 340, H = 262, L = 50, R = 318, T = 12, B = 30;
+    const W = 340, H = 400, L = 54, R = 318, T = 14, B = 28;
     const pts = a.pts;
     if (!pts.length) return '';
     const dews = a.dews || [];
@@ -96,13 +106,13 @@
     const step = hi - lo > 25 ? 10 : 5;
     lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
     const maxFt = Math.max(...pts.concat(dews).map((p) => p.ft));
-    const top = Math.max(4000, Math.ceil(maxFt / 1000) * 1000);
+    const top = maxFt > 10000 ? Math.max(40000, Math.ceil(maxFt / 1000) * 1000) : Math.max(4000, Math.ceil(maxFt / 1000) * 1000);
     const X = (t) => L + (t - lo) / (hi - lo) * (R - L);
-    const Y = (ft) => (H - B) - Math.sqrt(Math.max(0, ft) / top) * (H - B - T);   // √目盛：地面近くを広く見せる
+    const Y = (ft) => yPos(ft, top, H, T, B);   // 10,000ft 以下を広く、それより上を約40,000ftまで
     let g = '';
     for (let t = lo; t <= hi; t += step) g += `<line class="inv-grid" x1="${X(t)}" y1="${T}" x2="${X(t)}" y2="${H - B}"/><text class="inv-ax" x="${X(t)}" y="${H - B + 13}" text-anchor="middle">${t}℃</text>`;
-    const yt = [0, 500, 1000, 2000, 3000, 5000, 7000, 10000].filter((v) => v <= top);
-    for (const v of yt) g += `<line class="inv-grid" x1="${L}" y1="${Y(v)}" x2="${R}" y2="${Y(v)}"/><text class="inv-ax" x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${v.toLocaleString('en-US')}</text>`;
+    const yt = [0, 500, 1000, 2000, 3000, 5000, 7000, 10000, 15000, 20000, 25000, 30000, 35000, 40000].filter((v) => v <= top);
+    for (const v of yt) g += `<line class="inv-grid${v === 10000 && top > 10000 ? ' inv-break' : ''}" x1="${L}" y1="${Y(v)}" x2="${R}" y2="${Y(v)}"/><text class="inv-ax" x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${v.toLocaleString('en-US')}</text>`;
     g += `<text class="inv-ax" x="${L - 4}" y="${T - 2}" text-anchor="end">ft</text>`;
     let bands = '', hl = '';
     for (const l of a.layers) {
@@ -147,7 +157,7 @@
       + `<input type="range" class="inv-range" min="0" max="${inv.n - 1}" step="1" value="${idx}" aria-label="時刻"></div>`
       + `<div class="inv-chart">${chart(a)}</div>`
       + `<div class="inv-key"><span><i class="k-t"></i>気温</span><span><i class="k-d"></i>露点温度</span><span><i class="k-i"></i>逆転層（高さとともに気温が上がる層）</span></div>`
-      + `<div class="legend">縦軸は空港上の高さ（ft、地面近くを広く見せる目盛り）。点は気温が 2m・80m・180m と各気圧面（1000/950/925/850/700hPa）、露点温度が 2m と 1000/950/925/850hPa です。空港の標高より下になる気圧面は使っていません。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
+      + `<div class="legend">縦軸は空港上の高さ（ft）。10,000ft より下を広く、それより上を約40,000ft（200hPa）まで表示します。点は気温が 2m・80m・180m と各気圧面（1000〜200hPa）、露点温度が 2m と 1000〜400hPa（700hPa を含む）です。空港の標高より下になる気圧面は使っていません。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
       + `<p class="hint">予報モデルの値で、観測ではありません。地面近くの薄い逆転（放射霧の夜など）は、実際より弱く出る・出ないことがあります。${fetched ? `${fetched}。` : ''}</p>`
       + `<p class="hint inv-credit">気温の鉛直分布：Open-Meteo（CC BY 4.0）</p>`
       + `</div>`;
@@ -176,6 +186,6 @@
   }
   const state = (icao) => UI[icao] || {};
 
-  global.FBInversion = { analyze, summaryText, html, wire, state, nowIndex };
+  global.FBInversion = { analyze, summaryText, html, wire, state, nowIndex, yPos, LOW_FT, LOW_FRAC };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FBInversion;
 })(typeof window !== 'undefined' ? window : globalThis);

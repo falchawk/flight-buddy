@@ -891,6 +891,7 @@ label.block{margin-top:14px}
 .inv-chart{margin:6px 0 2px}
 .inv-svg{width:100%;height:auto;display:block;max-width:420px}
 .inv-grid{stroke:var(--line-strong);stroke-width:.5}
+.inv-grid.inv-break{stroke-dasharray:3 3}
 .inv-ax{fill:var(--text-dim);font-size:9px}
 .inv-line{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round}
 .inv-dline{fill:none;stroke:var(--green);stroke-width:1.6;stroke-dasharray:5 3;stroke-linejoin:round}
