@@ -866,6 +866,13 @@ label.block{margin-top:14px}
 .at-hint{color:var(--text-faint);font-size:10.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at-cnt{color:var(--text-dim);font-size:11.5px;font-weight:600;white-space:nowrap}
 .at-row{display:grid;grid-template-columns:44px 1fr 22px 34px 32px;align-items:center;gap:6px;height:22px;font-variant-numeric:tabular-nums;font-size:12px}
+.at-row.tap{cursor:pointer;-webkit-tap-highlight-color:transparent;height:28px;border-radius:7px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.at-row.tap:active,.at-row.open{background:var(--bg-inset)}
+.at-row.tap:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.at-ac{margin:2px 0 6px 44px;padding:4px 8px;border-radius:8px;background:var(--bg-inset);border:.5px solid var(--line);font-size:12px;font-variant-numeric:tabular-nums}
+.at-ac-r{display:grid;grid-template-columns:64px 1fr auto;gap:8px;align-items:baseline;padding:3px 0}
+.at-ac-r b{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--text)}
+.at-ac-r span:first-of-type{color:var(--text-dim)}
 .at-fl{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--text-dim)}
 .at-bar{background:var(--bg-inset);border-radius:5px;height:12px;overflow:hidden}
 .at-bar i{display:block;height:100%;background:var(--text-faint);border-radius:5px;opacity:.75}

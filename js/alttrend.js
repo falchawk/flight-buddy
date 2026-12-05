@@ -23,7 +23,19 @@
     return `${Math.floor(m / 60)} H ${m % 60} MIN AGO`;
   };
 
-  function dirBlock(label, hint, slot) {
+  const hm = (epoch) => new Date((epoch + 9 * 3600) * 1000).toISOString().slice(11, 16);   // JST の HH:MM
+  const open = new Set();   // 開いている行（「回廊|方向|FL」）。1H/2H/3H を切り替えても開いたまま
+
+  // その高度を巡航していた便の一覧（便名・区間・同じ高度で見えた時間帯 JST）
+  function acList(list) {
+    return '<div class="at-ac">' + list.map((a) => {
+      const route = a[1] && a[2] ? `${esc(a[1])}-${esc(a[2])}` : '';
+      const time = a[3] && a[4] ? `${hm(a[3])}-${hm(a[4])}` : '';
+      return `<div class="at-ac-r"><b>${esc(a[0])}</b><span>${route}</span><span class="at-dim">${time}</span></div>`;
+    }).join('') + '</div>';
+  }
+
+  function dirBlock(label, hint, slot, cid, dir) {
     const fl = slot ? Object.entries(slot.fl || {}).map(([k, v]) => [parseInt(k, 10), v]).sort((a, b) => b[0] - a[0]) : [];
     const flights = slot ? slot.flights || 0 : 0;
     const max = fl.reduce((m, x) => Math.max(m, x[1]), 0);
@@ -32,7 +44,10 @@
     if (!flights || !fl.length) rows = '<div class="at-empty">NO FLIGHTS</div>';
     else rows = fl.map(([f, n]) => {
       const top = n === max;
-      return `<div class="at-row${top ? ' top' : ''}"><span class="at-fl">FL${f}</span><span class="at-bar"><i style="width:${Math.max(3, Math.round(n / max * 100))}%"></i></span><span class="at-n">${n}</span><span class="at-pct">${Math.round(n / total * 100)}%</span>${top ? '<span class="at-top">TOP</span>' : '<span class="at-top"></span>'}</div>`;
+      const list = slot.ac && slot.ac[String(f)];
+      const key = `${cid}|${dir}|${f}`;
+      const isOpen = !!(list && list.length && open.has(key));
+      return `<div class="at-row${top ? ' top' : ''}${list && list.length ? ' tap' : ''}${isOpen ? ' open' : ''}"${list && list.length ? ` role="button" tabindex="0" aria-expanded="${isOpen}" data-k="${key}"` : ''}><span class="at-fl">FL${f}</span><span class="at-bar"><i style="width:${Math.max(3, Math.round(n / max * 100))}%"></i></span><span class="at-n">${n}</span><span class="at-pct">${Math.round(n / total * 100)}%</span>${top ? '<span class="at-top">TOP</span>' : '<span class="at-top"></span>'}</div>${isOpen ? acList(list) : ''}`;
     }).join('');
     return `<div class="at-dir"><div class="at-dir-h"><b>${label}</b><span class="at-hint">${hint}</span><span class="at-cnt">${flights} FLIGHTS</span></div>${rows}</div>`;
   }
@@ -65,11 +80,16 @@
           const cw = (w.corridors || {})[c.id] || {};
           const n = (cw.WB ? cw.WB.flights : 0) + (cw.EB ? cw.EB.flights : 0);
           html += `<section class="at-card"><h3 class="at-title">${c.label}<span class="at-sample">${n} FLIGHTS</span></h3><div class="at-note">${c.note}</div>`
-            + dirBlock('WB', 'TRK 180-359 / EVEN FL', cw.WB) + dirBlock('EB', 'TRK 000-179 / ODD FL', cw.EB) + '</section>';
+            + dirBlock('WB', 'TRK 180-359 / EVEN FL', cw.WB, c.id, 'WB') + dirBlock('EB', 'TRK 000-179 / ODD FL', cw.EB, c.id, 'EB') + '</section>';
         }
-        html += `<div class="at-foot">CRUISE = ABOVE FL200, VS WITHIN 500 FPM, LEVEL 4+ MIN. ONE FLIGHT COUNTS ONCE PER FL. SAMPLE = FLIGHTS. OTHER CRUISING TRAFFIC NOT ON THESE ROUTES: ${w.otherCruiseFlights ?? '-'}.</div>`;
+        html += `<div class="at-foot">CRUISE = ABOVE FL200, VS WITHIN 500 FPM, LEVEL 4+ MIN. ONE FLIGHT COUNTS ONCE PER FL. TAP A FL ROW TO SEE THE FLIGHTS (TIME = WHEN SEEN LEVEL, JST). SAMPLE = FLIGHTS. OTHER CRUISING TRAFFIC NOT ON THESE ROUTES: ${w.otherCruiseFlights ?? '-'}.</div>`;
         root.innerHTML = html;
       }
+      const toggle = (row) => { const k = row.dataset.k; if (open.has(k)) open.delete(k); else open.add(k); draw(); };
+      root.querySelectorAll('.at-row.tap').forEach((row) => {
+        row.onclick = () => toggle(row);
+        row.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(row); } };
+      });
       root.querySelectorAll('.at-chips .chip').forEach((b) => { b.onclick = () => { lsSet('fb.altWin', b.dataset.w); draw(); }; });
     };
     draw();

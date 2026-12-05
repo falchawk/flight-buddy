@@ -397,7 +397,7 @@ def aggregate(obs, routes, now=None):
              "startJst": jst_str(dt.datetime.fromtimestamp(start, UTC)), "endJst": jst_str(now),
              "snapshots": len(cyc), "expectedSnapshots": h * 3600 // CYCLE_SECONDS, "coveredMinutes": covered, "corridors": {}}
         for c in CORRIDORS:
-            w["corridors"][c] = {"WB": {"flights": 0, "fl": {}}, "EB": {"flights": 0, "fl": {}}}
+            w["corridors"][c] = {"WB": {"flights": 0, "fl": {}, "ac": {}}, "EB": {"flights": 0, "fl": {}, "ac": {}}}
         seen_flights = {}
         for k, e in obs.get("flights", {}).items():
             if e["t1"] < start or e["t1"] - e["t0"] < 240:   # 同じ高度で4分以上続けて見えた（約5分間隔の2回以上）見えたものだけ巡航と数える（離陸直後の一時的な高度制限などを除く）
@@ -405,9 +405,15 @@ def aggregate(obs, routes, now=None):
             slot = w["corridors"][e["c"]][e["d"]]
             fl = str(e["fl"])
             slot["fl"][fl] = slot["fl"].get(fl, 0) + 1
+            # タップで便名を出すための明細: [便名, 出発, 到着, 同じ高度で見えた最初の時刻, 最後の時刻（epoch秒）]。fl の件数と同じ数だけ入る
+            slot["ac"].setdefault(fl, []).append([e.get("cs") or k.split("|")[1], e.get("o"), e.get("dst"), e["t0"], e["t1"]])
             seen_flights.setdefault((e["c"], e["d"]), set()).add(k.rsplit("|", 1)[0])
         for (c, d), s in seen_flights.items():
             w["corridors"][c][d]["flights"] = len(s)
+        for cw in w["corridors"].values():
+            for slot in cw.values():
+                for lst in slot["ac"].values():
+                    lst.sort(key=lambda x: (-x[4], x[0]))
         w["otherCruiseFlights"] = sum(1 for e in obs.get("other", {}).values() if e["t1"] >= start)
         out["windows"][f"{h}h"] = w
     return out

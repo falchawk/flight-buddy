@@ -156,10 +156,11 @@ python3 -m http.server 8000   # → http://localhost:8000/
     KANTO（RJTT/RJAA/RJAH）－九州（RJF*）、KANTO－近畿（RJOO/RJBB/RJBE/RJBD）は経路の向きで WB/EB。位置・針路は裏取りだけ（位置の範囲、目的地方位との差100°以内、半円方向の一致）。
     JAPAN SEA は国内線で巡航位置が日本海の海域（海岸線の多角形）にあるもの。方向は針路（000-179=EB、180-359=WB）。国際線・経路不明・多区間便は数えず、`otherCruiseFlights` に件数だけ入れる。
   - 観測は6時間保持。直近1/2/3時間の集計と、実際に集められた分数（coveredMinutes）を `alt_trend.json` に書く。
+- FL の行をタップすると、その高度を実際に巡航していた便の一覧（便名・出発-到着・同じ高度で見えた時間帯 JST）が行の下に開く（もう一度タップで閉じる。1H/2H/3H を切り替えても開いたまま）。明細は `alt_trend.json` の各 WB/EB の `ac`（`{FL: [[便名, 出発, 到着, 最初の時刻, 最後の時刻（epoch秒）], …]}`、`fl` の件数と同数）。全便・全回廊が対象（絞り込みなし）。`ac` のない古いパックでは行はタップできず従来の表示のまま。
 - 配信: `build_pack.py` が `alt_trend.json` をパックに入れる（manifest `sections.altTrend`。signature には入れない＝この JSON だけでは新パックを作らない）。壊れていれば前回パックの分を引き継ぐ。
 - 常駐の維持: `scripts/auto_update.py`（15分ごと）が毎回 `alt_trend.ensure_running()` を呼び、止まっていれば（ハートビートが20分以上止まっていても）再起動。`scripts/alt_trend_start.sh` でも手動起動できる。
   状態は `FB_ALT_STATE`（既定 `/workspace/fb-alt-state`、obs.json / routes_jp.json / alt_trend.json / collector.log）。ボックス交換後は pull して auto_update が走れば再開（観測の蓄積は最初からやり直し）。
-- 状態確認: `python3 scripts/alt_trend.py --status`、テスト: `python3 scripts/test_alt_trend.py`。
+- 状態確認: `python3 scripts/alt_trend.py --status`、テスト: `python3 scripts/test_alt_trend.py` / `node scripts/test_alttrend.js`。
 
 ## 近リアルタイム気象（ATIS / METAR / SPECI / TAF）
 - 15分パックとは別に、箱側のポラー（`scripts/wx_live_poller.py`）が国内の全空港（pack の japan_all の RJ**/RO**）を取り、Cloudflare Worker + KV 経由でアプリへ渡す。路線や SETTINGS 既定などの部分集合には絞らない。

@@ -36,4 +36,15 @@ w = at.aggregate(obs, R)["windows"]
 assert w["1h"]["corridors"]["kanto-kyushu"]["WB"]["fl"] == {"380": 1, "400": 1}   # 1便が2つの高度で1回ずつ。4分未満の観測は除く
 assert w["1h"]["corridors"]["kanto-kyushu"]["WB"]["flights"] == 1
 assert w["3h"]["corridors"]["kanto-kyushu"]["EB"]["flights"] == 1 and w["1h"]["corridors"]["kanto-kyushu"]["EB"]["flights"] == 0
+# タップで便名を出すための明細（ac）：fl の件数と一致し、便名・区間・時刻を持つ。新しい観測が先
+ac = w["1h"]["corridors"]["kanto-kyushu"]["WB"]["ac"]
+assert sorted(ac) == ["380", "400"] and all(len(ac[k]) == w["1h"]["corridors"]["kanto-kyushu"]["WB"]["fl"][k] for k in ac)
+assert ac["380"][0][0] == "ANA241" and ac["380"][0][3:] == [now - 3000, now - 100]      # 便名は観測キーから補える
+for c_ in w["3h"]["corridors"].values():
+    for d_ in c_.values():
+        assert set(d_["ac"]) == set(d_["fl"]) and all(len(d_["ac"][k]) == d_["fl"][k] for k in d_["fl"])
+obs["flights"]["d|SFJ40|RJFF-RJTT|380"] = {"t0": now - 900, "t1": now - 300, "n": 3, "c": "kanto-kyushu", "d": "WB", "fl": 380, "cs": "SFJ40", "o": "RJFF", "dst": "RJTT"}
+w2 = at.aggregate(obs, R)["windows"]["1h"]["corridors"]["kanto-kyushu"]["WB"]
+assert w2["fl"]["380"] == 2 and [x[0] for x in w2["ac"]["380"]] == ["ANA241", "SFJ40"]   # t1 の新しい順
+assert w2["ac"]["380"][1] == ["SFJ40", "RJFF", "RJTT", now - 900, now - 300]
 print("alt_trend tests OK")
