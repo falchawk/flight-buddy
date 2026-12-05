@@ -66,7 +66,9 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
     rows, seen, status = [], set(), {}
 
     def add(num, dep, arr, std, sta, typ="", days=127, vf=None, vt=None, src="", op="", cs="", note=""):
-        k = (num, dep, arr, std)
+        # ODPT は同じ便名・区間・時刻でも曜日・有効期間ごとに別行で来る（例: 7G070 は 月土日 11/1〜12/31 と 金 12/20〜12/31 と 火水木 12/27〜12/31）。
+        # 曜日・期間まで含めて重複判定する（含めないと最初の1行だけが残り、他の曜日・期間が「運航なし」になる）。
+        k = (num, dep, arr, std, days, vf or "", vt or "") if src == "odpt" else (num, dep, arr, std)
         if not num or k in seen:
             return False
         seen.add(k)
