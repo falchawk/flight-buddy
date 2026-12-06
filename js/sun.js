@@ -35,5 +35,24 @@
     };
     return { sunrise: fmt(calc(lat, lon, y, m, d, true), dateStr), sunset: fmt(calc(lat, lon, y, m, d, false), dateStr) };
   }
-  window.FBSun = { sunTimesJst };
+  // 海外空港：その空港の現地の日付 dateStr の日の出・日没を、現地時間（IANA tz・夏時間込み）の "HH:MM" で。offset は "UTC-5" など
+  function sunTimesLocal(lat, lon, dateStr, tz) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const parts = (ms) => { const p = {}; for (const x of f.formatToParts(new Date(ms))) p[x.type] = x.value; return p; };
+    const fmt = (ms) => {
+      if (ms == null) return null;
+      let p = parts(ms); let day = `${p.year}-${p.month}-${p.day}`;
+      if (day < dateStr) { ms += 86400000; p = parts(ms); } else if (day > dateStr) { ms -= 86400000; p = parts(ms); }
+      day = `${p.year}-${p.month}-${p.day}`;
+      return day === dateStr ? `${String(+p.hour % 24).padStart(2, '0')}:${p.minute}` : null;
+    };
+    const noon = Date.UTC(y, m - 1, d, 12) - lon / 15 * 3600000;
+    const pn = parts(noon), offMin = Math.round((Date.UTC(+pn.year, +pn.month - 1, +pn.day, +pn.hour % 24, +pn.minute) - Math.floor(noon / 60000) * 60000) / 60000);
+    const offset = `UTC${offMin >= 0 ? '+' : '-'}${Math.floor(Math.abs(offMin) / 60)}${Math.abs(offMin) % 60 ? ':' + String(Math.abs(offMin) % 60).padStart(2, '0') : ''}`;
+    return { sunrise: fmt(calc(lat, lon, y, m, d, true)), sunset: fmt(calc(lat, lon, y, m, d, false)), offset };
+  }
+  const api = { sunTimesJst, sunTimesLocal };
+  if (typeof window !== 'undefined') window.FBSun = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

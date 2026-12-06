@@ -927,7 +927,9 @@
       const sw = p.swim || null; const swOk = !!(sw && sw.ok);
       const base = airportInfo(icao);
       const lat = p.lat ?? base?.lat, lon = p.lon ?? base?.lon;
-      const sun = lat != null ? window.FBSun.sunTimesJst(lat, lon, date) : null;
+      // 国内は JST。海外は空港の現地時間（IANA tz・夏時間込み。日付はその空港の現地の日付として計算）
+      const sunTz = /^R[JO]/.test(icao) ? null : window.FBAirportTz.tzOf(icao);
+      const sun = lat != null ? (sunTz ? window.FBSun.sunTimesLocal(lat, lon, date, sunTz) : window.FBSun.sunTimesJst(lat, lon, date)) : null;
       const field = (k, v) => `<div class="field"><span class="k">${esc(k)}</span><span>${v == null || v === '' ? naBox() : v}</span></div>`;
       // 標高・磁気偏差・滑走路・周波数：国内は SWIM AIP（AD 2.2 / 2.12 / 2.18）。AIP に無い空港・項目は参考として NOAA（aviationweather.gov）を明記して出す
       const aip = sw?.aip || null;
@@ -946,7 +948,7 @@
       const freqs = freqAip ? tag(freqAip, true) : tag(freqNoaa, false);
       const card = document.createElement('div'); card.className = 'card';
       if (state.pack?.manifest?.airportFiles && !loaded(icao)) {
-        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} JST・端末で計算)</span>`) : ''}`;
+        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算)</span>`) : ''}`;
         list.appendChild(card); continue;
       }
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${state.pack?.airports?.airports?.[icao] ? (p.foreign ? `<span class="badge">${esc(countryJa(p.country))}${p.verified === false ? '・出典弱' : ''}</span>` : '') : '<span class="badge na">パック未収録</span>'}</div>
@@ -958,7 +960,7 @@
         ${field('進入方式', swOk && sw.approach.length ? sw.approach.map(esc).join(' ／ ') : (p.approaches ? esc(p.approaches) : null))}
         ${swOk ? field('平均遅延', (sw.departureDelayMin != null || sw.arrivalDelayMin != null) ? `出発 ${esc(sw.departureDelayMin ?? '--')}分 ／ 到着 ${esc(sw.arrivalDelayMin ?? '--')}分` : null) : ''}
         ${swOk ? field('飛行場警報', sw.aerodromeWarning.length ? `<span class="hl-warn">${sw.aerodromeWarning.map(esc).join('<br>')}</span>` : '発表なし') : ''}
-        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} JST・端末で計算)</span>` : null))}
+        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算)</span>` : null))}
         ${field('標高', elev ? tag(elev, true) : tag(p.elevationFt != null ? `約 ${esc(p.elevationFt)} ft` : null, false))}
         ${field('磁気偏差', mv ? tag(mv, true) : tag(p.magdec ? esc(p.magdec) : null, false))}
         ${field('周波数', freqs)}
