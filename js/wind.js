@@ -140,8 +140,12 @@
   function magVar(prof) {
     const mv = prof?.swim?.aip?.magvar;
     if (mv && mv.deg != null) return { deg: Number(mv.deg) * (mv.dir === 'E' ? 1 : -1), text: `${mv.deg}°${mv.dir}${mv.year ? `（${mv.year}）` : ''}`, src: 'SWIM AIP AD 2.2' };
-    const m = String(prof?.magdec || '').match(/^(\d+(?:\.\d+)?)\s*([EW])$/);
+    if (prof?.magdec == null || prof.magdec === '') return null;
+    const s = String(prof.magdec).trim();
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*([EW])$/);
     if (m) return { deg: Number(m[1]) * (m[2] === 'E' ? 1 : -1), text: `${m[1]}°${m[2]}`, src: '参考 NOAA' };
+    // 0 と "0"（E/W なし）は 0°。`--`・空・NIL は欠損のまま除外
+    if (/^0(?:\.0+)?$/.test(s)) return { deg: 0, text: '0°', src: '参考 NOAA' };
     return null;
   }
   // 戻り値: [{id, trueBrg, mag, src}]  mag = 真方位 − 偏差（東偏が＋）

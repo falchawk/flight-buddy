@@ -333,4 +333,35 @@ assert.strictEqual(W.tableWindDirs({ id: '04' }, 0), '040');
 assert.strictEqual(rwy05.mag, 50.56);
 assert.notStrictEqual(W.tableWindDirs(rwy05, 0), '051');
 
+// --- magVar: 数値 0 は 0°（E/W なしの 0 / "0" / "0.0"）。欠損・NIL は除外 ---
+{
+  const z = W.magVar({ magdec: 0 });
+  assert.ok(z && z.deg === 0, 'numeric 0 is valid 0°');
+  assert.strictEqual(z.text, '0°');
+  assert.strictEqual(W.magVar({ magdec: '0' }).deg, 0);
+  assert.strictEqual(W.magVar({ magdec: '0.0' }).deg, 0);
+  assert.ok(W.magVar({ magdec: '0E' }).deg === 0);
+  assert.ok(W.magVar({ magdec: '0W' }).deg === 0);
+  assert.strictEqual(W.magVar({ magdec: '8W' }).deg, -8);
+  assert.strictEqual(W.magVar({ magdec: '8E' }).deg, 8);
+  assert.strictEqual(W.magVar({ magdec: null }), null);
+  assert.strictEqual(W.magVar({ magdec: undefined }), null);
+  assert.strictEqual(W.magVar({}), null);
+  assert.strictEqual(W.magVar({ magdec: '' }), null);
+  assert.strictEqual(W.magVar({ magdec: '--' }), null);
+  assert.strictEqual(W.magVar({ magdec: 8 }), null, 'number without E/W is not 0 and stays excluded');
+  assert.strictEqual(W.magVar({ swim: { aip: { magvar: { nil: true } } } }), null);
+  assert.strictEqual(W.magVar({ swim: { aip: { magvar: { nil: true } } }, magdec: '--' }), null);
+  const aip0 = W.magVar({ swim: { aip: { magvar: { deg: 0, dir: 'E', year: 2020 } } } });
+  assert.ok(aip0 && aip0.deg === 0);
+
+  const egll = { magdec: 0, runways: [{ id: '09L/27R', alignment: 89 }, { id: '09R/27L', alignment: 89 }] };
+  const rws = W.runways(egll);
+  assert.ok(rws.length >= 4, 'EGLL-like magdec 0 must yield runways');
+  assert.ok(rws.some((r) => r.id === '09L' && r.trueBrg === 89));
+  assert.strictEqual(W.runways({ runways: [{ id: '09/27', alignment: 96 }] }).length, 0);
+  assert.strictEqual(W.runways({ magdec: '--', runways: [{ id: '09/27', alignment: 96 }] }).length, 0);
+  assert.strictEqual(W.runways({ swim: { aip: { magvar: { nil: true }, runways: [{ id: '07', trueBrg: 67.85 }] } } }).length, 0);
+}
+
 console.log('OK test_wind.js tableWindDirs');
