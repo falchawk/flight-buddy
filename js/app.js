@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.75';
+  const APP_VERSION = '1.9.76';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -1012,29 +1012,23 @@
     $('duty-flight').onkeydown = (e) => { if (e.key === 'Enter') add(); };
     renderDuty();
   }
-  function tafWindow(icao, date, hhmm, label) {
+  // anchor＝その時刻の UTC epoch（js/duty-time.js で各空港の現地時刻から換算。夏時間も考慮）。換算できない空港は強調なし
+  function tafWindow(icao, anchor, hhmm, label) {
     const e = wxOf(icao);
     const buf = Number(state.duty.buffer || 2);
     const win = hhmm ? (() => { const [h, m] = hhmm.split(':').map(Number); const t = h * 60 + m; const f = (x) => { x = ((x % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; }; return `${f(t - buf * 60)}〜${f(t + buf * 60)}`; })() : '';
     const head = `<div class="sub-label">${esc(label)} ${esc(apCodes(icao))}${win ? ` ・ 時間帯 ${esc(win)}（現地）` : ''}</div>`;
     if (!e) return head + naBox(missText(icao));
-    // 旧版 buildLegTafBlock と同じ：定刻（JST）±バッファに重なる変化群の行を強調
-    let wi = null;
-    if (hhmm && date && /^R[JO]/.test(icao)) { const t = Date.parse(`${date}T${hhmm}:00+09:00`); if (Number.isFinite(t)) wi = { startEpoch: t - buf * 3600000, endEpoch: t + buf * 3600000, anchorEpoch: t }; }
+    // 旧版 buildLegTafBlock と同じ：定刻±バッファに重なる変化群の行を強調
+    const wi = Number.isFinite(anchor) ? { startEpoch: anchor - buf * 3600000, endEpoch: anchor + buf * 3600000, anchorEpoch: anchor } : null;
     return head + (e.taf ? `<div class="raw">${window.FBWx.tafLinesWithWindow(e.taf.raw, wi, icao)}</div>` : naBox('TAF なし')) + (e.metar?.[0] ? `<div class="raw">${window.FBWx.highlight(e.metar[0].raw, icao)}</div>` : '');
-  }
-  // 到着時刻が出発時刻より前（日付をまたぐ便。例：22:25→00:20）は、到着の TAF 時間帯を翌日にする
-  function arrDateOf(date, std, sta) {
-    if (!date || !std || !sta || sta >= std) return date;
-    const t = Date.parse(`${date}T00:00:00Z`);
-    return Number.isFinite(t) ? new Date(t + 86400000).toISOString().slice(0, 10) : date;
   }
   function dutyLeg(f) {
     const d = state.pack?.flights;
     if (!d?.rows) return '<span class="duty-leg hint">パックに時刻表がありません</span>';
     const r = window.FBFlights.search(d, f, { exact: true, date: state.duty.date || todayJst() }).results.filter((x) => window.FBFlights.operatesOn(x, state.duty.date || todayJst()));
     if (!r.length) return '<span class="duty-leg hint">この日の時刻表に見つかりません（FLIGHTS で確認）</span>';
-    return r.slice(0, 2).map((x) => `<span class="duty-leg">${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${tafWindow(x[1], state.duty.date, x[3], '出発')}${tafWindow(x[2], arrDateOf(state.duty.date, x[3], x[4]), x[4], '到着')}</span>`).join('');
+    return r.slice(0, 2).map((x) => `<span class="duty-leg">${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${((ep) => tafWindow(x[1], ep.dep, x[3], '出発') + tafWindow(x[2], ep.arr, x[4], '到着'))(window.FBDutyTime.legEpochs(state.duty.date || todayJst(), x[1], x[2], x[3], x[4], window.FBAirportTz.tzOf))}</span>`).join('');
   }
   function renderDuty() {
     const srcEl = $('duty-src');
