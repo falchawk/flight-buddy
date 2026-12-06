@@ -763,6 +763,12 @@ def join_pack(pack_dir):
     return out
 
 
+def swim_profiles_in_pack(sp, airports):
+    """SWIM ステージングに残った古い空港（exclude_airports で外した空港など）はパックに入れない。"""
+    keep = set(airports)
+    return {i: p for i, p in (sp or {}).items() if i in keep}
+
+
 def inv_elevations(pa, coords, swim_profiles):
     """気温の鉛直分布の地表の標高（m）。国内は AIP（AD 2.2）の標高を優先し（AIRPORT・WIND と同じ）、無ければ NOAA。
     どちらも無い空港は入れない（inversion.py が Open-Meteo のモデル地形の標高を使う）。
@@ -937,7 +943,7 @@ def build(args):
         # ---- SWIM ステージング（ATIS・空港運用情報）
         write_json(os.path.join(pack_dir, "atis.json"), swim_staging.atis_json(swim))
         sp = swim_staging.profiles(swim)
-        for icao, p in sp.items():
+        for icao, p in swim_profiles_in_pack(sp, airports).items():
             profiles["airports"].setdefault(icao, {"icao": icao})["swim"] = p
         profiles["swimTargets"] = targets
         atis_d = swim_staging.atis_json(swim)

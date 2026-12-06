@@ -51,6 +51,11 @@ class RemovedAirports(unittest.TestCase):
         self.assertEqual(targets, sorted(self.KEPT))
         self.assertFalse(set(airports) & set(self.GONE))
 
+    def test_stale_swim_staging_entries_stay_out_of_pack(self):
+        sp = {"RJTT": {"ok": True}, "RJBH": {"ok": False}, "RORA": {"ok": True}}
+        self.assertEqual(build_pack.swim_profiles_in_pack(sp, ["RJTT", "RJFF"]), {"RJTT": {"ok": True}})
+        self.assertEqual(build_pack.swim_profiles_in_pack(None, ["RJTT"]), {})
+
     def test_foreign_file_has_no_removed_airport(self):
         fa = json.load(open(os.path.join(ROOT, "config", "foreign_airports.json"), encoding="utf-8"))["airports"]
         self.assertFalse({"LFBF", "OIII", "OLBA", "VYNT"} & set(fa))
