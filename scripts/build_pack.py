@@ -92,27 +92,48 @@ def http_get_json(url, retries=4, timeout=20):
 
 
 # ----------------------------------------------------------------------------- sun
+def _jd0(y, m, d):
+    if m <= 2:
+        y, m = y - 1, m + 12
+    a = math.floor(y / 100)
+    b = 2 - a + math.floor(a / 4)
+    return math.floor(365.25 * (y + 4716)) + math.floor(30.6001 * (m + 1)) + d + b - 1524.5
+
+
+def _sun_pos(jd):
+    t = (jd - 2451545) / 36525
+    l0 = (280.46646 + t * (36000.76983 + t * 0.0003032)) % 360
+    m_a = 357.52911 + t * (35999.05029 - 0.0001537 * t)
+    mr = math.radians(m_a)
+    ecc = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+    c = math.sin(mr) * (1.914602 - t * (0.004817 + 0.000014 * t)) + math.sin(2 * mr) * (0.019993 - 0.000101 * t) + math.sin(3 * mr) * 0.000289
+    om = math.radians(125.04 - 1934.136 * t)
+    lam = l0 + c - 0.00569 - 0.00478 * math.sin(om)
+    eps = 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60 + 0.00256 * math.cos(om)
+    decl = math.asin(math.sin(math.radians(eps)) * math.sin(math.radians(lam)))
+    y = math.tan(math.radians(eps) / 2) ** 2
+    l0r = math.radians(l0)
+    eqt = 4 * math.degrees(y * math.sin(2 * l0r) - 2 * ecc * math.sin(mr) + 4 * ecc * y * math.sin(mr) * math.cos(2 * l0r)
+                           - 0.5 * y * y * math.sin(4 * l0r) - 1.25 * ecc * ecc * math.sin(2 * mr))
+    return decl, eqt
+
+
 def sun_times(lat, lon, date, zenith=90.833):
-    """Almanac for Computers, 1990（USNO Nautical Almanac Office）の Sunrise/Sunset Algorithm で日の出・日没(UTC datetime)を返す。極夜/白夜はNone。"""
+    """NOAA Solar Calculator（Meeus『Astronomical Algorithms』）の式で日の出・日没(UTC datetime)を返す。極夜/白夜はNone。
+    js/sun.js の calc と同じ式（国立天文台 暦計算室との比較で誤差 最大0.6分）。"""
+    j = _jd0(date.year, date.month, date.day)
+    base = dt.datetime(date.year, date.month, date.day, tzinfo=dt.timezone.utc)
+
     def calc(rising):
-        n = date.timetuple().tm_yday
-        lng_hour = lon / 15.0
-        t = n + ((6 if rising else 18) - lng_hour) / 24.0
-        m = 0.9856 * t - 3.289
-        l = (m + 1.916 * math.sin(math.radians(m)) + 0.020 * math.sin(math.radians(2 * m)) + 282.634) % 360
-        ra = math.degrees(math.atan(0.91764 * math.tan(math.radians(l)))) % 360
-        ra = (ra + (math.floor(l / 90) * 90 - math.floor(ra / 90) * 90)) / 15.0
-        sin_dec = 0.39782 * math.sin(math.radians(l))
-        cos_dec = math.cos(math.asin(sin_dec))
-        cos_h = (math.cos(math.radians(zenith)) - sin_dec * math.sin(math.radians(lat))) / (cos_dec * math.cos(math.radians(lat)))
-        if cos_h > 1 or cos_h < -1:
-            return None
-        h = (360 - math.degrees(math.acos(cos_h))) if rising else math.degrees(math.acos(cos_h))
-        h /= 15.0
-        tt = h + ra - 0.06571 * t - 6.622
-        ut = (tt - lng_hour) % 24
-        base = dt.datetime(date.year, date.month, date.day, tzinfo=dt.timezone.utc)
-        return base + dt.timedelta(hours=ut)
+        tm = 720.0
+        for _ in range(4):
+            decl, eqt = _sun_pos(j + tm / 1440)
+            cos_h = math.cos(math.radians(zenith)) / (math.cos(math.radians(lat)) * math.cos(decl)) - math.tan(math.radians(lat)) * math.tan(decl)
+            if cos_h > 1 or cos_h < -1:
+                return None
+            h = math.degrees(math.acos(cos_h))
+            tm = 720 - 4 * lon - eqt + (-4 * h if rising else 4 * h)
+        return base + dt.timedelta(minutes=tm)
     return calc(True), calc(False)
 
 
@@ -350,7 +371,7 @@ def fetch_airport_profiles(airports, cfg, pack_date, stations=None):
     except Exception as e:  # noqa: BLE001
         log("AIP 運用時間の読み取り失敗:", e)
         aip_h = {}
-    out = {"source": "国内：標高・磁気偏差・滑走路・周波数＝SWIM AIP（AD 2.2/2.12/2.18）、空港運用情報＝SWIM／日の出日没＝端末内計算。AIP に無い空港（海外・一部国内）の同項目のみ参考として NOAA（aviationweather.gov）", "airports": {}}
+    out = {"source": "国内：標高・磁気偏差・滑走路・周波数＝SWIM AIP（AD 2.2/2.12/2.18）、空港運用情報＝SWIM／日の出日没＝SWIM、無い時は端末内計算（NOAA Solar Calculator・Meeus『Astronomical Algorithms』）。AIP に無い空港（海外・一部国内）の同項目のみ参考として NOAA（aviationweather.gov）", "airports": {}}
     for icao in airports:
         a = by.get(icao, {})
         st = static.get(icao, {})
@@ -364,8 +385,8 @@ def fetch_airport_profiles(airports, cfg, pack_date, stations=None):
                 sr, ss = sun_times(lat, lon, day)
                 sr, ss = fix_sun_day(sr, day), fix_sun_day(ss, day)
                 sun.append({"date": day.isoformat(),
-                            "sunriseJst": sr.astimezone(JST).strftime("%H:%M") if sr else None,
-                            "sunsetJst": ss.astimezone(JST).strftime("%H:%M") if ss else None})
+                            "sunriseJst": (sr + dt.timedelta(seconds=30)).astimezone(JST).strftime("%H:%M") if sr else None,   # 分に四捨五入（js/sun.js と同じ）
+                            "sunsetJst": (ss + dt.timedelta(seconds=30)).astimezone(JST).strftime("%H:%M") if ss else None})
         freqs = []
         for part in (a.get("freqs") or "").split(";"):
             if "," in part:

@@ -3,7 +3,7 @@
   const APP_VERSION = '1.9.81';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
-  const SUN_SRC = 'Almanac for Computers, 1990（U.S. Naval Observatory Nautical Almanac Office）';   // js/sun.js の式の出典
+  const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
