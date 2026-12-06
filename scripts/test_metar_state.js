@@ -23,3 +23,9 @@ assert.strictEqual(W.metarState(null, {}, 'RJFF', NOW).state, 'none');
 assert.strictEqual(W.metarState(null, null, 'RJFF', NOW).state, 'none');
 assert.strictEqual(W.METAR_MAX_AGE_MS, 12 * 3600 * 1000);
 console.log('metar_state tests OK');
+// 判定できない METAR（視程も雲高も読めない）は VFR にせず 'undetermined'（MAP は同じグレー）。AWC の fltCat には頼らない
+const und = W.metarState({ ok: true, metar: [{ raw: 'RJTT 061100Z 18010KT //// ///////// 18/10 Q1010', obsTime: ago(1), fltCat: 'VFR' }] }, null, 'RJTT', NOW);
+assert.strictEqual(und.state, 'undetermined'); assert.strictEqual(und.cat, null);
+assert.strictEqual(W.flightCategory('RJXX 061200Z 270105G130KT 3000 RA FEW020 10/05 Q0990', 'RJXX'), 'IFR');   // 3桁の風速でも視程を読む
+assert.strictEqual(W.flightCategory('RJTA 240319Z 20016G26KT 9999 SCT030 BKN/// 18/10 Q1007', 'RJTA'), 'VFR');  // BKN/// は雲高を無視
+console.log('metar_state undetermined OK');

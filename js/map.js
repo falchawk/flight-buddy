@@ -140,7 +140,7 @@
         ? `<span class="ring"></span><span class="dot" style="background:${color}"></span><b class="ap-code">${a.icao}</b>`
         : `<span class="dot" style="background:${color}"></span>`;
       const m = L.marker([a.lat, a.lon], { zIndexOffset: a.sel ? 500 : 0, icon: L.divIcon({ className: `fb-ap${a.sel ? ' sel' : ''}`, html, iconSize: a.sel ? [26, 26] : [12, 12] }) });
-      m.bindTooltip(`${a.name} ${a.codes}${a.cat ? ' ・ ' + a.cat : a.wxState === 'stale' ? ' ・ STALE' : ' ・ METARなし'}`, { direction: 'top', offset: [0, -6] });
+      m.bindTooltip(`${a.name} ${a.codes}${a.cat ? ' ・ ' + a.cat : a.wxState === 'stale' ? ' ・ STALE' : a.wxState === 'undetermined' ? ' ・ 判定不可' : ' ・ METARなし'}`, { direction: 'top', offset: [0, -6] });
       m.bindPopup(() => a.popupHtml(), { maxWidth: 320, className: 'fb-popup' });
       m.addTo(apLayer);
       // 初期表示は日本周辺の選択空港＋DUTY 区間の空港に合わせる（海外はパンで）

@@ -275,6 +275,6 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
             e["ogimetFailReason"] = og.get("reason")
     for icao_, e in wx["airports"].items():  # 飛行状態の判定は旧版と同じ（lib/flightCategory.js）。告示空港は 8km/1500ft 基準
         for m in e.get("metar") or []:
-            m["fltCat"] = classify_metar(m.get("raw"), icao_) or ("VFR" if m is (e.get("metar") or [None])[0] else None)
+            m["fltCat"] = classify_metar(m.get("raw"), icao_)   # 判定できない METAR は None（VFR にしない。画面は「判定不可」・MAP はグレー）
     wx["source"] = "SWIM（空港プロファイル）→ AWC（aviationweather.gov）→ Ogimet"
     return wx

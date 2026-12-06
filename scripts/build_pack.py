@@ -250,7 +250,7 @@ def fetch_wx(airports, prev_wx, foreign=frozenset()):
             "fetchedAt": now,
             "metar": [
                 {"raw": m.get("rawOb"), "obsTime": iso(dt.datetime.fromtimestamp(m["obsTime"], dt.timezone.utc)) if m.get("obsTime") else None,
-                 "fltCat": classify_metar(m.get("rawOb"), icao) or m.get("fltCat"), "type": m.get("metarType")}
+                 "fltCat": classify_metar(m.get("rawOb"), icao), "type": m.get("metarType")}
                 for m in metar_last_3h(ms)
             ],
             "taf": ({"raw": ts[0].get("rawTAF"), "issueTime": ts[0].get("issueTime"),

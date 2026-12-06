@@ -142,8 +142,8 @@
     if (/\bCAVOK\b/.test(t)) return 10000;
     if ((m = t.match(/\s(M|P)?(\d{1,2})(?:\s(\d)\/(\d))?SM\b/))) return (Number(m[2]) + (m[3] && m[4] ? Number(m[3]) / Number(m[4]) : 0)) * SM_M;
     if ((m = t.match(/\s(M|P)?(\d)\/(\d)SM\b/))) return Number(m[2]) / Number(m[3]) * SM_M;
-    if ((m = t.match(/\s(?:\d{3}|VRB)\d{2}(?:G\d{2})?(?:KT|MPS)\s+(?:\d{3}V\d{3}\s+)?(\d{4})M?\b/))) return Number(m[1]);
-    if ((m = t.match(/\s(?:\d{3}|VRB)\d{2}(?:G\d{2})?(?:KT|MPS)\s+(?:\d{3}V\d{3}\s+)?(\d{1,2})KM\b/))) return Number(m[1]) * 1000;
+    if ((m = t.match(/\s(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(?:\d{3}V\d{3}\s+)?(\d{4})M?\b/))) return Number(m[1]);
+    if ((m = t.match(/\s(?:\d{3}|VRB)\d{2,3}(?:G\d{2,3})?(?:KT|MPS)\s+(?:\d{3}V\d{3}\s+)?(\d{1,2})KM\b/))) return Number(m[1]) * 1000;
     return null;
   }
   function ceilFt(raw) {
@@ -163,7 +163,7 @@
   }
   // METAR が「いまの値」として使えるか。scripts/build_pack.py の CARRY_METAR_MAX_H と同じ 12 時間。
   // e = その空港の wx（選んだ空港）、ix = index.json の 1 空港（選んでいない空港は飛行状態だけ）。
-  // 戻り値 state: 'ok'（いまの METAR）／'stale'（取得失敗で前回の値・観測から12時間超）／'none'（METAR なし）
+  // 戻り値 state: 'ok'（いまの METAR）／'stale'（取得失敗で前回の値・観測から12時間超）／'undetermined'（METAR はあるが飛行状態を判定できない）／'none'（METAR なし）
   const METAR_MAX_AGE_MS = 12 * 3600 * 1000;
   function metarState(e, ix, icao, now) {
     const t = now == null ? Date.now() : now;
@@ -171,9 +171,9 @@
     if (e) {
       const mt = e.metar && e.metar[0];
       if (!mt) return { state: 'none', cat: null, lastObs: e.lastMetarObs || null };
-      const cat = flightCategory(mt.raw, icao) || mt.fltCat || null;
+      const cat = flightCategory(mt.raw, icao);   // AWC などの fltCat には頼らない（読めない本文は判定不可）
       if (e.carriedOver || old(mt.obsTime)) return { state: 'stale', cat, lastObs: mt.obsTime || null };
-      return { state: cat ? 'ok' : 'none', cat, lastObs: mt.obsTime || null };
+      return { state: cat ? 'ok' : 'undetermined', cat, lastObs: mt.obsTime || null };   // 本文から視程も雲高も読めない＝判定不可（VFR にしない）
     }
     if (ix) {
       if (ix.wxStale || old(ix.metarObs)) return { state: 'stale', cat: null, lastObs: ix.metarObs || null };
