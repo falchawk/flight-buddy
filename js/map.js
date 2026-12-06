@@ -4,7 +4,8 @@
 // - 空港: パック内の全空港を飛行状態（VFR/MVFR/IFR/LIFR）の色で表示。選択空港は大きく＋ICAOラベル
 //   タップでポップアップ（METAR / TAF / NOTAM件数）。経緯線、現在地（位置情報、オフラインでも可）
 (function () {
-  const CAT = { VFR: '#00C853', MVFR: '#2196F3', IFR: '#E53935', LIFR: '#C2185B' }; // wx-brief main public/js/map.js FLIGHT_CATEGORY_COLORS と同じ
+  const CAT = { VFR: '#00C853', MVFR: '#2196F3', IFR: '#E53935', LIFR: '#C2185B' };
+  const NODATA = '#8E8E93'; // いまの METAR が無い（STALE・12時間超・なし）。どのカテゴリ色とも違うグレー（ダーク・ライト共通） // wx-brief main public/js/map.js FLIGHT_CATEGORY_COLORS と同じ
   const KASHIMA = [35.9919, 140.6403];
   // 鹿島アントラーズ公式エンブレム（空港の点と同じ大きさ＝14px（選択中の点 14px・通常の点 10px）。2x 用に縮小済みの icons/antlers-emblem-32.png。鹿シルエットは廃止）
   const EMBLEM = '<img class="emb" src="icons/antlers-emblem-32.png" alt="" draggable="false">';
@@ -134,12 +135,12 @@
       }).addTo(apLayer);
     }
     for (const a of airports.slice().sort((x, y) => x.sel - y.sel)) {
-      const color = CAT[a.cat] || 'var(--text-faint)';
+      const color = CAT[a.cat] || NODATA;
       const html = a.sel
         ? `<span class="ring"></span><span class="dot" style="background:${color}"></span><b class="ap-code">${a.icao}</b>`
         : `<span class="dot" style="background:${color}"></span>`;
       const m = L.marker([a.lat, a.lon], { zIndexOffset: a.sel ? 500 : 0, icon: L.divIcon({ className: `fb-ap${a.sel ? ' sel' : ''}`, html, iconSize: a.sel ? [26, 26] : [12, 12] }) });
-      m.bindTooltip(`${a.name} ${a.codes}${a.cat ? ' ・ ' + a.cat : ''}`, { direction: 'top', offset: [0, -6] });
+      m.bindTooltip(`${a.name} ${a.codes}${a.cat ? ' ・ ' + a.cat : a.wxState === 'stale' ? ' ・ STALE' : ' ・ METARなし'}`, { direction: 'top', offset: [0, -6] });
       m.bindPopup(() => a.popupHtml(), { maxWidth: 320, className: 'fb-popup' });
       m.addTo(apLayer);
       // 初期表示は日本周辺の選択空港＋DUTY 区間の空港に合わせる（海外はパンで）

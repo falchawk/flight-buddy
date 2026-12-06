@@ -138,6 +138,7 @@ label.block{margin-top:14px}
 .badge.MVFR{color:#fff;background:var(--mvfr)}
 .badge.IFR{color:#fff;background:var(--ifr)}
 .badge.LIFR{color:#fff;background:var(--lifr)}
+.badge.NODATA{color:#fff;background:#8E8E93}
 .badge.sample,.badge.stale{color:#1b1400;background:var(--yellow)}
 .badge.new{color:var(--on-accent);background:var(--accent)}
 .badge.na{color:var(--text-dim)}
@@ -429,8 +430,8 @@ label.block{margin-top:14px}
 .taf-line{padding:1px 4px;margin:0 -4px;border-radius:4px}
 .taf-line-relevant{background:rgba(216,179,74,.18);box-shadow:inset 3px 0 0 var(--o-yellow)}
 /* 飛行状態バッジ（旧 .flight-category-badge：枠線＋文字色） */
-.badge.VFR,.badge.MVFR,.badge.IFR,.badge.LIFR{background:transparent;border:1px solid currentColor;letter-spacing:.04em}
-.badge.VFR{color:var(--vfr)}.badge.MVFR{color:var(--mvfr)}.badge.IFR{color:var(--ifr)}.badge.LIFR{color:var(--lifr)}
+.badge.VFR,.badge.MVFR,.badge.IFR,.badge.LIFR,.badge.NODATA{background:transparent;border:1px solid currentColor;letter-spacing:.04em}
+.badge.VFR{color:var(--vfr)}.badge.MVFR{color:var(--mvfr)}.badge.IFR{color:var(--ifr)}.badge.LIFR{color:var(--lifr)}.badge.NODATA{color:#8E8E93}
 /* 出典ステータス（旧 .doc-card .doc-status） */
 .doc-status{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--text-dim);font-weight:600;white-space:nowrap}
 .doc-status.ok{color:var(--o-green);border-color:var(--o-green)}

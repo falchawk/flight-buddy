@@ -146,6 +146,70 @@ def metar_last_3h(ms):
     return [m for m in ms if m.get("obsTime") and m["obsTime"] >= t0 - 3 * 3600][:12]
 
 
+# 取得に失敗した回に前回パックの METAR/TAF を引き継ぐ（短い取得失敗の穴埋め）期限。
+# METAR は観測時刻から 12 時間：AWC への問い合わせ（hours=12）と同じ幅で、ふだんの取得でも 12 時間より古い METAR は出てこない。
+# 夜間閉鎖の空港（最終報から翌朝まで最大十数時間）もこの幅で通常どおり扱える。TAF は有効期間が終わったら引き継がない。
+CARRY_METAR_MAX_H = 12
+
+
+def _parse_iso(s):
+    try:
+        return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def last_metar_obs(e):
+    """エントリ内でいちばん新しい METAR の観測時刻（ISO）。無ければ前回までに残した lastMetarObs。"""
+    ts = [m.get("obsTime") for m in (e or {}).get("metar") or [] if m.get("obsTime") and is_real_report(m.get("raw"))]
+    return max(ts) if ts else (e or {}).get("lastMetarObs")
+
+
+def taf_valid_to(taf, now):
+    """TAF の有効期間の終わり（UTC datetime）。validTo が無い（SWIM の TAF など）時は本文の DDHH/DDHH から求める。分からなければ None。"""
+    if not taf:
+        return None
+    v = _parse_iso(taf.get("validTo")) if taf.get("validTo") else None
+    if v:
+        return v
+    m = re.search(r"\b(\d{2})(\d{2})/(\d{2})(\d{2})\b", taf.get("raw") or "")
+    if not m:
+        return None
+    day, hh = int(m[3]), int(m[4])
+    best = None
+    for mo in (-1, 0, 1):   # 月をまたぐ日付は、いまに近い方の月にあてる
+        y, mm = now.year, now.month + mo
+        if mm < 1:
+            y, mm = y - 1, 12
+        elif mm > 12:
+            y, mm = y + 1, 1
+        try:
+            cand = dt.datetime(y, mm, day, tzinfo=dt.timezone.utc) + dt.timedelta(hours=hh)
+        except ValueError:
+            continue
+        if best is None or abs(cand - now) < abs(best - now):
+            best = cand
+    return best
+
+
+def expire_carry(prev, now):
+    """引き継ぎ候補から、期限切れの METAR（観測から CARRY_METAR_MAX_H 時間超・観測時刻不明）と有効期間の終わった TAF を外したコピー。"""
+    prev = dict(prev)
+    lim = now - dt.timedelta(hours=CARRY_METAR_MAX_H)
+    prev["metar"] = [m for m in prev.get("metar") or [] if is_real_report(m.get("raw"))   # 過去の 'METAR xxxx NIL' は引き継がない
+                     and (_parse_iso(m.get("obsTime")) or lim) > lim]
+    if prev.get("taf"):
+        vt = taf_valid_to(prev["taf"], now)
+        if vt is None:
+            ft = _parse_iso(prev.get("fetchedAt"))
+            keep = bool(ft and now - ft < dt.timedelta(hours=30))   # 有効期間が読めない TAF は最長30時間（TAF の最長の有効期間）まで
+        else:
+            keep = vt > now
+        if not keep:
+            prev["taf"] = None
+    return prev
+
+
 def fetch_wx(airports, prev_wx, foreign=frozenset()):
     """METAR/TAF（AWC）。国内は毎回（15分ごと）。海外空港は1時間に1回だけ（schedule の wx_foreign。新規追加の空港は直ちに）。
     海外で今回取らない空港は、前回パックの値をそのまま（取得時刻 fetchedAt も前回のまま）引き継ぐ。
@@ -201,13 +265,17 @@ def fetch_wx(airports, prev_wx, foreign=frozenset()):
             entry["error"] = err_m or err_t or "該当データなし"
             prev = prev_ap.get(icao)
             if prev and prev.get("ok"):
-                prev = dict(prev)
-                prev["metar"] = [m for m in prev.get("metar") or [] if is_real_report(m.get("raw"))]   # 過去の 'METAR xxxx NIL' は引き継がない
+                last = last_metar_obs(prev)
+                prev = expire_carry(prev, utcnow())
                 if prev["metar"] or prev.get("taf"):
                     log(f"{icao}: 取得失敗のため前回パックの値を引き継ぎ（STALE表示）")
                     prev["carriedOver"] = True
                     prev["error"] = entry["error"]
                     entry = prev
+                elif last:
+                    entry["lastMetarObs"] = last
+            elif prev and prev.get("lastMetarObs"):
+                entry["lastMetarObs"] = prev["lastMetarObs"]   # 期限切れで外した後も「最後の観測」の時刻だけは残す
         out["airports"][icao] = entry
     n_foreign_fetched = sum(1 for i in fetch_list if i in foreign)
     if foreign_due and n_foreign_fetched:
@@ -216,19 +284,29 @@ def fetch_wx(airports, prev_wx, foreign=frozenset()):
     return out, set(fetch_list)
 
 
-def ogimet_prefetch(icaos, workers=8):
-    """AWC に METAR が無い空港だけ Ogimet に問い合わせる（並列）。報なしの結果は60分キャッシュして叩き続けない。"""
+OGIMET_NIL_TTL = 3600
+OGIMET_SLOW_PER_RUN = 8
+OGIMET_NIL_TTL_LONG = 6 * 3600   # 12時間以上 METAR が無い（引き継ぎも期限切れの）空港は6時間に1回だけ確認（Ogimet への問い合わせを増やさない）
+
+
+def ogimet_prefetch(icaos, workers=8, slow=frozenset()):
+    """AWC に METAR が無い空港だけ Ogimet に問い合わせる（並列）。報なしの結果は60分（slow の空港は6時間）キャッシュして叩き続けない。"""
     path = os.path.join(DATA, ".cache", "ogimet.json")
     cache = read_json(path, {}) or {}
     now_t = time.time()
-    todo = [i for i in icaos if not (cache.get(i) and now_t - cache[i].get("t", 0) < 3600)]
+    ttl = lambda i: OGIMET_NIL_TTL_LONG if i in slow else OGIMET_NIL_TTL  # noqa: E731
+    todo = [i for i in icaos if not (cache.get(i) and now_t - cache[i].get("t", 0) < ttl(i))]
+    slow_todo = [i for i in todo if i in slow]
+    if len(slow_todo) > OGIMET_SLOW_PER_RUN:   # 一度に大量に問い合わせない（残りは次の回以降に回す）
+        skip = set(sorted(slow_todo, key=lambda i: (cache.get(i) or {}).get("t", 0))[OGIMET_SLOW_PER_RUN:])
+        todo = [i for i in todo if i not in skip]
     res = {}
     if todo:
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
             for i, r in zip(todo, ex.map(fetch_ogimet, todo)):
                 res[i] = r
                 cache[i] = {"t": now_t, "r": r} if not r.get("ok") else {"t": 0, "r": r}
-        write_json(path, {k: v for k, v in cache.items() if now_t - v.get("t", 0) < 7200})
+        write_json(path, {k: v for k, v in cache.items() if now_t - v.get("t", 0) < max(7200, OGIMET_NIL_TTL_LONG if k in slow else 0)})
     return {i: (res.get(i) or (cache.get(i) or {}).get("r") or {"ok": False, "reason": "未取得"}) for i in icaos}
 
 
@@ -583,7 +661,9 @@ def split_pack(pack_dir, charts, grounds=None, inv=None):
         mt = ((e or {}).get("metar") or [{}])[0]
         index[icao] = {k: v for k, v in {"name": (p or {}).get("name"), "iata": (p or {}).get("iata"), "lat": (p or {}).get("lat"), "lon": (p or {}).get("lon"),
                                           "country": (p or {}).get("country"), "foreign": (p or {}).get("foreign"), "verified": (p or {}).get("verified"),
-                                          "fltCat": mt.get("fltCat"), "series": icao in series}.items() if v is not None}
+                                          "fltCat": None if (e or {}).get("carriedOver") else mt.get("fltCat"),
+                                          "metarObs": mt.get("obsTime"), "wxStale": True if (e or {}).get("carriedOver") else None,
+                                          "series": icao in series}.items() if v is not None}
         blobs = set()
         if icao in series:
             blobs |= {i["file"] for f in series[icao].get("frames", []) for i in f.get("images", []) if i.get("file", "").startswith("data/blobs/")}
@@ -709,7 +789,8 @@ def build(args):
         swim = swim_staging.load_swim(args.swim_dir) if args.swim_dir else None
         targets = swim_targets(cfg, airports)
         # AWC に METAR が無い空港（今回問い合わせた分だけ）は Ogimet を並列に1回だけ確認（報なしは60分キャッシュ）
-        og = ogimet_prefetch([i for i in fetched if not (wx["airports"].get(i) or {}).get("metar")])
+        og = ogimet_prefetch([i for i in fetched if not (wx["airports"].get(i) or {}).get("metar")],
+                             slow=frozenset(i for i, e in wx["airports"].items() if e.get("lastMetarObs")))
         swim_staging.apply_priority(wx, swim, [t for t in targets if t in airports], lambda i: og.get(i), fetched)
         write_json(os.path.join(pack_dir, "wx.json"), wx)
         ok_n = sum(1 for e in wx["airports"].values() if e.get("ok") and not e.get("carriedOver"))

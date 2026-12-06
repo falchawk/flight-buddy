@@ -195,6 +195,8 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
     for icao, e in wx["airports"].items():
         if fetched is not None and icao not in fetched:
             continue   # 今回は問い合わせなかった海外空港（前回の値をそのまま。出典ラベルも前回のまま）
+        if e.get("carriedOver"):
+            continue   # 前回パックから引き継いだ値（出典ラベルは取得した時のまま。AWC と上書きしない）
         e["metarSource"] = "AWC" if e.get("metar") else None
         e["tafSource"] = "AWC" if e.get("taf") else None
         if e.get("metar"):

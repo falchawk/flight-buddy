@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.74';
+  const APP_VERSION = '1.9.75';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
@@ -295,12 +295,13 @@
       const card = document.createElement('div'); card.className = 'card';
       let body;
       if (!e) body = `<p class="hint"><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span> ${esc(missText(icao))}</p>`;
-      else if (!e.ok) body = `<div class="sub-label">METAR</div>${naBox('METAR なし（aviationweather.gov にこの局の配信がありません）')}<div class="sub-label">TAF</div>${naBox('TAF なし（この局は TAF を出していないか配信がありません）')}`;
+      else if (!e.ok) body = `<div class="sub-label">METAR</div>${e.lastMetarObs ? `<p class="hint"><span class="badge stale">STALE</span> いま使える METAR がありません。最後の観測 ${esc(fmtUtc(e.lastMetarObs))}（${esc(fmtJst(e.lastMetarObs, false))}・${esc(ageText(e.lastMetarObs))}）は12時間以上前のため表示しません。</p>` : ''}${naBox('METAR なし（aviationweather.gov にこの局の配信がありません）')}<div class="sub-label">TAF</div>${naBox('TAF なし（この局は TAF を出していないか配信がありません）')}`;
       else {
         const latest = e.metar?.[0];
         const cat = latest ? (window.FBWx.flightCategory(latest.raw, icao) || latest.fltCat) : null;
         const speci = !!(e.speci || (latest && window.FBWxLive && window.FBWxLive.isSpeci(latest)));
-        body = `${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
+        const ms = window.FBWx.metarState(e, null, icao);
+        body = `${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
           <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '飛行状態の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '飛行状態の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
           ${latest ? `<div class="raw${speci ? ' speci-now' : ''}">${window.FBWx.highlight(latest.raw, icao)}</div>` : naBox('METAR 未取得')}
           ${srcNotes(e, 'metar')}
@@ -667,12 +668,15 @@
       if (lat == null || lon == null) continue;
       const e = liveOn() ? window.FBWxLive.mergedWx(state.pack, icao) : wx[icao], mt = e?.metar?.[0];
       // 選んでいない空港は一覧（index.json）の飛行状態だけ（METAR 本文などは選んだ空港の分だけダウンロード）
-      const cat = mt ? (window.FBWx.flightCategory(mt.raw, icao) || mt.fltCat) : (idx[icao]?.fltCat || null);
-      list.push({ icao, lat, lon, cat, sel: sel.includes(icao), duty: dutyIcaos.has(icao), name: apName(icao), codes: apCodes(icao),
+      // 取得失敗で前回の値（STALE）・観測から12時間超・METAR なしは、古い飛行状態の色を付けずグレー
+      const ms = window.FBWx.metarState(e, idx[icao], icao);
+      const cat = ms.state === 'ok' ? ms.cat : null;
+      list.push({ icao, lat, lon, cat, wxState: ms.state, sel: sel.includes(icao), duty: dutyIcaos.has(icao), name: apName(icao), codes: apCodes(icao),
         popupHtml: () => {
           const n = state.pack?.notam?.airports?.[icao];
           const nn = n?.items?.length;
-          return `<div class="pop-title"><b>${esc(apName(icao))}</b> <span class="codes">${esc(apCodes(icao))}</span> ${cat ? `<span class="badge ${cat}">${cat}</span>` : '<span class="badge na">METARなし</span>'}</div>
+          return `<div class="pop-title"><b>${esc(apName(icao))}</b> <span class="codes">${esc(apCodes(icao))}</span> ${cat ? `<span class="badge ${cat}">${cat}</span>` : ms.state === 'stale' ? '<span class="badge stale">STALE</span>' : '<span class="badge na">METARなし</span>'}</div>
+            ${ms.state === 'stale' ? `<p class="hint">${e?.carriedOver ? '今回の取得に失敗したため前回の値です。' : ''}${ms.lastObs ? `観測 ${esc(fmtJst(ms.lastObs))}（${esc(ageText(ms.lastObs))}）。` : ''}飛行状態の色は付けていません。</p>` : ''}
             ${!e && state.pack?.manifest?.airportFiles ? `<p class="hint">${sel.includes(icao) ? esc(missText(icao)) : 'この空港は選択していません。SETTINGS で選ぶと METAR/TAF・NOTAM などをこの端末にダウンロードします。'}</p>` : ''}
             ${mt ? `<div class="sub-label">${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? 'SPECI' : 'METAR'} ${esc(fmtUtc(mt.obsTime))} ${liveTag(e.live && e.live.metar)}</div><div class="raw${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? ' speci-now' : ''}">${window.FBWx.highlight(mt.raw, icao)}</div>` : ''}
             ${e?.taf ? `<div class="sub-label">TAF ${liveTag(e.live && e.live.taf)}</div><div class="raw">${window.FBWx.tafLines(e.taf.raw, icao)}</div>` : ''}
@@ -705,6 +709,7 @@
     MVFR: ['国内（航空法）：視程 5000m〜5SM または 雲高 1000〜3000ft', 'FAA基準（海外・RJ/RO 以外）：視程 3〜5SM または 雲高 1000〜3000ft'],
     IFR: ['国内（航空法施行規則§5）：視程 5000m 未満 または 雲高 1000ft 未満。告示空港（8km/450m）は 視程 8000m 未満 または 1500ft 未満（現在 指定 0 件）', 'FAA基準（海外・RJ/RO 以外）：視程 1SM 以上 3SM 未満 または 雲高 500ft 以上 1000ft 未満'],
     LIFR: ['国内・海外とも FAA 基準：視程 1SM 未満 または 雲高 500ft 未満'],
+    NODATA: ['グレー：いまの METAR が無い空港。今回の取得に失敗して前回の値（WX の STALE）・観測から12時間以上たった METAR・METAR なし。古い飛行状態の色は付けません'],
   };
   function setupMapLegend() {
     const box = $('map-thresh'); const legend = document.querySelector('.map-legend');

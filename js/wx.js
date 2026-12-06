@@ -161,5 +161,27 @@
     if (!fv || !fc) return fv || fc;
     return rank[fv] <= rank[fc] ? fv : fc;
   }
-  window.FBWx = { esc, highlight, tafLines, tafLinesWithWindow, flightCategory, limitsFor, isForeign };
+  // METAR が「いまの値」として使えるか。scripts/build_pack.py の CARRY_METAR_MAX_H と同じ 12 時間。
+  // e = その空港の wx（選んだ空港）、ix = index.json の 1 空港（選んでいない空港は飛行状態だけ）。
+  // 戻り値 state: 'ok'（いまの METAR）／'stale'（取得失敗で前回の値・観測から12時間超）／'none'（METAR なし）
+  const METAR_MAX_AGE_MS = 12 * 3600 * 1000;
+  function metarState(e, ix, icao, now) {
+    const t = now == null ? Date.now() : now;
+    const old = (iso) => { const v = iso ? Date.parse(iso) : NaN; return Number.isFinite(v) && t - v > METAR_MAX_AGE_MS; };
+    if (e) {
+      const mt = e.metar && e.metar[0];
+      if (!mt) return { state: 'none', cat: null, lastObs: e.lastMetarObs || null };
+      const cat = flightCategory(mt.raw, icao) || mt.fltCat || null;
+      if (e.carriedOver || old(mt.obsTime)) return { state: 'stale', cat, lastObs: mt.obsTime || null };
+      return { state: cat ? 'ok' : 'none', cat, lastObs: mt.obsTime || null };
+    }
+    if (ix) {
+      if (ix.wxStale || old(ix.metarObs)) return { state: 'stale', cat: null, lastObs: ix.metarObs || null };
+      if (ix.fltCat) return { state: 'ok', cat: ix.fltCat, lastObs: ix.metarObs || null };
+    }
+    return { state: 'none', cat: null, lastObs: null };
+  }
+  const api = { esc, highlight, tafLines, tafLinesWithWindow, flightCategory, limitsFor, isForeign, metarState, METAR_MAX_AGE_MS };
+  if (typeof window !== 'undefined') window.FBWx = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
