@@ -65,14 +65,28 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
     today, yday = _now.date().isoformat(), (_now.date() - _dt.timedelta(days=1)).isoformat()
     rows, seen, status = [], set(), {}
 
-    def add(num, dep, arr, std, sta, typ="", days=127, vf=None, vt=None, src="", op="", cs="", note=""):
+    full_ids = set()  # ODPT 全期間データ（1)）から入れた行（id(row)）
+
+    def add(num, dep, arr, std, sta, typ="", days=127, vf=None, vt=None, src="", op="", cs="", note="", full=False):
         # ODPT は同じ便名・区間・時刻でも曜日・有効期間ごとに別行で来る（例: 7G070 は 月土日 11/1〜12/31 と 金 12/20〜12/31 と 火水木 12/27〜12/31）。
-        # 曜日・期間まで含めて重複判定する（含めないと最初の1行だけが残り、他の曜日・期間が「運航なし」になる）。
-        k = (num, dep, arr, std, days, vf or "", vt or "") if src == "odpt" else (num, dep, arr, std)
-        if not num or k in seen:
+        # 1) の ODPT 全期間データだけは曜日・期間まで含めて重複判定する（含めないと最初の1行だけが残り、他の曜日・期間が「運航なし」になる）。
+        # それ以外（byAirline の JAL/ANA は出典名が同じ "odpt" でも期間なし＝毎日扱い）は、便名・区間・時刻が既にあれば入れない
+        # （入れると 1) と同じ便が「毎日運航・期間なし」で二重になり、運航しない日も「運航あり」になる）。
+        base = (num, dep, arr, std)
+        if not num:
             return False
-        seen.add(k)
-        rows.append([num, dep, arr, std or "", sta or "", typ or "", days, vf or "", vt or "", src, op or "", cs, note or ""])
+        if full:
+            k = base + (days, vf or "", vt or "")
+            if k in seen:
+                return False
+            seen.add(k)
+        elif base in seen:
+            return False
+        seen.add(base)
+        row = [num, dep, arr, std or "", sta or "", typ or "", days, vf or "", vt or "", src, op or "", cs, note or ""]
+        rows.append(row)
+        if full:
+            full_ids.add(id(row))
         return True
 
     def bump(code, src, n, fetched, stale=None, fail=None):
@@ -94,7 +108,7 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
             for n in nums:
                 cs = " ".join(x for x in alln if x != n)
                 if add(n, ap(r["dep"]), ap(r["arr"]), r.get("std"), r.get("sta"), r.get("type"), r.get("days", 127),
-                       r.get("from"), r.get("to"), "odpt", r.get("airline"), cs, r.get("note")):
+                       r.get("from"), r.get("to"), "odpt", r.get("airline"), cs, r.get("note"), full=True):
                     bump(carrier_of(n), "odpt", 1, odpt.get("fetchedAt"), odpt.get("staleReason"))
     # 2) ANA 公式PDF（ODPTに無い便の補完）
     pdf = staging.get("anaPdf") or {}
@@ -169,8 +183,9 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
                    ra.get("schedule", {}).get("from"), ra.get("schedule", {}).get("until"), "rararakt", "", "", note):
                 bump(carrier_of(n), "rararakt", 1, ra.get("fetchedAt"), ra.get("staleReason"))
     # 同じ便名・区間で ODPT 行がある時は、時刻だけ違う他ソースの行を落とす（ODPTを正とする）
-    odpt_keys = {(r[0], r[1], r[2]) for r in rows if r[9] == "odpt"}
-    rows = [r for r in rows if r[9] == "odpt" or (r[0], r[1], r[2]) not in odpt_keys]
+    # （byAirline の JAL/ANA も出典名は "odpt" だが期間なしなので、1) の全期間データがある便名・区間では落とす）
+    odpt_keys = {(r[0], r[1], r[2]) for r in rows if id(r) in full_ids}
+    rows = [r for r in rows if id(r) in full_ids or (r[0], r[1], r[2]) not in odpt_keys]
     rows.sort(key=lambda r: (carrier_of(r[0]), int("".join(ch for ch in r[0][len(carrier_of(r[0])):] if ch.isdigit()) or 0), r[3]))
     counts = {}
     for r in rows:
