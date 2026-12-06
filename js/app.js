@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.79';
+  const APP_VERSION = '1.9.80';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'Almanac for Computers, 1990（U.S. Naval Observatory Nautical Almanac Office）';   // js/sun.js の式の出典
@@ -15,7 +15,10 @@
   function resolveInitialAirports() {
     const saved = lsGet('fb.airports', null);
     if (saved === null) return DEFAULT_MAIN_AIRPORTS.slice();
-    const list = saved.map((i) => (i === 'YPAS' ? 'YBAS' : i)); // YPAS→YBAS 訂正（2026-11-18）
+    const list0 = saved.map((i) => (i === 'YPAS' ? 'YBAS' : i)); // YPAS→YBAS 訂正（2026-11-18）
+    // アプリから外した空港（METAR が取れない国内15＋海外4）が保存済みの選択に残っていたら外して保存し直す（以後ダウンロードも表示もしない）
+    const list = window.FBPack?.dropRemovedAirports ? window.FBPack.dropRemovedAirports(list0) : list0;
+    if (Array.isArray(list0) && list.length !== list0.length) lsSet('fb.airports', list);
     if (Array.isArray(list) && list.length <= 1 && !lsGet('fb.airportsUserModified', false)) {
       lsSet('fb.airports', DEFAULT_MAIN_AIRPORTS);
       return DEFAULT_MAIN_AIRPORTS.slice();

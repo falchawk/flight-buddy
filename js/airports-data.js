@@ -366,7 +366,7 @@ window.FB_AIRPORTS = [
 },
 {
 "iata": "UEO",
-"icao": "RODE",
+"icao": "ROKJ",
 "name": "久米島",
 "lat": 26.3636,
 "lon": 126.7139

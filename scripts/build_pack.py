@@ -570,8 +570,13 @@ def swim_targets(cfg, airports=None):
     return [a for a in airports if re.match(r"^R[JO][A-Z]{2}$", a)]
 
 
+def excluded_airports(cfg):
+    """パックに入れない空港（config の exclude_airports。METAR を出す観測が無く、どの取得先からも METAR が取れない空港）。"""
+    return {str(a).strip().upper() for a in cfg.get("exclude_airports") or []}
+
+
 def resolve_airports(cfg, override=None):
-    """パックの空港＝気象庁の国内観測空港（japan_all）＋config の追加＋海外空港リスト。全部を毎回取得する。"""
+    """パックの空港＝気象庁の国内観測空港（japan_all）＋config の追加＋海外空港リスト（exclude_airports は除く）。全部を毎回取得する。"""
     stations = japan_stations()
     if override:
         return [a.strip().upper() for a in override.split(",") if a.strip()], stations
@@ -580,6 +585,7 @@ def resolve_airports(cfg, override=None):
         s |= set(stations)
     s |= {a.upper() for a in cfg.get("airports", []) + cfg.get("extra_airports", [])}
     s |= set(foreign_airports(cfg))
+    s -= excluded_airports(cfg)
     return sorted(a for a in s if ICAO_RE.match(a)), stations
 
 

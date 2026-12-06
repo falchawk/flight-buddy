@@ -121,12 +121,13 @@ class TestAllAirports(unittest.TestCase):
 
     def test_all_domestic_airports(self):
         prof = w.profile_airports()
-        self.assertGreaterEqual(len(prof), 134)
+        self.assertGreaterEqual(len(prof), 119)   # 2026-12-06 に METAR が取れない国内15空港をパックから外した（134→119）
+        self.assertFalse({"RJAM", "RJBH", "RJCR", "RJCS", "RJCY", "RJDK", "RJDO", "RJFW", "RJNN", "RJTD", "RJTX", "RODE", "ROHF", "RORA", "RORH"} & set(prof))
         self.assertTrue(all(x.startswith("RJ") or x.startswith("RO") for x in prof))
         atis, watched = w.watched({})
         self.assertEqual(atis, w.atis_supported_icaos())
         self.assertTrue(set(atis).issubset(set(watched)))
-        self.assertGreaterEqual(len(watched), 134)
+        self.assertGreaterEqual(len(watched), 119)
 
     def test_merge_keeps_uncovered_metar_and_unfetched_atis(self):
         prev = {"airports": {

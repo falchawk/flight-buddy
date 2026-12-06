@@ -591,23 +591,6 @@
    "verified": true,
    "source": "https://www.aviationwire.jp/archives/253145"
   },
-  "LFBF": {
-   "icao": "LFBF",
-   "iata": "",
-   "name": "Toulouse-Francazal Airport",
-   "country": "France",
-   "airlines": [
-    "GK"
-   ],
-   "kind": [
-    "ferry"
-   ],
-   "verified": true,
-   "source": "https://www.aviationwire.jp/archives/350954",
-   "lat": 43.5456,
-   "lon": 1.3678,
-   "coordNote": "座標は手入力の目安（AWC空港APIに無いため）"
-  },
   "UBBB": {
    "icao": "UBBB",
    "iata": "GYD",
@@ -2588,29 +2571,6 @@
    "coordNote": "座標は OurAirports（2026-11-18 取得）",
    "city": "Kuta, Badung"
   },
-  "OIII": {
-   "icao": "OIII",
-   "iata": "THR",
-   "name": "Mehrabad International Airport",
-   "country": "Iran",
-   "airlines": [
-    "JL"
-   ],
-   "kind": [
-    "former"
-   ],
-   "verified": false,
-   "confidence": "medium-low",
-   "tier": "b_longtail_historic_wiki",
-   "source": "Wikipedia (cross-check) JAL destinations list (Terminated)",
-   "sources": [
-    "Wikipedia (cross-check) JAL destinations list (Terminated)"
-   ],
-   "lat": 35.6892,
-   "lon": 51.3144,
-   "coordNote": "座標は OurAirports（2026-11-18 取得）",
-   "city": "Tehran"
-  },
   "LIRF": {
    "icao": "LIRF",
    "iata": "FCO",
@@ -2658,52 +2618,6 @@
    "lon": 47.9698,
    "coordNote": "座標は OurAirports（2026-11-18 取得）",
    "city": "Kuwait City"
-  },
-  "OLBA": {
-   "icao": "OLBA",
-   "iata": "BEY",
-   "name": "Beirut Rafic Hariri International Airport",
-   "country": "Lebanon",
-   "airlines": [
-    "JL"
-   ],
-   "kind": [
-    "former"
-   ],
-   "verified": false,
-   "confidence": "medium-low",
-   "tier": "b_longtail_historic_wiki",
-   "source": "Wikipedia (cross-check) JAL destinations list (Terminated)",
-   "sources": [
-    "Wikipedia (cross-check) JAL destinations list (Terminated)"
-   ],
-   "lat": 33.8198,
-   "lon": 35.4874,
-   "coordNote": "座標は OurAirports（2026-11-18 取得）",
-   "city": "Beirut"
-  },
-  "VYNT": {
-   "icao": "VYNT",
-   "iata": "NYT",
-   "name": "Nay Pyi Taw International Airport",
-   "country": "Myanmar",
-   "airlines": [
-    "NH"
-   ],
-   "kind": [
-    "former"
-   ],
-   "verified": false,
-   "confidence": "medium-low",
-   "tier": "b_longtail_historic_wiki",
-   "source": "ANA international route page (updated 2026-08-20) + ANA HD release 2026-08-18 (運航休止/開設延期) + Wikipedia (cross-check)",
-   "sources": [
-    "ANA international route page (updated 2026-08-20) + ANA HD release 2026-08-18 (運航休止/開設延期) + Wikipedia (cross-check)"
-   ],
-   "lat": 19.6235,
-   "lon": 96.201,
-   "coordNote": "座標は OurAirports（2026-11-18 取得）",
-   "city": "Naypyitaw"
   },
   "NWWW": {
    "icao": "NWWW",

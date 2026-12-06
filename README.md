@@ -55,6 +55,7 @@ python3 /workspace/flight-buddy/scripts/auto_update.py
 - 540 秒で強制中断（通常は1分前後）。多重起動はロックでスキップ。`--no-publish`（作るだけ）、`--force`（変化が無くても作る）。
 
 ### 空港の選択（端末ごと）
+- **パックに入れない空港**（`config/pack_config.json` の `exclude_airports`・2026-12-06）: METAR を出す観測が無く、SWIM・AWC・Ogimet のどこからも METAR が取れなかった国内15空港（RJAM・RJBH・RJCR・RJCS・RJCY・RJDK・RJDO・RJFW・RJNN・RJTD・RJTX・RODE・ROHF・RORA・RORH）と、海外4空港（LFBF・OIII・OLBA・VYNT）。MAP・SETTINGS・パック収録空港・SWIM 対象・DUTY の時差表から外れ、端末に保存済みの選択に残っていても起動時に外します（`js/pack.js` の `REMOVED_AIRPORTS`）。
 - ボットはパックの全空港（国内の観測空港＋海外）を毎回取得します。端末（アプリ）は SETTINGS で選んだ空港の分（`ap/<ICAO>.json`）と共通の図だけをダウンロードします。
 - 設定は端末内。空港を増やすとオンライン時にその空港の分だけ追加でダウンロードします（Botへの同期操作は不要）。表示順は旧版と同じ北→南です。
 
@@ -134,7 +135,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 ## 取得頻度（国内／海外）
 - **SWIM 空港詳細（空港プロファイル）は 2026-11-24 から完全に停止**（`config/swim.json` の `profileEnabled=false`。航空局の了承まで、どこからも問い合わせない。画面は「空港詳細（SWIM）は現在停止中です。」、METAR/TAF は AWC→Ogimet）。
 - 国内空港: METAR/TAF（SWIM→AWC→Ogimet）・ATIS・図は15分ごと（SWIM はエラーを返した空港はそのサービスに6時間問い合わせず、データを返せない空港（空港詳細の RJBH・RJNN・RJTD・RJTX・ROHF など。`/workspace/fb-staging/swim-airport-state.json`）には問い合わせない（2026-11-24。止めた空港は前回の成功分を取得時刻つきで表示し、古すぎれば一言の説明だけ）。ATIS は LIVE ポラーが5分以内に取っていればそれを使い、重ねて問い合わせない）、NOTAM は6時間ごと（00/06/12/18時 JST の予定時刻以降の最初の回）、空港情報（SWIM AIP・NOAA）と時刻表は1日1回（4時台）。
-- 海外空港（日本の航空会社が過去・現在に使った152空港）: METAR/TAF は1時間ごと（毎正時以降の最初の回＝:02 の回）、空港情報（NOAA）は週1回（月曜 4時台 JST）。取らない回は前回パックの値と取得時刻をそのまま引き継ぐ（カードには各空港の取得時刻と経過を表示）。ATIS・NOTAM は対象外。
+- 海外空港（日本の航空会社が過去・現在に使った148空港）: METAR/TAF は1時間ごと（毎正時以降の最初の回＝:02 の回）、空港情報（NOAA）は週1回（月曜 4時台 JST）。取らない回は前回パックの値と取得時刻をそのまま引き継ぐ（カードには各空港の取得時刻と経過を表示）。ATIS・NOTAM は対象外。
 - 実行は :02/:17/:32/:47 なので、予定時刻（00:00・04:00・04:30・毎正時）は「予定時刻以降の最初の回」で取る（例: 00:00 の NOTAM は 00:02 の回）。
 - AWC の METAR 照会は12時間分（夜間閉鎖の空港で観測が3〜12時間前の場合も観測時刻つきで表示）。Ogimet の `NIL`（観測なし）は報として扱わない。
 

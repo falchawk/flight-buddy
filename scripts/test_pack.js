@@ -69,5 +69,27 @@ assert.ok(code.includes('throttleProgress'), 'progress UI must be throttled');
   await assert.rejects(() => P.checkRemote(), /manifest HTTP 503/);
 }
 
+// アプリから外した空港（METAR が取れない国内15＋海外4）：config と同じ一覧で、保存済みの選択から外れ、他の空港は残る
+{
+  const fs = require('fs'), path = require('path');
+  const root = path.join(__dirname, '..');
+  const cfg = JSON.parse(fs.readFileSync(path.join(root, 'config', 'pack_config.json'), 'utf8'));
+  assert.deepStrictEqual([...P.REMOVED_AIRPORTS].sort(), [...cfg.exclude_airports].sort(), 'js/pack.js と config/pack_config.json の除外空港が同じ');
+  assert.strictEqual(P.REMOVED_AIRPORTS.length, 19);
+  assert.deepStrictEqual(P.dropRemovedAirports(['RJTT', 'RJTD', 'RORA', 'VYNT', 'RJFF', 'RJTH', 'LFBF']), ['RJTT', 'RJFF', 'RJTH']);
+  assert.deepStrictEqual(P.dropRemovedAirports([]), []);
+  const fa = JSON.parse(fs.readFileSync(path.join(root, 'config', 'foreign_airports.json'), 'utf8')).airports;
+  const tz = fs.readFileSync(path.join(root, 'js', 'airport-tz.js'), 'utf8');
+  const apd = fs.readFileSync(path.join(root, 'js', 'airports-data.js'), 'utf8');
+  for (const i of P.REMOVED_AIRPORTS) {
+    assert.ok(!(i in fa), `${i} は海外空港リストに無い`);
+    assert.ok(!new RegExp(`\\b${i}\\b`).test(tz), `${i} は airport-tz.js に無い`);
+    assert.ok(!apd.includes(`"icao": "${i}"`), `${i} は airports-data.js に無い`);
+  }
+  assert.ok(apd.includes('"icao": "ROKJ"'), '久米島は ROKJ（RODE は伊江島の補助飛行場で別の空港）');
+  const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+  assert.ok(app.includes('dropRemovedAirports'), '起動時に保存済みの空港選択から外す');
+}
+
 console.log('OK test_pack.js');
 })().catch((e) => { console.error(e); process.exit(1); });

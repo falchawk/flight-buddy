@@ -316,5 +316,10 @@
     verified.clear();
   }
 
-  window.FBPack = { list, checkRemote, download, load, verify, clearAll, cacheName, deviceBytes, _throttleProgress: throttleProgress, _yieldToMain: yieldToMain, PROGRESS_MS, FETCH_PARALLEL };
+  // アプリから外した空港（2026-12-06：METAR を出す観測が無く、SWIM・AWC・Ogimet のどこからも METAR が取れなかった国内15空港＋海外4空港）。
+  // 端末に保存済みの空港の選択に残っていても外す（config/pack_config.json の exclude_airports と同じ内容。scripts/test_pack.js が一致を確認）。
+  const REMOVED_AIRPORTS = ['RJAM', 'RJBH', 'RJCR', 'RJCS', 'RJCY', 'RJDK', 'RJDO', 'RJFW', 'RJNN', 'RJTD', 'RJTX', 'RODE', 'ROHF', 'RORA', 'RORH', 'LFBF', 'OIII', 'OLBA', 'VYNT'];
+  const dropRemovedAirports = (l) => (Array.isArray(l) ? l.filter((i) => !REMOVED_AIRPORTS.includes(i)) : l);
+
+  window.FBPack = { REMOVED_AIRPORTS, dropRemovedAirports, list, checkRemote, download, load, verify, clearAll, cacheName, deviceBytes, _throttleProgress: throttleProgress, _yieldToMain: yieldToMain, PROGRESS_MS, FETCH_PARALLEL };
 })();
