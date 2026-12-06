@@ -3,7 +3,7 @@
 (function (global) {
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const CORRIDORS = [
-    { id: 'kanto-kyushu', label: 'KANTO-KYUSHU', wb: 'WB', eb: 'EB', note: 'RJTT/RJAA/RJAH - RJF*' },
+    { id: 'kanto-kyushu', label: 'KANTO-KYUSHU', wb: 'WB', eb: 'EB', note: 'RJTT/RJAA/RJAH - RJF*/RJD*' },
     { id: 'kanto-kinki', label: 'KANTO-KINKI', note: 'RJTT/RJAA/RJAH - RJOO/RJBB/RJBE/RJBD' },
     { id: 'japan-sea', label: 'JAPAN SEA', note: 'domestic flights cruising over the Sea of Japan' },
   ];

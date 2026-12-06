@@ -153,7 +153,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
   - 取得: adsb.fi opendata v3（半径250NM を4地点、1.5秒間隔）。失敗した地点だけ adsb.lol（無鍵は1日500回なので上限150回）。失敗が続けば指数バックオフ（最大30分）。
   - 巡航: 気圧高度 > FL200、|VS| ≤ 500fpm、GS ≥ 200kt、MCP 高度が出ていれば現在高度から700ft以内。FL は1000ft単位に四捨五入。同じ高度で4分以上（2スナップショット以上）続いた便だけ。1便は同じ FL で1回だけ数える。
   - 経路: adsb.lol の公開経路表（vrs-standing-data.adsb.lol の routes.csv / airports.csv）を `/workspace/fb-alt-state/routes_jp.json` に保存（1日1回更新）。便名で引く。
-    KANTO（RJTT/RJAA/RJAH）－九州（RJF*）、KANTO－近畿（RJOO/RJBB/RJBE/RJBD）は経路の向きで WB/EB。位置・針路は裏取りだけ（位置の範囲、目的地方位との差100°以内、半円方向の一致）。
+    KANTO（RJTT/RJAA/RJAH）－九州（RJF*・RJD*。ROAH は含めない）、KANTO－近畿（RJOO/RJBB/RJBE/RJBD）は経路の向きで WB/EB。位置・針路は裏取りだけ（位置の範囲、目的地方位との差100°以内、半円方向の一致）。
     JAPAN SEA は国内線で巡航位置が日本海の海域（海岸線の多角形）にあるもの。方向は針路（000-179=EB、180-359=WB）。国際線・経路不明・多区間便は数えず、`otherCruiseFlights` に件数だけ入れる。
   - 観測は6時間保持。直近1/2/3時間の集計と、実際に集められた分数（coveredMinutes）を `alt_trend.json` に書く。
 - FL の行をタップすると、その高度を実際に巡航していた便の一覧（便名・出発-到着・同じ高度で見えた時間帯 JST）が行の下に開く（もう一度タップで閉じる。1H/2H/3H を切り替えても開いたまま）。明細は `alt_trend.json` の各 WB/EB の `ac`（`{FL: [[便名, 出発, 到着, 最初の時刻, 最後の時刻（epoch秒）], …]}`、`fl` の件数と同数）。全便・全回廊が対象（絞り込みなし）。`ac` のない古いパックでは行はタップできず従来の表示のまま。

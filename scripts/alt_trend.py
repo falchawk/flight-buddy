@@ -68,7 +68,7 @@ KANTO = {"RJTT", "RJAA", "RJAH"}
 KINKI = {"RJOO", "RJBB", "RJBE", "RJBD"}
 
 
-def is_kyushu(c): return c.startswith("RJF")
+def is_kyushu(c): return c.startswith(("RJF", "RJD"))   # 九州側＝RJF*・RJD*（山口宇部・壱岐・対馬などを含む）。ROAH は含めない
 
 
 def is_domestic(c): return c[:2] in ("RJ", "RO")

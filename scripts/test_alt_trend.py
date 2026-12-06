@@ -5,11 +5,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import alt_trend as at
 
 R = {"routes": {"ANA241": "RJTT-RJFF", "SFJ40": "RJFF-RJTT", "SKY101": "RJTT-RJBE", "APJ101": "RJBB-RJCC", "JAL2001": "RJOO-RJCC",
-                "ANA1": "RJTT-RJCC", "KAL1": "RJAA-RKSI", "X1": "RJTT-RJFF-RJFK"},
-     "airports": {"RJFF": [33.5859, 130.451], "RJTT": [35.5523, 139.78], "RJBE": [34.632, 135.224]}}
+                "ANA1": "RJTT-RJCC", "KAL1": "RJAA-RKSI", "X1": "RJTT-RJFF-RJFK", "ANA691": "RJTT-RJDC", "ANA692": "RJDC-RJTT", "SFJ1": "RJAA-RJDT", "NA1": "RJTT-ROAH"},
+     "airports": {"RJFF": [33.5859, 130.451], "RJTT": [35.5523, 139.78], "RJBE": [34.632, 135.224], "RJDC": [33.93, 131.279], "RJDT": [34.285, 129.331]}}
 c = lambda *a: at.classify(*a, R)[:2]
 assert c("ANA241", 35.3, 137.0, 257) == ("kanto-kyushu", "WB")
 assert c("SFJ40", 34.5, 136.7, 81) == ("kanto-kyushu", "EB")
+assert c("ANA691", 35.0, 136.5, 255) == ("kanto-kyushu", "WB")   # RJD*（山口宇部）も九州側
+assert c("ANA692", 34.6, 135.0, 75) == ("kanto-kyushu", "EB")
+assert c("SFJ1", 35.0, 136.5, 255) == ("kanto-kyushu", "WB")     # RJD* は前方一致（対馬など）
+assert c("NA1", 35.0, 136.5, 230)[0] != "kanto-kyushu"            # ROAH は九州側に含めない
+assert at.is_kyushu("RJDB") and at.is_kyushu("RJFF") and not at.is_kyushu("ROAH") and not at.is_kyushu("RJOA")
 assert c("SKY101", 35.3, 137.0, 263) == ("kanto-kinki", "WB")
 assert c("ANA241", 35.3, 137.0, 80)[0] is None          # 向きが逆（東向き）は除く
 assert c("ANA241", 45.0, 137.0, 257)[0] is None         # 位置の範囲外
