@@ -670,6 +670,19 @@ def join_pack(pack_dir):
     return out
 
 
+def inv_elevations(pa, coords, swim_profiles):
+    """気温の鉛直分布の地表の標高（m）。国内は AIP（AD 2.2）の標高を優先し（AIRPORT・WIND と同じ）、無ければ NOAA。
+    どちらも無い空港は入れない（inversion.py が Open-Meteo のモデル地形の標高を使う）。
+    標高は応答の表示用に使うだけで、Open-Meteo への問い合わせ（消費）は変わらない。"""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    out = {i: round(pa[i]["elevationFt"] * 0.3048) for i in coords if num((pa.get(i) or {}).get("elevationFt"))}
+    for i, sp in (swim_profiles or {}).items():
+        ft = ((sp or {}).get("aip") or {}).get("elevationFt")
+        if i in coords and num(ft):
+            out[i] = round(ft * 0.3048)
+    return out
+
+
 # ----------------------------------------------------------------------------- main
 def build(args):
     cfg = read_json(args.config, {}) or {}
@@ -719,7 +732,7 @@ def build(args):
         try:
             pa = profiles.get("airports") or {}
             coords = {i: (pa[i].get("lat"), pa[i].get("lon")) for i in airports if i in pa}
-            elevs = {i: round(pa[i]["elevationFt"] * 0.3048) for i in coords if isinstance(pa[i].get("elevationFt"), (int, float))}
+            elevs = inv_elevations(pa, coords, swim_staging.profiles(swim))
             inv = inversion.build(coords, prev.get("inv"), elevs)
         except Exception as e:  # noqa: BLE001
             log("気温の鉛直分布の作成失敗（パックは続行）:", type(e).__name__, e)
