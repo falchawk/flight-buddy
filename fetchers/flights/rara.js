@@ -1,7 +1,7 @@
 // rararakt.com/flightnbr/data.js（清水桂太氏の個人ツール「FLTNBR by ららら」のデータ）。
 // ユーザー承認（2026-11-18）のもと、他の出典（ODPT・各社公式・空港の発着案内）に無い便だけの最終手段として使う。
 const vm = require('vm');
-const KEY2 = { ANA: 'NH', JAL: 'JL', AJX: 'NQ', SKY: 'BC', ADO: 'HD', SNA: '6J', JTA: 'NU', RAC: 'RC', FDA: 'JH', IBX: 'FW', ORC: 'OC', MZ: 'MZ', APJ: 'MM', JJP: 'GK', SJO: 'IJ', ZIP: 'ZG', NCA: 'KZ', SFJ: '7G', NCA2: 'CUK', DAK: 'DAK' };
+const KEY2 = { ANA: 'NH', JAL: 'JL', AJX: 'NQ', SKY: 'BC', ADO: 'HD', SNA: '6J', JTA: 'NU', RAC: 'RC', FDA: 'JH', IBX: 'FW', ORC: 'OC', MZ: 'MZ', APJ: 'MM', JJP: 'GK', SJO: 'IJ', ZIP: 'ZG', NCA: 'KZ', SFJ: '7G', NCA2: 'CUK' };
 async function fetchRara() {
   let r, err;
   for (let i = 0; i < 4 && !r; i++) {

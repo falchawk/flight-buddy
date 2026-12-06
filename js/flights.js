@@ -3,7 +3,7 @@
   // ICAO3 / 呼び方 → IATA2
   const ALIAS = { JAL: 'JL', ANA: 'NH', JTA: 'NU', SFJ: '7G', SNJ: '6J', SNA: '6J', ADO: 'HD', SKY: 'BC', FDA: 'JH', IBX: 'FW',
     APJ: 'MM', JJP: 'GK', ORC: 'OC', AMX: 'MZ', AHX: 'MZ', RAC: 'RC', ZIP: 'ZG', ZIPAIR: 'ZG', TZP: 'ZG', SJO: 'IJ', AJX: 'NQ', JAC: '3X', JAR: 'XM', TOK: 'BV', NCA: 'KZ', AKX: 'EH' };
-  const C3 = new Set(['CUK', 'DAK']);
+  const C3 = new Set(['CUK']);
   const carrierOf = (num) => (C3.has(num.slice(0, 3)) ? num.slice(0, 3) : num.slice(0, 2));
   const DAY_BIT = [64, 1, 2, 4, 8, 16, 32]; // getUTCDay(): 日=0
 

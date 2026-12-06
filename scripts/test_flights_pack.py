@@ -41,5 +41,18 @@ class OdptPeriods(unittest.TestCase):
                                ("JL123", "12:00", "2026-11-01"), ("JL999", "20:00", "")])  # ODPT 全期間に無い便だけ補完
 
 
+class NoDak(unittest.TestCase):
+    def test_dak_removed_everywhere(self):
+        """第一航空（DAK）はどの出典から来ても行にも会社一覧にも入れない。CUK は残す。"""
+        ra = {"ok": True, "fetchedAt": "x", "schedule": {"from": "2026-12-01", "until": "2027-03-27"},
+              "flights": [{"c2": "DAK", "number": 101, "dep": "RJTT", "arr": "RJTO", "depTime": "09:00", "arrTime": "09:40"},
+                          {"c2": "CUK", "number": 101, "dep": "RJTF", "arr": "RJTO", "depTime": "09:00", "arrTime": "09:40"}]}
+        out = build_flights({"fetchedAt": "x", "rara": ra}, {"airports": {}}, "/nonexistent.json")
+        nums = [r[0] for r in out["rows"]]
+        self.assertFalse([n for n in nums if n.startswith("DAK")])
+        self.assertIn("CUK101", nums)
+        self.assertFalse([c for c in out["carriers"] if c["code"] == "DAK" or "第一航空" in (c["name"] or "")])
+
+
 if __name__ == "__main__":
     unittest.main()

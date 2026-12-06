@@ -16,7 +16,7 @@ JP_CARRIERS = [
     ("OC", "ORC", "オリエンタルエアブリッジ"), ("MZ", "AMX", "天草エアライン"), ("BV", "TOK", "トキエア"),
     ("BC", "SKY", "スカイマーク"), ("JH", "FDA", "フジドリームエアラインズ"), ("MM", "APJ", "Peach"),
     ("GK", "JJP", "ジェットスター・ジャパン"), ("ZG", "TZP", "ZIPAIR"), ("IJ", "SJO", "スプリング・ジャパン"),
-    ("KZ", "NCA", "日本貨物航空"), ("CUK", "CUK", "新中央航空"), ("DAK", "DAK", "第一航空"),
+    ("KZ", "NCA", "日本貨物航空"), ("CUK", "CUK", "新中央航空"),
 ]
 IATA2 = {c[0]: c for c in JP_CARRIERS if "*" not in c[0]}
 ICAO3_TO_IATA2 = {"JAL": "JL", "ANA": "NH", "SFJ": "7G", "SNJ": "6J", "ADO": "HD", "SKY": "BC", "FDA": "JH",
@@ -40,8 +40,11 @@ def _airport_maps(profiles, extra_airports_json):
     return iata2icao, ja
 
 
+EXCLUDED_PREFIXES = ("DAK",)   # 第一航空はアプリから外した（2026-12-06 ユーザー指示）。どの出典から来ても入れない
+
+
 def carrier_of(num):
-    return num[:3] if num[:3] in ("CUK", "DAK") else num[:2]
+    return num[:3] if num[:3] in ("CUK",) else num[:2]
 
 
 def _norm(n):
@@ -186,6 +189,7 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
     # （byAirline の JAL/ANA も出典名は "odpt" だが期間なしなので、1) の全期間データがある便名・区間では落とす）
     odpt_keys = {(r[0], r[1], r[2]) for r in rows if id(r) in full_ids}
     rows = [r for r in rows if id(r) in full_ids or (r[0], r[1], r[2]) not in odpt_keys]
+    rows = [r for r in rows if not str(r[0]).upper().startswith(EXCLUDED_PREFIXES)]
     rows.sort(key=lambda r: (carrier_of(r[0]), int("".join(ch for ch in r[0][len(carrier_of(r[0])):] if ch.isdigit()) or 0), r[3]))
     counts = {}
     for r in rows:
