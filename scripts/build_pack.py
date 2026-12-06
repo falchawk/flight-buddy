@@ -52,6 +52,7 @@ import swim_staging
 from flightcat import classify_metar  # noqa: E402
 import schedule  # noqa: E402
 import flights_pack  # noqa: E402
+import aip_hours  # noqa: E402
 import notam_area  # noqa: E402
 import ground_chart  # noqa: E402
 import inversion  # noqa: E402
@@ -344,6 +345,11 @@ def fetch_airport_profiles(airports, cfg, pack_date, stations=None):
     info = noaa_info([i for i in airports if i not in foreign], "noaa_airport", "awc_airport.json") \
         + noaa_info([i for i in airports if i in foreign], "noaa_airport_foreign", "awc_airport_foreign.json")
     by = {a.get("icaoId"): a for a in info}
+    try:
+        aip_h = aip_hours.load_all(airports)   # 国内の運用時間＝AIP AD 2.3（AD 2.20 参照は実際の離着陸可能時間）。UTC→JST
+    except Exception as e:  # noqa: BLE001
+        log("AIP 運用時間の読み取り失敗:", e)
+        aip_h = {}
     out = {"source": "国内：標高・磁気偏差・滑走路・周波数＝SWIM AIP（AD 2.2/2.12/2.18）、空港運用情報＝SWIM／日の出日没＝端末内計算。AIP に無い空港（海外・一部国内）の同項目のみ参考として NOAA（aviationweather.gov）", "airports": {}}
     for icao in airports:
         a = by.get(icao, {})
@@ -376,7 +382,7 @@ def fetch_airport_profiles(airports, cfg, pack_date, stations=None):
                          "alignment": r.get("alignment")} for r in a.get("runways", [])],
             "freqs": freqs,
             "sun": sun,
-            "operatingHours": st.get("operatingHours"),
+            "operatingHours": (aip_h.get(icao) or (None,))[0] or st.get("operatingHours"),
             "approaches": st.get("approaches"),
             "notes": st.get("notes"),
             "country": (foreign or {}).get(icao, {}).get("country") or ("Japan" if (stations or {}).get(icao) else (a.get("country") or None)),
