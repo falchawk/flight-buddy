@@ -1,12 +1,12 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.73';
+  const APP_VERSION = '1.9.74';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-  const AIRLINES = ['SFJ', 'ANA', 'JAL', 'SNJ', 'ADO', 'SKY', 'APJ', 'JJP', 'FDA', 'IBX', 'JTA', 'RAC', 'ORC', 'AMX', 'TOK', 'AJX', 'TZP', 'SJO', 'NCA'];
+  const AIRLINES = ['SFJ', 'ANA', 'JAL', 'SNJ', 'ADO', 'SKY', 'APJ', 'JJP', 'FDA', 'IBX', 'JTA', 'RAC', 'ORC', 'AMX', 'TOK', 'AJX', 'TZP', 'SJO', 'NCA', 'CUK'];
 
   // 新しい端末で最初に選ばれている空港（端末だけの初期値。ボットは全空港を取得し、端末は選んだ空港の分だけダウンロード）。
   // 保存が無ければこの初期値、1空港以下に減っていてユーザーが一度も編集していなければ初期値に戻す（旧版の自己修復と同じ）。
@@ -895,6 +895,7 @@
       let body;
       if (!n) body = '<p class="hint">パックがありません。</p>';
       else if (!hasLocal && !n.ok) body = `<p class="hint">未取得：${esc(n.note || '')}</p>`;
+      else if (!ap && apProf(icao)?.foreign && !/^RC/.test(icao)) body = '<p class="hint">海外空港の NOTAM は対象外（国内 SWIM と台湾のみ）</p>';
       else if (!ap) body = '<p class="hint">このパックに未収録です。</p>';
       else if (ap.status && !items.length) body = `<p class="hint">${esc(ap.status)}</p>`;
       else if (!items.length) body = '<p class="hint">該当NOTAMなし（このパックの範囲）</p>';
@@ -1017,12 +1018,18 @@
     if (hhmm && date && /^R[JO]/.test(icao)) { const t = Date.parse(`${date}T${hhmm}:00+09:00`); if (Number.isFinite(t)) wi = { startEpoch: t - buf * 3600000, endEpoch: t + buf * 3600000, anchorEpoch: t }; }
     return head + (e.taf ? `<div class="raw">${window.FBWx.tafLinesWithWindow(e.taf.raw, wi, icao)}</div>` : naBox('TAF なし')) + (e.metar?.[0] ? `<div class="raw">${window.FBWx.highlight(e.metar[0].raw, icao)}</div>` : '');
   }
+  // 到着時刻が出発時刻より前（日付をまたぐ便。例：22:25→00:20）は、到着の TAF 時間帯を翌日にする
+  function arrDateOf(date, std, sta) {
+    if (!date || !std || !sta || sta >= std) return date;
+    const t = Date.parse(`${date}T00:00:00Z`);
+    return Number.isFinite(t) ? new Date(t + 86400000).toISOString().slice(0, 10) : date;
+  }
   function dutyLeg(f) {
     const d = state.pack?.flights;
     if (!d?.rows) return '<span class="duty-leg hint">パックに時刻表がありません</span>';
     const r = window.FBFlights.search(d, f, { exact: true, date: state.duty.date || todayJst() }).results.filter((x) => window.FBFlights.operatesOn(x, state.duty.date || todayJst()));
     if (!r.length) return '<span class="duty-leg hint">この日の時刻表に見つかりません（FLIGHTS で確認）</span>';
-    return r.slice(0, 2).map((x) => `<span class="duty-leg">${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${tafWindow(x[1], state.duty.date, x[3], '出発')}${tafWindow(x[2], state.duty.date, x[4], '到着')}</span>`).join('');
+    return r.slice(0, 2).map((x) => `<span class="duty-leg">${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${tafWindow(x[1], state.duty.date, x[3], '出発')}${tafWindow(x[2], arrDateOf(state.duty.date, x[3], x[4]), x[4], '到着')}</span>`).join('');
   }
   function renderDuty() {
     const srcEl = $('duty-src');
