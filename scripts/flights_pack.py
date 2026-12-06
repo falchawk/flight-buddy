@@ -7,6 +7,8 @@ rows: [便名(会社2レター+数字), 出発, 到着, STD, STA, 機材, 曜日
 import json
 import os
 
+import jjp_notes  # noqa: E402  （scripts/ 内のモジュール）
+
 # 日本の航空会社（IATA 2レター → 表示名）。ユーザー指定の全社。コード未取得の会社も一覧に載せて「未収録」と表示する。
 JP_CARRIERS = [
     ("JL", "JAL", "日本航空"), ("NU", "JTA", "日本トランスオーシャン航空"), ("XM", "JAR", "ジェイエア"),
@@ -130,10 +132,28 @@ def build_flights(staging, profiles, extra_airports_json="/workspace/fb-flights/
             continue
         src = v.get("source") or "official"
         n_added = 0
+        season = v.get("season") or {}
+        try:
+            s0, s1 = _dt.date.fromisoformat(season["start"]), _dt.date.fromisoformat(season["end"])
+        except (KeyError, TypeError, ValueError):
+            s0 = s1 = None
         for f in v.get("flights", []):
             num = i2 + str(f.get("number", "")).lstrip("0")
+            note = (f.get("note") or "").strip()
+            if s0 and "note" in f:
+                # 公式 PDF の注釈（Jetstar：「12/25-1/04 運航」等）からダイヤ期間内の運航日を求め、期間＋曜日の行に分ける
+                dates, daily = jjp_notes.operating_dates(note, s0, s1)
+                if dates is not None:
+                    segs = [(s0, s1, 127)] if daily else jjp_notes.segments(dates)
+                    ok_any = False
+                    for a, b, mask in segs:
+                        ok_any |= add(num, f.get("depIcao"), f.get("arrIcao"), f.get("depTime"), f.get("arrTime"), f.get("aircraftType"),
+                                      mask, a.isoformat(), b.isoformat(), src, "", "", note, full=True)
+                    n_added += ok_any
+                    continue
+                note = "注釈を読み取れないため毎日として表示：" + note
             if add(num, f.get("depIcao"), f.get("arrIcao"), f.get("depTime"), f.get("arrTime"), f.get("aircraftType"),
-                   127, None, None, src):
+                   127, None, None, src, "", "", note):
                 n_added += 1
         bump(i2, src, n_added, v.get("fetchedAt") or staging.get("fetchedAt"), v.get("staleReason"))
     # 4) トキエア公式

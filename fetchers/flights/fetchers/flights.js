@@ -908,6 +908,7 @@ function parseTwoColumnPdfTimetable(text, headingRe, rowRe, resolveHeading, reso
         depIcao: direction.dep, depTime: normalizeTime(parsed.depTime),
         arrIcao: direction.arr, arrTime: normalizeTime(parsed.arrTime),
         aircraftType: '', // PDFに機材の記載が無いため空欄
+        ...(parsed.note != null ? { note: parsed.note } : {}),
       });
     });
   }
@@ -1022,34 +1023,39 @@ function pickJjpDomesticPdfUrl(pageHtml, todayDateStr) {
   }));
   if (!candidates.length) return null;
   const current = candidates.find((c) => todayDateStr >= c.period.start && todayDateStr <= c.period.end);
-  return (current || candidates[0]).url;
+  return current || candidates[0];   // { url, period: { start, end } }（期間は注釈の運航日を求めるのに使う）
+}
+
+// PDF のテキスト → 便の一覧。時刻の後ろ（次の便名まで）は「注釈」（例:「12/25-1/04 運航」）。
+// 運航日は scripts/jjp_notes.py がダイヤ期間（season）から求める
+function parseJjpText(text) {
+  const headingRe = /（([A-Z]{3})）\s*✈+\s*[^（]*（([A-Z]{3})）/g;
+  const rowRe = /GK(\d{2,4})\s+(\d{1,2}:\d{2})\s+(\d{1,2}:\d{2})(.*?)(?=\s+GK\d|\s*$)/g;
+  const resolveHeading = (m) => {
+    const depIcao = IATA_TO_ICAO[m[1]];
+    const arrIcao = IATA_TO_ICAO[m[2]];
+    if (!depIcao || !arrIcao) return null; // data/airports.jsonに無い空港は除外
+    return { dep: depIcao, arr: arrIcao };
+  };
+  const resolveRow = (m) => ({ number: m[1], depTime: m[2], arrTime: m[3], note: (m[4] || '').trim() });
+  return parseTwoColumnPdfTimetable(text, headingRe, rowRe, resolveHeading, resolveRow);
 }
 
 async function fetchJjpSchedule() {
   try {
     const pageHtml = await fetchWithTimeout(JJP_HELP_URL, 12000);
     const today = todayJstDateString();
-    const pdfUrl = pickJjpDomesticPdfUrl(pageHtml, today);
+    const pick = pickJjpDomesticPdfUrl(pageHtml, today);
+    const pdfUrl = pick && pick.url;
     if (!pdfUrl) throw new Error('国内線時刻表PDFへのリンクを読み取れませんでした（ページ構造が変わった可能性があります）');
 
     const pdfBuffer = await fetchPdfBuffer(pdfUrl, 20000);
     if (!pdfBuffer) throw new Error(`PDFを取得できませんでした（${pdfUrl}）`);
 
     const text = await extractPdfText(pdfBuffer, 30000);
-    const headingRe = /（([A-Z]{3})）\s*✈+\s*[^（]*（([A-Z]{3})）/g;
-    const rowRe = /GK(\d{2,4})\s+(\d{1,2}:\d{2})\s+(\d{1,2}:\d{2})/g;
-
-    const resolveHeading = (m) => {
-      const depIcao = IATA_TO_ICAO[m[1]];
-      const arrIcao = IATA_TO_ICAO[m[2]];
-      if (!depIcao || !arrIcao) return null; // data/airports.jsonに無い空港は除外
-      return { dep: depIcao, arr: arrIcao };
-    };
-    const resolveRow = (m) => ({ number: m[1], depTime: m[2], arrTime: m[3] });
-
-    const flights = parseTwoColumnPdfTimetable(text, headingRe, rowRe, resolveHeading, resolveRow);
+    const flights = parseJjpText(text);
     if (!flights.length) throw new Error('解析結果が0件（PDFの構成が変わった可能性があります）');
-    return { ok: true, flights, source: 'official-pdf', failReason: null };
+    return { ok: true, flights, source: 'official-pdf', failReason: null, season: pick.period || null };
   } catch (err) {
     return { ok: false, flights: [], source: null, failReason: `Jetstar Japan公式PDFの取得失敗：${err.message}` };
   }
@@ -2203,4 +2209,6 @@ module.exports = {
   fetchRararaktSchedule,
   googleFlightSearchUrl,
   fetchAnaOfficialSchedule,
+  fetchJjpSchedule,
+  parseJjpText,
 };
