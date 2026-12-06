@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.78';
+  const APP_VERSION = '1.9.79';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'Almanac for Computers, 1990（U.S. Naval Observatory Nautical Almanac Office）';   // js/sun.js の式の出典

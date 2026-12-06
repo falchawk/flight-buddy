@@ -548,7 +548,7 @@
         </div>
         ${table}
       </div>
-      <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} ／ ${REV.om} ／ ${REV.oen050} ／ ${REV.oen104}（Attention All Crew）。改訂時は見直しが必要。</p>`;
+      <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} LIM-AG-OPS（RCAM）・LIM-AFS-20 ／ ${REV.om} 3-7-1(2)②③・6-4-1(6)・6-5-1(7)・8-11-1(3)② ／ ${REV.oen050} 2.①② ／ ${REV.oen104} 2.(1)（Attention All Crew）</p>`;
 
     const q = (id) => document.getElementById(id);
     q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };
