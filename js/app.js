@@ -1,8 +1,9 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.77';
+  const APP_VERSION = '1.9.78';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
+  const SUN_SRC = 'Almanac for Computers, 1990（U.S. Naval Observatory Nautical Almanac Office）';   // js/sun.js の式の出典
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -934,35 +935,35 @@
       // 標高・磁気偏差・滑走路・周波数：国内は SWIM AIP（AD 2.2 / 2.12 / 2.18）。AIP に無い空港・項目は参考として NOAA（aviationweather.gov）を明記して出す
       const aip = sw?.aip || null;
       const airac = (aip?.url || '').match(/\/html\/(\d{4})(\d{2})(\d{2})\//);
-      const srcAip = `<span class="src ok" title="${esc(aip?.url || '')}">SWIM AIP${airac ? ` AIRAC ${airac[1]}-${airac[2]}-${airac[3]}` : ''}</span>`;
-      const srcNoaa = '<span class="src ref">参考 (NOAA)</span>';
-      const tag = (html, fromAip) => (html == null ? null : `${html} ${fromAip ? srcAip : srcNoaa}`);
+      const srcAip = (sec) => `<span class="src ok" title="${esc(aip?.url || '')}">SWIM AIP${sec ? ` ${sec}` : ''}${airac ? ` AIRAC ${airac[1]}-${airac[2]}-${airac[3]}` : ''}</span>`;
+      const srcNoaa = '<span class="src ref">参考 (NOAA AWC Data API)</span>';
+      const tag = (html, fromAip, sec) => (html == null ? null : `${html} ${fromAip ? srcAip(sec) : srcNoaa}`);
       const rwyAip = aip?.runways?.length ? aip.runways.map((r) => { const sub = [r.surface, r.pcr, r.thrElevFt != null ? `THR ${r.thrElevFt}ft` : ''].filter(Boolean).map(esc).join(' / '); return `<div class="rwy-row">${esc(r.id)} <span class="hint">${esc(r.lengthM)}×${esc(r.widthM)}m${r.trueBrg != null ? ` / 真方位${esc(Number(r.trueBrg).toFixed(2))}°` : ''}</span>${sub ? `<div class="hint rwy-sub">${sub}</div>` : ''}</div>`; }).join('') : null;
       const rwyNoaa = p.runways?.length ? p.runways.map((r) => `${esc(r.id)} <span class="hint">${esc(r.dimensionFt || '')}ft${r.alignment != null ? ` / 真方位${esc(r.alignment)}°` : ''}</span>`).join('<br>') : null;
-      const rwy = rwyAip ? tag(rwyAip, true) : tag(rwyNoaa, false);
+      const rwy = rwyAip ? tag(rwyAip, true, 'AD 2.12') : tag(rwyNoaa, false);
       const mv = aip?.magvar && aip.magvar.deg != null ? `${esc(aip.magvar.deg)}°${esc(aip.magvar.dir)}${aip.magvar.year ? `（${esc(aip.magvar.year)}）` : ''}${aip.magvar.annualChange ? ` <span class="hint">年変化 ${esc(aip.magvar.annualChange)}</span>` : ''}` : null;
       const elev = aip?.elevationFt != null ? `${esc(aip.elevationFt)} ft <span class="hint">(${esc(Math.round(aip.elevationFt * 0.3048))} m)</span>` : null;
       const fmtF = (f) => `<div>${esc(f.service)} <span class="hint">${esc(f.callsign || '')}</span> ${f.mhz.map((m) => (m === f.primary ? `<strong>${esc(m)}</strong>` : esc(m))).join(' / ')}${f.emergency?.length ? ` <span class="hint">緊急 ${f.emergency.map(esc).join('/')}</span>` : ''}${f.hours ? ` <span class="hint">(${esc(f.hours)})</span>` : ''}</div>`;
       const freqAip = aip?.freqs?.length ? aip.freqs.map(fmtF).join('') + '<div class="hint">太字＝主周波数</div>' : null;
       const freqNoaa = p.freqs?.length ? p.freqs.map((f) => `${esc(f.type)} ${esc(f.mhz)}`).join(' ／ ') : null;
-      const freqs = freqAip ? tag(freqAip, true) : tag(freqNoaa, false);
+      const freqs = freqAip ? tag(freqAip, true, 'AD 2.18') : tag(freqNoaa, false);
       const card = document.createElement('div'); card.className = 'card';
       if (state.pack?.manifest?.airportFiles && !loaded(icao)) {
-        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算)</span>`) : ''}`;
+        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算・${SUN_SRC})</span>`) : ''}`;
         list.appendChild(card); continue;
       }
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${state.pack?.airports?.airports?.[icao] ? (p.foreign ? `<span class="badge">${esc(countryJa(p.country))}${p.verified === false ? '・出典弱' : ''}</span>` : '') : '<span class="badge na">パック未収録</span>'}</div>
         ${sw ? `<div class="hint" style="margin-bottom:4px"><span class="doc-status ${swOk ? 'ok' : 'fail'}">${swOk ? 'SWIM' : '未取得'}</span> SWIM 空港情報 ${esc(fmtJst(sw.fetchedAt))}取得（${esc(ageText(sw.fetchedAt))}）</div>${!swOk && sw.reason ? `<div class="doc-note">${esc(sw.reason)}</div>` : ''}` : ''}
         ${swOk ? field('空港運用状況', sw.operationalStatus.length ? sw.operationalStatus.map(esc).join('<br>') : '通常') : ''}
         ${swOk ? field('使用滑走路', sw.runwaysInUse.length ? sw.runwaysInUse.map(esc).join(' ／ ') : null) : ''}
-        ${field('運用時間', swOk && sw.operatingHours ? `${esc(sw.operatingHours)} <span class="hint">(SWIM)</span>` : (p.operatingHours ? esc(p.operatingHours) : null))}
+        ${field('運用時間', swOk && sw.operatingHours ? `${esc(sw.operatingHours)} <span class="hint">(SWIM)</span>` : (p.operatingHours ? `${esc(p.operatingHours)}${p.operatingHoursSrc ? ` <span class="src ok">${esc(p.operatingHoursSrc)}</span>` : ''}` : null))}
         ${field('滑走路', rwy)}
         ${field('進入方式', swOk && sw.approach.length ? sw.approach.map(esc).join(' ／ ') : (p.approaches ? esc(p.approaches) : null))}
         ${swOk ? field('平均遅延', (sw.departureDelayMin != null || sw.arrivalDelayMin != null) ? `出発 ${esc(sw.departureDelayMin ?? '--')}分 ／ 到着 ${esc(sw.arrivalDelayMin ?? '--')}分` : null) : ''}
         ${swOk ? field('飛行場警報', sw.aerodromeWarning.length ? `<span class="hl-warn">${sw.aerodromeWarning.map(esc).join('<br>')}</span>` : '発表なし') : ''}
-        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算)</span>` : null))}
-        ${field('標高', elev ? tag(elev, true) : tag(p.elevationFt != null ? `約 ${esc(p.elevationFt)} ft` : null, false))}
-        ${field('磁気偏差', mv ? tag(mv, true) : tag(p.magdec ? esc(p.magdec) : null, false))}
+        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算・${SUN_SRC})</span>` : null))}
+        ${field('標高', elev ? tag(elev, true, 'AD 2.2') : tag(p.elevationFt != null ? `約 ${esc(p.elevationFt)} ft` : null, false))}
+        ${field('磁気偏差', mv ? tag(mv, true, 'AD 2.2') : tag(p.magdec ? esc(p.magdec) : null, false))}
         ${field('周波数', freqs)}
         ${p.notes ? field('メモ', esc(p.notes)) : ''}
         ${aip?.unparsed?.length ? `<div class="doc-note">AIP から読み取れなかった項目：${esc(aip.unparsed.join('・'))}（その項目は NOAA 参考値）</div>` : ''}
@@ -1079,7 +1080,8 @@
       const ul = $('ap-selected'); ul.innerHTML = '';
       const m = state.pack?.manifest;
       const bytes = m && window.FBPack.deviceBytes ? window.FBPack.deviceBytes(m, wantedAirports()) : 0;
-      $('ap-sync').innerHTML = m ? `<p class="hint">ボットはパックの全 ${m.airports.length} 空港を取得しています（国内：METAR/TAF・ATIS・図は15分ごと、NOTAM は6時間ごと、空港情報と時刻表は1日1回。海外：METAR/TAF は1時間ごと、空港情報は週1回）。この端末にダウンロードするのは、ここで選んだ空港${dutyAirports().some((i) => !mainAirports().includes(i)) ? '（＋DUTY の区間の空港）' : ''}と共通の図だけです${m.airportFiles ? `（今の選択で約 ${fmtBytes(bytes)}）` : ''}。空港を増やすと、オンライン時にその空港の分だけ追加で取得します。</p>` : '';
+      // SETTINGS の取得範囲の説明（以前の静的文と実行時の文を1つにまとめたもの）
+      $('ap-sync').innerHTML = `<p class="hint">ボットはパックの全${m ? ` ${m.airports.length} ` : ''}空港（METAR/TAF のある国内空港すべて＋日本の航空会社が過去・現在に使った海外空港）を取得しています（国内：METAR/TAF・ATIS・図は15分ごと、NOTAM は6時間ごと＝00/06/12/18時、空港情報と時刻表は1日1回＝4時台。海外：METAR/TAF は1時間ごと、空港情報は週1回＝月曜4時台）。この端末にダウンロード・表示するのは、ここで選んだ空港${dutyAirports().some((i) => !mainAirports().includes(i)) ? '（＋DUTY の区間の空港）' : ''}と共通の図だけです（端末内の設定${m && m.airportFiles ? `。今の選択で約 ${fmtBytes(bytes)}` : ''}）。選択を増やした空港は、オンライン時にその空港の分だけ自動で取得します。オフラインでは保存済みの空港だけ表示します。国別の一覧「パック収録空港」は SETTINGS の一番下にあり、そこからも追加できます。</p>`;
       mainAirports().forEach((icao, i) => {
         const li = document.createElement('li');
         li.innerHTML = `<span>${esc(apName(icao))} <span class="codes">${esc(apCodes(icao))}</span>${!packHas(icao) ? ' <span class="badge na">パック未収録</span>' : (state.pack && !loaded(icao) ? ' <span class="badge na">未ダウンロード</span>' : '')}</span><span><button class="btn btn-danger" data-a="rm">削除</button></span>`;

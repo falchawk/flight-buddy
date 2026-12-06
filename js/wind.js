@@ -87,7 +87,7 @@
   const RWYCC = { 6: '6 DRY', 5: '5 GOOD（WET 3mm以下 等）', 4: '4 GOOD TO MEDIUM', 3: '3 MEDIUM', 2: '2 MEDIUM TO POOR', 1: '1 POOR', 0: '0 LESS THAN POOR（離着陸不可）' };
   // 副操縦士（右席）が離着陸を操縦する場合。表には含まれないのでアプリで計算
   const FO = { xwFactor: 0.5, tw: 10, rwycc: [6, 5], ref: `${REV.om} 8-11-1(3)②` };
-  const REFS = { rcam: `${REV.aom} LIM-AG-OPS RCAM`, tw: `${REV.aom} LIM-AG-OPS`, afs: `${REV.aom} LIM-AFS`, cat1: `${REV.om} 6-4`, cat2: `${REV.om} 6-5`, neoTo: REV.oen050 };
+  const REFS = { rcam: `${REV.aom} LIM-AG-OPS RCAM`, tw: `${REV.aom} LIM-AG-OPS`, afs: `${REV.aom} LIM-AFS-20`, cat1: `${REV.om} 6-4-1(6)`, cat2: `${REV.om} 6-5-1(7)`, neoTo: REV.oen050 };
 
   const PILOTS = [
     { id: 'cap', label: '機長操縦' },
@@ -504,7 +504,7 @@
       const c90 = rowCell(lim, 9), c180 = rowCell(lim, 18), c0 = rowCell(lim, 0);
       const box = (name, c) => `<div class="wl-sum"><span class="wl-lk">${name}</span><span class="wl-lv m-${markCls(c)}">${esc(c.text)}<small>kt</small></span>${tag(c)}</div>`;
       summary = `<div class="wl-sums">${box('真横 90°', c90)}${box('真後ろ 180°', c180)}${box('正面 0°', c0)}</div>
-        <div class="hint wl-small">使用列：${esc(lim.tableName)} ／ ${lim.cols.map((c) => esc(COL_LABEL[c])).join(' と ')}${lim.cols.length > 1 ? '（厳しい方）' : ''}${lim.fo ? ` ／ 副操縦士操縦：横風 ${lim.fo.xw}kt（RWYCC 90° 値 ${lim.fo.xw90} の 1/2）・背風 ${lim.fo.tw}kt で計算（${esc(FO.ref)}）` : ''}</div>`;
+        <div class="hint wl-small">使用列：${esc(lim.tableName)} ／ ${lim.cols.map((c) => esc(COL_LABEL[c])).join(' と ')}${lim.cols.length > 1 ? '（厳しい方）' : ''}${lim.cols.includes('cat1') ? `（${REFS.cat1}）` : ''}${lim.cols.includes('cat2al') ? `（${REFS.cat2}）` : ''}${lim.fo ? ` ／ 副操縦士操縦：横風 ${lim.fo.xw}kt（RWYCC 90° 値 ${lim.fo.xw90} の 1/2）・背風 ${lim.fo.tw}kt で計算（${esc(FO.ref)}）` : ''}</div>`;
       const hiRows = ev?.tableRows?.length ? ev.tableRows : (ev?.worst ? ev.worst.cell.rows : (ev?.angle != null ? [Math.round(ev.angle / 10) * 10] : []));
       const rows = []; for (let r = 0; r <= 18; r++) {
         const c = rowCell(lim, r), a = r * 10;
@@ -512,7 +512,7 @@
         rows.push(`<tr class="${hiRows.includes(a) ? 'cur' : ''}${a > 90 ? ' tail' : ''}"><td>${a}°</td><td class="m-${markCls(c)}">${esc(c.text)}</td><td>${dirs}</td></tr>`);
       }
       table = `<table class="wl-tbl"><thead><tr><th>機首から</th><th>許容 kt</th><th>風向（磁）左 ／ 右</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-        <p class="hint wl-small">印：<b class="m-nl">*</b> 制限なし（80 と表示）・<b class="m-t">T</b> 背風制限（15kt、CAT II/Autoland は 10kt）・<b class="m-e">E</b> エンジン制限・<b class="m-h">H</b> 向かい風 30kt 制限・印なし＝横風制限（RCAM）${lim.fo ? '・<b class="m-f">F</b> 副操縦士操縦の条件（OM）からアプリで計算（小数切り捨て）' : ''}。許容風速は gust 含む。判定は風向を 10° に丸めて表の行を引きます。正確な角度が行の間にあり、その計算が表より厳しいときは注意を表示します。</p>`;
+        <p class="hint wl-small">印：<b class="m-nl">*</b> 制限なし（80 と表示）・<b class="m-t">T</b> 背風制限（15kt、CAT II/Autoland は 10kt）（${REFS.tw}・${REFS.afs}）・<b class="m-e">E</b> エンジン制限・<b class="m-h">H</b> 向かい風 30kt 制限（${REFS.afs}）・印なし＝横風制限（${REFS.rcam}）${lim.fo ? '・<b class="m-f">F</b> 副操縦士操縦の条件（OM）からアプリで計算（小数切り捨て）' : ''}。許容風速は gust 含む。判定は風向を 10° に丸めて表の行を引きます。正確な角度が行の間にあり、その計算が表より厳しいときは注意を表示します。</p>`;
     }
     const evHead = ev.state === 'ok' ? 'OK' : ev.state === 'chk' ? '⚠ OK' : 'NG';
     const evBox = ev ? `<div class="wl-result ${ev.state}"><div class="wl-rhead">${evHead}</div><div class="wl-rbody"><div>${esc(ev.msg)}</div>${ev.hw != null ? `<div>${ev.hw >= 0 ? '向かい風' : '背風'} ${Math.abs(ev.hw).toFixed(1)}kt ／ 横風 ${ev.xw.toFixed(1)}kt（${ev.xwSide === 'R' ? '右' : '左'}から）</div>` : ''}${ev.caution ? `<div class="wl-caution">${esc(ev.caution)}</div>` : ''}<div class="hint wl-small">${ev.magDir != null ? `風向 ${d3(ev.magDir)}°M（機首から ${ev.angle.toFixed(1)}°）・` : '風向 VRB（全周の最悪値で判定）・'}${ev.usedGust ? `最大風速 ${ev.use}kt で判定（${REV.om} 3-7-1(2)②）` : `${ev.use}kt で判定`}${w.vfrom != null ? '・変動範囲内の最悪値' : ''}</div></div></div>` : '<div class="wl-result none"><div class="wl-rbody hint">風を入力すると判定します</div></div>';

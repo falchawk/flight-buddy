@@ -82,6 +82,13 @@ def display_hours(raw, text=None):
     return "".join(out), True
 
 
+def source_of(entry):
+    """出典表記（AIP の項番）。AD 2.3 が AD 2.20 を参照して離着陸可能時間を出した時は両方"""
+    if not entry:
+        return None
+    return "AIP AD 2.3 / AD 2.20" if re.search(r"AD\s?2\.20", entry[2] or "") else "AIP AD 2.3"
+
+
 def load_all(airports, dirs=None):
     """{ICAO: (表示, あいまいか, 原文)}（国内 RJ/RO で AIP 本文がある空港だけ）"""
     res = {}

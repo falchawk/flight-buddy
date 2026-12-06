@@ -93,7 +93,7 @@ def http_get_json(url, retries=4, timeout=20):
 
 # ----------------------------------------------------------------------------- sun
 def sun_times(lat, lon, date, zenith=90.833):
-    """NOAAの簡易式で日の出・日没(UTC datetime)を返す。極夜/白夜はNone。"""
+    """Almanac for Computers, 1990（USNO Nautical Almanac Office）の Sunrise/Sunset Algorithm で日の出・日没(UTC datetime)を返す。極夜/白夜はNone。"""
     def calc(rising):
         n = date.timetuple().tm_yday
         lng_hour = lon / 15.0
@@ -383,6 +383,7 @@ def fetch_airport_profiles(airports, cfg, pack_date, stations=None):
             "freqs": freqs,
             "sun": sun,
             "operatingHours": (aip_h.get(icao) or (None,))[0] or st.get("operatingHours"),
+            "operatingHoursSrc": aip_hours.source_of(aip_h.get(icao)),
             "approaches": st.get("approaches"),
             "notes": st.get("notes"),
             "country": (foreign or {}).get(icao, {}).get("country") or ("Japan" if (stations or {}).get(icao) else (a.get("country") or None)),

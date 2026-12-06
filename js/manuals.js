@@ -6,6 +6,7 @@
   const TURB_TABLE = {
     id: 'turbulence-intensity',
     title: '表： Turbulence 強度判定基準',
+    source: '出典：OM REV145 Supplement S2-2 8.「Turbulence の強度について」（2-S6）／表：Turbulence 強度判定基準（2-S7）',
     headers: { intensity: 'Turbulence の強度', code: '略号', aircraft: '機体の動き', cabin: '機内の動き', service: '機内サービス' },
     groups: [
       {
@@ -94,6 +95,7 @@
   function renderTurbulence(sec) {
     return `<article class="manual-card" id="manual-${esc(sec.id)}">
       <h3 class="manual-title">${esc(sec.title)}</h3>
+      ${sec.source ? `<p class="manual-source">${esc(sec.source)}</p>` : ''}
       <div class="tu-list">
         ${sec.groups.map((g) => renderGroup(g, sec.headers)).join('')}
       </div>

@@ -1,4 +1,4 @@
-// 日の出・日没（NOAA簡易式）。完全オフライン計算。build_pack.pyと同じ式。
+// 日の出・日没。式は Almanac for Computers, 1990（U.S. Naval Observatory, Nautical Almanac Office）の Sunrise/Sunset Algorithm（天頂角 90°50′）。完全オフライン計算。build_pack.pyと同じ式。
 (function () {
   const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
   function calc(lat, lon, y, m, d, rising) {

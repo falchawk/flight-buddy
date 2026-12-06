@@ -44,6 +44,11 @@ class Hours(unittest.TestCase):
              "                                                Other time 1HR PN\n\n      2    Customs and immigration              Nil\n RJTC AD 2.4 X\n")
         self.assertEqual(A.ad_administration(t), "2330 - 0800 Other time 1HR PN")
 
+    def test_source_label(self):
+        self.assertEqual(A.source_of(("0700-2200 JST", False, "H24 (See AIP RJFF AD2.20)")), "AIP AD 2.3 / AD 2.20")
+        self.assertEqual(A.source_of(("0700-2200 JST", False, "2200 - 1300")), "AIP AD 2.3")
+        self.assertIsNone(A.source_of(None))
+
     def test_foreign_and_missing(self):
         self.assertEqual(A.load_all(["KJFK"], dirs=["/nonexistent"]), {})
         self.assertEqual(A.load_all(["RJTT"], dirs=["/nonexistent"]), {})
