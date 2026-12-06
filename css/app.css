@@ -145,6 +145,15 @@ label.block{margin-top:14px}
 .badge.carried{background:var(--warn-bg);color:var(--warn-fg)}
 .badge.pending{background:var(--warn-bg);color:var(--warn-fg)}   /* 図の画像が取得中・古いコマ */
 .img-note{margin-top:6px}
+/* iPad（本文幅が広がる 760px〜）：取得中・古いコマの印は指でも読める大きさに */
+@media (min-width:760px){
+  .badge.pending,.badge.carried{font-size:13.5px;padding:5px 12px}
+  .img-note{font-size:15px;line-height:1.55}
+  #tab-wx .chart-head .badge{font-size:13.5px}
+  .status-bar{font-size:14px;padding:8px 20px}
+  #status-text{line-height:1.5}
+}
+
 
 /* ---------- raw text */
 .raw{font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;background:var(--bg-inset);border:.5px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px}

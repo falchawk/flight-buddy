@@ -749,6 +749,32 @@ def brief_images(text, img_dir):
     return out
 
 
+def upgrade_brief_images(images):
+    """前回パックから引き継いだ BRIEF 画像のうち、画素が同じと確かめられる PNG は可逆 WebP にする。"""
+    out = {}
+    memo = None if os.environ.get("FB_NO_WEBP") else webp_lossless.memo_for(DATA)
+    for k, v in (images or {}).items():
+        if not isinstance(v, dict):
+            continue
+        rel = v.get("file") or ""
+        src = os.path.join(ROOT, rel)
+        if not os.path.exists(src):
+            continue
+        if memo and rel.endswith(".png"):
+            with open(src, "rb") as f:
+                body = f.read()
+            body, ext = memo.png_to_blob(body)
+            rel = f"data/blobs/{hashlib.sha256(body).hexdigest()}.{ext}"
+            dst = os.path.join(ROOT, rel)
+            if not os.path.exists(dst):
+                with open(dst, "wb") as f:
+                    f.write(body)
+            out[k] = {"file": rel, "bytes": len(body)}
+        else:
+            out[k] = v
+    return out
+
+
 def join_pack(pack_dir):
     """空港別ファイルを元の形（wx/notam/atis/airports/charts の airports 付き）に戻す（前回分の引き継ぎ用）。旧形式はそのまま。"""
     out = {k: read_json(os.path.join(pack_dir, f"{k}.json")) for k in ("wx", "notam", "atis", "airports", "charts", "flights", "brief", "duty_default", "notam_area", "alt_trend")}
@@ -926,8 +952,8 @@ def build(args):
         if brief is None and prev_brief and prev_brief.get("ok") and prev_brief.get("kind"):
             brief = dict(prev_brief)
             brief["carriedOver"] = True
-            brief["images"] = {k: v for k, v in (prev_brief.get("images") or {}).items()
-                               if isinstance(v, dict) and os.path.exists(os.path.join(ROOT, v.get("file", "")))}
+            brief["images"] = upgrade_brief_images({k: v for k, v in (prev_brief.get("images") or {}).items()
+                               if isinstance(v, dict) and os.path.exists(os.path.join(ROOT, v.get("file", "")))})
         if brief is None:
             brief = {"ok": False, "text": None, "author": None, "writtenAt": None, "kind": None}
         write_json(os.path.join(pack_dir, "brief.json"), brief)

@@ -65,7 +65,8 @@ class Convert(unittest.TestCase):
         for y in range(60):
             for x in range(80):
                 im.putpixel((x, y), (x // 5 + y // 4) % 16)
-        self.check_ok(png_bytes(im, transparency=bytes([0, 255, 128] + [255] * 13), bits=4))
+        self.assertEqual(W.convert(png_bytes(im, transparency=bytes([0, 255, 128] + [255] * 13), bits=4))[1], "skip:partial-alpha")
+        self.check_ok(png_bytes(im, transparency=bytes([0, 255] + [255] * 14), bits=4))  # 完全透明と完全不透明だけなら可
         self.check_ok(png_bytes(im))
 
     def test_gray_and_gray_alpha_and_1bit(self):
@@ -103,6 +104,15 @@ class Convert(unittest.TestCase):
         self.assertIsNone(w)
         self.assertEqual(why, "bigger")
         self.assertEqual(W.convert(b"not a png at all, just text bytes!!!!!!!!!!")[1], "skip:not-png")
+        # 半透明（アンチエイリアス等）は Chrome の canvas で PNG と画素が一致しないので変換しない。完全透明・完全不透明は可
+        soft = Image.new("RGBA", (80, 80), (10, 20, 30, 255))
+        for x in range(80):
+            soft.putpixel((x, 40), (10, 20, 30, 80))
+        self.assertEqual(W.convert(png_bytes(soft))[1], "skip:partial-alpha")
+        bin_a = Image.new("RGBA", (80, 80), (10, 20, 30, 255))
+        for x in range(40):
+            bin_a.putpixel((x, 40), (10, 20, 30, 0))
+        self.assertEqual(W.convert(png_bytes(bin_a))[1], "ok")
 
     def test_mismatch_falls_back_to_png(self):
         # デコード結果が元と違えば（ここでは WebP エンコードを細工して）PNG のまま
@@ -204,6 +214,28 @@ class MemoAndFetcher(unittest.TestCase):
             build_pack.DATA, build_pack.ROOT = old
         self.assertEqual(list(out), ["a.png"])
         self.assertTrue(out["a.png"]["file"].endswith(".webp"))
+
+    def test_carried_brief_png_is_upgraded(self):
+        import build_pack
+        root = self.td
+        data = os.path.join(root, "data")
+        os.makedirs(os.path.join(data, "blobs"), exist_ok=True)
+        # 前回パックに PNG のまま残っていた BRIEF 画像
+        raw = png_bytes(grid(300, 200))
+        sha = __import__('hashlib').sha256(raw).hexdigest()
+        src = os.path.join(root, "data", "blobs", f"{sha}.png")
+        os.makedirs(os.path.dirname(src), exist_ok=True)
+        with open(src, "wb") as fh:
+            fh.write(raw)
+        old = build_pack.DATA, build_pack.ROOT
+        build_pack.DATA = data
+        build_pack.ROOT = root
+        try:
+            out = build_pack.upgrade_brief_images({"a.png": {"file": f"data/blobs/{sha}.png", "bytes": len(raw)}})
+        finally:
+            build_pack.DATA, build_pack.ROOT = old
+        self.assertTrue(out["a.png"]["file"].endswith(".webp"))
+        self.assertTrue(os.path.exists(os.path.join(root, out["a.png"]["file"])))
 
 
 if __name__ == "__main__":

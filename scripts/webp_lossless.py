@@ -48,6 +48,12 @@ def convert(png):
         if icc[16:20] != b"RGB ":
             return None, "skip:icc-" + icc[16:20].decode("latin1").strip().lower()
     src = im.convert("RGBA")
+    # Chrome の canvas getImageData は、半透明（アルファが 0 でも 255 でもない）画素があると、
+    # 可逆 WebP でも PNG と RGB が最大十数違う（アルファは同じ）。Pillow では一致するが、端末の描画は Chrome/WebKit なので、半透明がある画像は PNG のままにする。
+    a = src.getchannel("A")
+    amin, amax = a.getextrema()
+    if amin < amax and any(a.histogram()[i] for i in range(1, 255)):
+        return None, "skip:partial-alpha"
     has_alpha = ctype in (4, 6) or "transparency" in im.info
     enc = src if has_alpha else src.convert("RGB")
     out = io.BytesIO()
@@ -77,6 +83,10 @@ class Memo:
                 self.map = json.load(f)
         except Exception:  # noqa: BLE001
             self.map = {}
+        # v2: 半透明画素は Chrome の canvas で一致しないので PNG のまま（古い「ok」は取り直す）
+        ver = self.map.pop("__v", 1) if isinstance(self.map, dict) else 1
+        if ver < 2 and isinstance(self.map, dict):
+            self.map = {k: v for k, v in self.map.items() if isinstance(v, dict) and v.get("w") is None}
 
     def save(self):
         with self.lock:
@@ -85,7 +95,7 @@ class Memo:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:
-                json.dump(self.map, f)
+                json.dump({"__v": 2, **self.map}, f)
             os.replace(tmp, self.path)
 
     def png_to_blob(self, png):
