@@ -3,9 +3,10 @@
 // ほかの数値も SFJ 規程類（AOM REV31 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1' };
+  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025' };
 
   const WCT = {
+    ref: 'Applicable Performance Table / Wind Component Table REV6（10/SEP/2026）',
     // 行＝機首からの風の角度 0〜180°（10°ごと・左右同じ）。値は許容風速 kt（gust 含む）。印は表のとおり
     // 列：RWYCC 6 DRY / 5 GOOD / 4 GOOD-MED / 3 MED / 2 MED-POOR / 1 POOR（着陸はさらに CAT I(1) RVR/CMV<1200m・CAT II/Autoland）
     TO_NEO: [
@@ -546,7 +547,8 @@
           ${evBox}
         </div>
         ${table}
-      </div>`;
+      </div>
+      <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} ／ ${REV.om} ／ ${REV.oen050} ／ ${REV.oen104}（Attention All Crew）。改訂時は見直しが必要。</p>`;
 
     const q = (id) => document.getElementById(id);
     q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };

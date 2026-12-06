@@ -705,6 +705,7 @@ label.block{margin-top:14px}
 .wl-lv{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .wl-lv small{font-size:11px;font-weight:600;color:var(--text-dim);margin-left:1px}
 .wl-ls{font-size:12px;line-height:1.45}
+.wl-ref{font-size:11px;color:var(--text-faint);margin:8px 4px 16px;line-height:1.55}
 .wl-tag{display:inline-block;font-size:10px;font-weight:700;border-radius:6px;padding:1px 5px;margin-left:2px;white-space:nowrap}
 .wl-tag.afm{background:var(--bad-bg);color:var(--danger-fg)}
 .wl-tag.co{background:var(--accent-soft);color:var(--accent)}
