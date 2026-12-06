@@ -956,7 +956,7 @@ def build(args):
         t_webp = time.time()
         n_up = chartlib.upgrade_png_refs(charts, DATA)
         wst = webp_lossless.memo_for(DATA).stats
-        log(f"可逆WebP: 参照を{n_up}件直した ／ 今回の変換 {wst['converted']}枚（{wst['bytes_in']}B→{wst['bytes_out']}B）・PNGのまま {wst['kept']}枚・記録の再利用 {wst['memo']}枚 ／ 変換時間 {wst['seconds']:.1f}s（実時間 {time.time() - t_webp:.1f}s）")
+        log(f"可逆WebP: 参照を{n_up}件直した ／ 今回の変換 {wst['converted']}枚（{wst['bytes_in']}B→{wst['bytes_out']}B）・PNGのまま {wst['kept']}枚・記録の再利用 {wst['memo']}枚 ／ 変換のCPU時間 {wst['seconds']:.1f}s（並列・この段の参照の直しは {time.time() - t_webp:.1f}s）")
         # 任意: --charts-dir の追加図（旧 MetAir ステージング等）
         allow_restricted = args.allow_restricted or bool(cfg.get("include_restricted", False))
         extra, skipped = [], []

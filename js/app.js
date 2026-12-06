@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.84';
+  const APP_VERSION = '1.9.85';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -436,7 +436,7 @@
     if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません（旧形式のパック）。更新をお待ちください。</span>'; return; }
     const errs = ch.errors || [];
     const imS = state.pack?.imageState;
-    const imMeta = imS && !imS.complete ? ` <span class="badge pending">図の画像 ${imS.loading + imS.stale}/${imS.variants} 件が取得中・古いコマ</span>` : '';
+    const imMeta = imS && !imS.complete ? ` <span class="badge pending">図の画像：${[imS.loading ? `取得中 ${imS.loading}件` : '', imS.stale ? `古いコマ ${imS.stale}件` : ''].filter(Boolean).join('・')}（全${imS.variants}件中）</span>` : '';
     meta.innerHTML = `取得 ${esc(fmtJst(ch.fetchedAt))}（${esc(ageText(ch.fetchedAt))}）・ 端末に保存済み（Windy 以外はオフライン表示可）${imMeta}${errs.length ? ` <details class="chart-errors"><summary>今回取得できなかった図 ${errs.length}件</summary><div class="hint">${errs.map(esc).join('<br>')}</div></details>` : ''}`;
     // AIRPORT の「飛行場時系列」の隣に「気温の鉛直分布」（逆転層。パックの inv から端末内で描く）
     const items = (cat.id === 'airport' && window.FBInversion && !(cat.items || []).some((it) => it.id === 'inversion'))
