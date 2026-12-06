@@ -18,7 +18,9 @@
     { label: 'IAS320', kind: 'ias', v: 320 }, { label: 'M0.76', kind: 'mach', v: 0.76 }, { label: 'M0.78', kind: 'mach', v: 0.78 },
     { label: 'M0.79', kind: 'mach', v: 0.79 },
   ];
-  const over = (c, h) => (c.kind === 'ias' ? iasToMach(c.v, h) > 0.79 : machToIas(c.v, h) > 320);
+  const MAX_IAS_KT = 330;   // 「‐」にする IAS 相当の上限（列 IAS320 はそのまま。マッハ列でこの値を超えるマスだけ出さない）
+  const MAX_MACH = 0.79;
+  const over = (c, h) => (c.kind === 'ias' ? iasToMach(c.v, h) > MAX_MACH : machToIas(c.v, h) > MAX_IAS_KT);
   const tas = (c, h) => (c.kind === 'ias' ? iasToMach(c.v, h) * a(h) : c.v * a(h));
   const cls = (r) => (r >= 470 ? 'tas-cell-red' : r >= 460 ? 'tas-cell-yellow' : r >= 450 ? 'tas-cell-green' : '');
   const fmt = (n, d) => n.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -34,5 +36,7 @@
     }).join('');
     table.innerHTML = `<thead><tr><th>ALT</th>${head}</tr></thead><tbody>${body}</tbody>`;
   }
-  window.FBTas = { build, iasToMach, machToIas };
+  const api = { build, iasToMach, machToIas, MAX_IAS_KT, MAX_MACH, over, tas, COLS, ALTS };
+  if (typeof window !== 'undefined') window.FBTas = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

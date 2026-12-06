@@ -3,7 +3,7 @@
 // ほかの数値も SFJ 規程類（AOM REV31 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025' };
+  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
 
   const WCT = {
     ref: 'Applicable Performance Table / Wind Component Table REV6（10/SEP/2026）',
@@ -548,7 +548,7 @@
         </div>
         ${table}
       </div>
-      <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} LIM-AG-OPS（RCAM）・LIM-AFS-20 ／ ${REV.om} 3-7-1(2)②③・6-4-1(6)・6-5-1(7)・8-11-1(3)② ／ ${REV.oen050} 2.①② ／ ${REV.oen104} 2.(1)（Attention All Crew）</p>`;
+      <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} LIM-AG-OPS（RCAM）・LIM-AFS-20 ／ ${REV.om} 3-7-1(2)②③・6-4-1(6)・6-5-1(7)・8-11-1(3)② ／ ${REV.oen050} 2.①② ／ ${REV.oen104} 2.(1) ／ ${REV.aac000} Ⅰ-Q1・Ⅱ-Q8</p>`;
 
     const q = (id) => document.getElementById(id);
     q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };
