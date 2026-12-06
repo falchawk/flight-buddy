@@ -18,6 +18,8 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import webp_lossless
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 UTC = dt.timezone.utc
 JST = dt.timezone(dt.timedelta(hours=9))
@@ -64,6 +66,8 @@ class Fetcher:
         except Exception:  # noqa: BLE001
             self.urlmap = {}
         self.lock = threading.Lock()
+        # PNG は可逆 WebP（画素が完全に同じと確かめられた時だけ。scripts/webp_lossless.py）にして保存する。FB_NO_WEBP=1 で無効
+        self.webp = None if os.environ.get("FB_NO_WEBP") else webp_lossless.memo_for(data_dir)
         self.pool = ThreadPoolExecutor(max_workers=workers)
         self.stats = {"requests": 0, "cached": 0, "hits": 0, "bytes_new": 0, "errors": 0}
 
@@ -74,6 +78,8 @@ class Fetcher:
             self.urlmap = {k: v for k, v in self.urlmap.items() if v.get("t", 0) > cutoff}
             with open(self.cache_path, "w") as f:
                 json.dump(self.urlmap, f)
+        if self.webp:
+            self.webp.save()
 
     def _raw(self, url, timeout=25, retries=2, hdrs=None, method="GET"):
         """hdrs（dict）を渡すと、応答ヘッダー（小文字キー）を入れて返す。method="HEAD" で本文なし。"""
@@ -103,7 +109,15 @@ class Fetcher:
         st, body, _ = self._raw(url)
         return body.decode("utf-8", "replace") if st == 200 else None
 
+    def upgrade(self, rel):
+        """前回までに PNG で保存した blob を指す参照を、可逆 WebP にできるものは WebP の参照に直す。"""
+        if not self.webp or not rel or not rel.endswith(".png"):
+            return rel
+        return self.webp.upgrade_rel(rel)
+
     def store(self, body, ext):
+        if ext == "png" and self.webp:
+            body, ext = self.webp.png_to_blob(body)
         sha = hashlib.sha256(body).hexdigest()
         rel = f"data/blobs/{sha}.{ext}"
         p = os.path.join(self.blob_dir, f"{sha}.{ext}")
@@ -136,9 +150,11 @@ class Fetcher:
             with self.lock:
                 hit = self.urlmap.get(url)
             if hit and os.path.exists(os.path.join(self.blob_dir, os.path.basename(hit["f"]))):
+                up = self.upgrade(hit["f"])
                 with self.lock:
                     self.stats["cached"] += 1
-                return hit["f"]
+                    hit["f"] = up
+                return up
         h = {}
         st, body, ct = self._raw(url, hdrs=h)
         if st != 200 or not body:
@@ -177,11 +193,13 @@ class Fetcher:
         with self.lock:
             hit = self.urlmap.get(key)
         if hit and hit.get("sig") == sig and os.path.exists(os.path.join(self.blob_dir, os.path.basename(hit["f"]))):
+            up = self.upgrade(hit["f"])
             with self.lock:
                 hit["t"] = time.time()          # 7日掃除で消えないよう更新
+                hit["f"] = up
                 self.stats["cached"] += 1
                 self.stats["unchanged"] = self.stats.get("unchanged", 0) + 1
-            return hit["f"], lm
+            return up, lm
         rel = self.image(url)
         if rel:
             with self.lock:
@@ -1044,6 +1062,33 @@ def build_charts(data_dir, airports, workers=16):
     F.pool.shutdown(wait=False)
     return {"schema": "flight-buddy-charts/2", "fetchedAt": iso(dt.datetime.now(UTC)), "categories": cats,
             "errors": sorted(errors), "stats": st}
+
+
+def upgrade_png_refs(charts, data_dir):
+    """図の全コマの画像参照のうち、PNG の blob で可逆 WebP にできるものを WebP の参照に直す（前回パックから引き継いだコマも）。
+    戻り値: 直した参照の数。WebP にできない（画素が同じにならない・小さくならない等）ものは PNG のまま。"""
+    if os.environ.get("FB_NO_WEBP"):
+        return 0
+    memo = webp_lossless.memo_for(data_dir)
+    todo = []
+    for c in charts.get("categories", []):
+        for it in c.get("items", []):
+            for v in (it.get("product") or {}).get("variants") or []:
+                for fr in v.get("frames", []):
+                    for im in fr.get("images", []):
+                        if im.get("file", "").endswith(".png"):
+                            todo.append(im)
+    files = sorted({im["file"] for im in todo})
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        newrel = dict(zip(files, ex.map(memo.upgrade_rel, files)))
+    n = 0
+    for im in todo:
+        r = newrel.get(im["file"], im["file"])
+        if r != im["file"]:
+            im["file"] = r
+            n += 1
+    memo.save()
+    return n
 
 
 def referenced_blobs(charts):

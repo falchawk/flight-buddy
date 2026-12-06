@@ -48,6 +48,7 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 JST = dt.timezone(dt.timedelta(hours=9))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import charts as chartlib  # noqa: E402
+import webp_lossless  # noqa: E402
 import swim_staging
 from flightcat import classify_metar  # noqa: E402
 import schedule  # noqa: E402
@@ -737,6 +738,8 @@ def brief_images(text, img_dir):
         if not ext or not body:
             log(f"BRIEF 画像が PNG/JPG ではない: {name}")
             continue
+        if ext == "png" and not os.environ.get("FB_NO_WEBP"):
+            body, ext = webp_lossless.memo_for(DATA).png_to_blob(body)   # 画素が同じと確かめられた時だけ可逆 WebP
         rel = f"data/blobs/{hashlib.sha256(body).hexdigest()}.{ext}"
         dst = os.path.join(ROOT, rel)
         if not os.path.exists(dst):
@@ -949,6 +952,11 @@ def build(args):
             carried = merge_prev_products(charts, prev_charts) if chart_mode == "new" else 0
             if carried:
                 log(f"今回取れなかった図 {carried} 件は前回分を引き継ぎ")
+        # PNG のままの参照（前回パックから引き継いだコマなど）も、画素が同じと確かめられるものは可逆 WebP の参照にする
+        t_webp = time.time()
+        n_up = chartlib.upgrade_png_refs(charts, DATA)
+        wst = webp_lossless.memo_for(DATA).stats
+        log(f"可逆WebP: 参照を{n_up}件直した ／ 今回の変換 {wst['converted']}枚（{wst['bytes_in']}B→{wst['bytes_out']}B）・PNGのまま {wst['kept']}枚・記録の再利用 {wst['memo']}枚 ／ 変換時間 {wst['seconds']:.1f}s（実時間 {time.time() - t_webp:.1f}s）")
         # 任意: --charts-dir の追加図（旧 MetAir ステージング等）
         allow_restricted = args.allow_restricted or bool(cfg.get("include_restricted", False))
         extra, skipped = [], []

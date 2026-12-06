@@ -51,10 +51,12 @@ def keyed_image(F, url, key, to_webp=False, hdrs=None):
     with F.lock:
         hit = F.urlmap.get(key)
     if hit and os.path.exists(os.path.join(F.blob_dir, os.path.basename(hit["f"]))):
+        up = F.upgrade(hit["f"])
         with F.lock:
             hit["t"] = time.time()
+            hit["f"] = up
             F.stats["cached"] += 1
-        return hit["f"]
+        return up
     h = {} if hdrs is None else hdrs
     st, body, ct = F._raw(url, hdrs=h)
     if st != 200 or not body:

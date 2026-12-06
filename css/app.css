@@ -143,6 +143,8 @@ label.block{margin-top:14px}
 .badge.new{color:var(--on-accent);background:var(--accent)}
 .badge.na{color:var(--text-dim)}
 .badge.carried{background:var(--warn-bg);color:var(--warn-fg)}
+.badge.pending{background:var(--warn-bg);color:var(--warn-fg)}   /* 図の画像が取得中・古いコマ */
+.img-note{margin-top:6px}
 
 /* ---------- raw text */
 .raw{font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word;background:var(--bg-inset);border:.5px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px}
