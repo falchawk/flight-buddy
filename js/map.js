@@ -1,7 +1,7 @@
 // MAP（旧 Flight Buddy の MAP タブに相当）
 // - Leaflet（同梱・オフライン可）＋同梱の基図（Natural Earth 簡略化 GeoJSON。全世界＋東アジア詳細）
 // - オンライン時だけ任意で背景タイル（Esri Dark/Light Gray）を重ねる（キャッシュしない）
-// - 空港: パック内の全空港を飛行状態（VFR/MVFR/IFR/LIFR）の色で表示。選択空港は大きく＋ICAOラベル
+// - 空港: パック内の全空港を天候区分（VFR/MVFR/IFR/LIFR）の色で表示。選択空港は大きく＋ICAOラベル
 //   タップでポップアップ（METAR / TAF / NOTAM件数）。経緯線、現在地（位置情報、オフラインでも可）
 (function () {
   const CAT = { VFR: '#00C853', MVFR: '#2196F3', IFR: '#E53935', LIFR: '#C2185B' };

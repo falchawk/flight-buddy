@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.98';
+  const APP_VERSION = '1.9.99';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -58,7 +58,7 @@
   }
   const fmtBytes = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.round((b || 0) / 1024)}KB`);
   const airportInfo = (icao) => (window.FB_AIRPORTS || []).find((a) => a.icao === icao) || null;
-  // 全空港の一覧（index.json：名称・位置・国・飛行状態だけ）。旧形式のパックは airports.json から
+  // 全空港の一覧（index.json：名称・位置・国・天候区分だけ）。旧形式のパックは airports.json から
   const apIdx = (icao) => state.pack?.index?.airports?.[icao] || state.pack?.airports?.airports?.[icao] || null;
   const apName = (icao) => { const a = airportInfo(icao); const p = apIdx(icao); return a ? a.name : (state.pack?.manifest?.airportNames?.[icao] || p?.name || icao); };
   const apCodes = (icao) => { const a = airportInfo(icao); const p = apIdx(icao); const iata = a?.iata || p?.iata; return iata ? `${icao} / ${iata}` : icao; };
@@ -295,7 +295,7 @@
     if (!src && e.error) out.push(`AWC: ${e.error}`);
     return out.map((t) => `<div class="doc-note">${esc(t)}</div>`).join('');
   }
-  // WX 空港カード上の説明：TAF の色と赤の意味だけを常に出し、「飛行状態：」のボタン（MAP の凡例ボタンと同じ作り）を押すと判定基準を下に表示（もう一度押すと閉じる）。文は分けただけで変えていない
+  // WX 空港カード上の説明：TAF の色と赤の意味だけを常に出し、「天候区分：」のボタン（MAP の凡例ボタンと同じ作り）を押すと判定基準を下に表示（もう一度押すと閉じる）。文は分けただけで変えていない
   let wxCritOpen = false;
   function setupWxCritToggle() {
     if (setupWxCritToggle.done) return; setupWxCritToggle.done = true;
@@ -314,7 +314,7 @@
         const rec = window.FBWxLive.receivedAt;
         liveHint = ` ／ LIVE ${navigator.onLine ? '更新' : '受信'} ${esc(fmtJst(rec))}（${esc(ageText(rec))}）`;
       }
-      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">飛行状態：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
+      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">天候区分：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
     for (const icao of icaos) {
       const e = wxOf(icao);
       const card = document.createElement('div'); card.className = 'card';
@@ -327,7 +327,7 @@
         const speci = !!(e.speci || (latest && window.FBWxLive && window.FBWxLive.isSpeci(latest)));
         const ms = window.FBWx.metarState(e, null, icao);
         body = `<div class="wxc-m">${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
-          <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA" title="METAR から視程・雲高を読み取れないため飛行状態を判定できません">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '飛行状態の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '飛行状態の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
+          <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA" title="METAR から視程・雲高を読み取れないため天候区分を判定できません">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '天候区分の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '天候区分の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
           ${latest ? `<div class="raw${speci ? ' speci-now' : ''}">${window.FBWx.highlight(latest.raw, icao)}</div>` : naBox('METAR 未取得')}
           ${srcNotes(e, 'metar')}
           ${e.metar?.length > 1 ? `<details><summary>過去のMETAR（直近3時間・${e.metar.length - 1}件）</summary>${e.metar.slice(1).map((x) => `<div class="raw" style="margin-top:4px">${window.FBWx.highlight(x.raw, icao)}</div>`).join('')}</details>` : ''}
@@ -732,8 +732,8 @@
       const lat = p?.lat ?? a?.lat, lon = p?.lon ?? a?.lon;
       if (lat == null || lon == null) continue;
       const e = liveOn() ? window.FBWxLive.mergedWx(state.pack, icao) : wx[icao], mt = e?.metar?.[0];
-      // 選んでいない空港は一覧（index.json）の飛行状態だけ（METAR 本文などは選んだ空港の分だけダウンロード）
-      // 取得失敗で前回の値（STALE）・観測から12時間超・METAR なしは、古い飛行状態の色を付けずグレー
+      // 選んでいない空港は一覧（index.json）の天候区分だけ（METAR 本文などは選んだ空港の分だけダウンロード）
+      // 取得失敗で前回の値（STALE）・観測から12時間超・METAR なしは、古い天候区分の色を付けずグレー
       const ms = window.FBWx.metarState(e, idx[icao], icao);
       const cat = ms.state === 'ok' ? ms.cat : null;
       list.push({ icao, lat, lon, cat, wxState: ms.state, sel: sel.includes(icao), duty: dutyIcaos.has(icao), name: apName(icao), codes: apCodes(icao),
@@ -741,7 +741,7 @@
           const n = state.pack?.notam?.airports?.[icao];
           const nn = n?.items?.length;
           return `<div class="pop-title"><b>${esc(apName(icao))}</b> <span class="codes">${esc(apCodes(icao))}</span> ${cat ? `<span class="badge ${cat}">${cat}</span>` : ms.state === 'stale' ? '<span class="badge stale">STALE</span>' : ms.state === 'undetermined' ? '<span class="badge NODATA">判定不可</span>' : '<span class="badge na">METARなし</span>'}</div>
-            ${ms.state === 'stale' ? `<p class="hint">${e?.carriedOver ? '今回の取得に失敗したため前回の値です。' : ''}${ms.lastObs ? `観測 ${esc(fmtJst(ms.lastObs))}（${esc(ageText(ms.lastObs))}）。` : ''}飛行状態の色は付けていません。</p>` : ''}
+            ${ms.state === 'stale' ? `<p class="hint">${e?.carriedOver ? '今回の取得に失敗したため前回の値です。' : ''}${ms.lastObs ? `観測 ${esc(fmtJst(ms.lastObs))}（${esc(ageText(ms.lastObs))}）。` : ''}天候区分の色は付けていません。</p>` : ''}
             ${!e && state.pack?.manifest?.airportFiles ? `<p class="hint">${sel.includes(icao) ? esc(missText(icao)) : 'この空港は選択していません。SETTINGS で選ぶと METAR/TAF・NOTAM などをこの端末にダウンロードします。'}</p>` : ''}
             ${mt ? `<div class="sub-label">${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? 'SPECI' : 'METAR'} ${esc(fmtUtc(mt.obsTime))} ${liveTag(e.live && e.live.metar)}</div><div class="raw${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? ' speci-now' : ''}">${window.FBWx.highlight(mt.raw, icao)}</div>` : ''}
             ${e?.taf ? `<div class="sub-label">TAF ${liveTag(e.live && e.live.taf)}</div><div class="raw">${window.FBWx.tafLines(e.taf.raw, icao)}</div>` : ''}
@@ -774,7 +774,7 @@
     MVFR: ['国内（航空法）：視程 5000m〜5SM または 雲高 1000〜3000ft', 'FAA基準（海外・RJ/RO 以外）：視程 3〜5SM または 雲高 1000〜3000ft'],
     IFR: ['国内（航空法施行規則§5）：視程 5000m 未満 または 雲高 1000ft 未満。告示空港（8km/450m）は 視程 8000m 未満 または 1500ft 未満（現在 指定 0 件）', 'FAA基準（海外・RJ/RO 以外）：視程 1SM 以上 3SM 未満 または 雲高 500ft 以上 1000ft 未満'],
     LIFR: ['国内・海外とも FAA 基準：視程 1SM 未満 または 雲高 500ft 未満'],
-    NODATA: ['グレー：いまの METAR で飛行状態を出せない空港。今回の取得に失敗して前回の値（WX の STALE）・観測から12時間以上たった METAR・METAR なし・本文から視程も雲高も読めない（判定不可）。古い飛行状態の色や VFR は付けません'],
+    NODATA: ['グレー：いまの METAR で天候区分を出せない空港。今回の取得に失敗して前回の値（WX の STALE）・観測から12時間以上たった METAR・METAR なし・本文から視程も雲高も読めない（判定不可）。古い天候区分の色や VFR は付けません'],
   };
   function setupMapLegend() {
     const box = $('map-thresh'); const legend = document.querySelector('.map-legend');

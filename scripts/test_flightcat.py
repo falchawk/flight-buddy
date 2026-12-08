@@ -1,4 +1,4 @@
-"""飛行状態の判定（scripts/flightcat.py と swim_staging の後処理）。判定できない METAR は VFR にしない。"""
+"""天候区分の判定（scripts/flightcat.py と swim_staging の後処理）。判定できない METAR は VFR にしない。"""
 import os
 import sys
 import unittest

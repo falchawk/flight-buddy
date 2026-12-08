@@ -165,8 +165,8 @@
     return rank[fv] <= rank[fc] ? fv : fc;
   }
   // METAR が「いまの値」として使えるか。scripts/build_pack.py の CARRY_METAR_MAX_H と同じ 12 時間。
-  // e = その空港の wx（選んだ空港）、ix = index.json の 1 空港（選んでいない空港は飛行状態だけ）。
-  // 戻り値 state: 'ok'（いまの METAR）／'stale'（取得失敗で前回の値・観測から12時間超）／'undetermined'（METAR はあるが飛行状態を判定できない）／'none'（METAR なし）
+  // e = その空港の wx（選んだ空港）、ix = index.json の 1 空港（選んでいない空港は天候区分だけ）。
+  // 戻り値 state: 'ok'（いまの METAR）／'stale'（取得失敗で前回の値・観測から12時間超）／'undetermined'（METAR はあるが天候区分を判定できない）／'none'（METAR なし）
   const METAR_MAX_AGE_MS = 12 * 3600 * 1000;
   function metarState(e, ix, icao, now) {
     const t = now == null ? Date.now() : now;

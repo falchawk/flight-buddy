@@ -6,7 +6,7 @@ const W = require('../js/wx.js');
 const FC = require('../fetchers/swim/lib/flightCategory.js');
 const base = (cloud) => `RJTT 081200Z 18010KT 9999 ${cloud} 18/10 Q1010`;
 const cases = [
-  // [雲グループ, シーリング ft, 飛行状態]
+  // [雲グループ, シーリング ft, 天候区分]
   ['BKN008CB', 800, 'IFR'], ['BKN008TCU', 800, 'IFR'], ['BKN008ST', 800, 'IFR'], ['BKN008SC', 800, 'IFR'], ['BKN008CU', 800, 'IFR'],
   ['OVC004ST', 400, 'LIFR'], ['OVC004', 400, 'LIFR'], ['BKN008', 800, 'IFR'], ['VV003', 300, 'LIFR'],
   ['BKN012CB', 1200, 'MVFR'], ['BKN020AC', 2000, 'MVFR'], ['OVC030NS', 3000, 'MVFR'], ['BKN040CI', 4000, 'VFR'],

@@ -7,7 +7,7 @@ Flight Buddy pack builder
 
 出力（共有ファイル＝全端末がダウンロード／空港別＝各端末が SETTINGS で選んだ空港だけダウンロード）:
   data/packs/<packId>/manifest.json   … 目録（共有ファイル・共有の図・空港別ファイル airportFiles の一覧＋sha256＋サイズ）
-  data/packs/<packId>/index.json      … 全空港の一覧（名称・位置・国・飛行状態のみ。SETTINGS の空港選択と MAP 用。小さい）
+  data/packs/<packId>/index.json      … 全空港の一覧（名称・位置・国・天候区分のみ。SETTINGS の空港選択と MAP 用。小さい）
   data/packs/<packId>/ap/<ICAO>.json  … 空港別：METAR/TAF・NOTAM・ATIS・空港プロファイル（SWIM・AIP Lost Comm）・飛行場時系列の画像参照・地上図（NOTAM照合）
   data/packs/<packId>/wx.json ほか    … wx / notam / atis / airports は出所・取得時刻などの共通情報だけ（空港ごとの中身は ap/）
   data/packs/<packId>/brief.json      … ボットが書いたブリーフ本文（--brief）

@@ -1,4 +1,4 @@
-"""飛行状態（VFR/MVFR/IFR/LIFR）の判定。日本の航空法優先＋日本に無い区分だけ FAA の基準。
+"""天候区分（VFR/MVFR/IFR/LIFR）の判定。日本の航空法優先＋日本に無い区分だけ FAA の基準。
 
   IFR/VFR の境界 ＝ 航空法施行規則 第5条第4号（管制圏内の空港等の有視界気象状態）
                    地上視程 5,000m 以上 かつ 雲高 300m(≒1,000ft) 以上 → VFR 側。
@@ -123,7 +123,7 @@ def observed_part(text):
 
 
 def classify_metar(text, icao=None):
-    """METAR 本文から飛行状態。判定できなければ None。icao が告示空港なら 8km/1,500ft 基準。"""
+    """METAR 本文から天候区分。判定できなければ None。icao が告示空港なら 8km/1,500ft 基準。"""
     if not text:
         return None
     text = observed_part(text)
