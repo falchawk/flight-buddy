@@ -1,5 +1,5 @@
 // TAS早見表（圧縮性考慮）。旧アプリ(wx-brief)の計算式を移植。完全オフライン。
-// 気温差（ISA+◯℃）は任意の入力（初期値 0＝標準大気のまま）。気圧高度（FL）は標準大気の気圧で決まるので、IAS↔マッハの関係・「‐」・交差高度は気温で変わらず、
+// 気温差（ISA+◯℃）は任意の入力（初期値 0＝標準大気のまま）。気圧高度（FL）は標準大気の気圧で決まるので、IAS↔マッハの関係・「‐」は気温で変わらず、
 // 音速（＝TAS）だけが √(外気温/標準の気温) で変わる。
 (function () {
   const G0 = 9.80665, R = 287.05287, GAMMA = 1.4, T0 = 288.15, LAPSE = 0.0065, M_PER_FT = 0.3048, TROPO_M = 11000;
@@ -20,9 +20,9 @@
     { label: 'IAS320', kind: 'ias', v: 320 }, { label: 'IAS330', kind: 'ias', v: 330 }, { label: 'M0.76', kind: 'mach', v: 0.76 }, { label: 'M0.78', kind: 'mach', v: 0.78 },
     { label: 'M0.79', kind: 'mach', v: 0.79 },
   ];
-  const MAX_IAS_KT = 330;   // 「‐」にする IAS 相当の上限（列 IAS320 はそのまま。マッハ列でこの値を超えるマスだけ出さない）
-  const MAX_MACH = 0.79;
-  const XOVER_MACH = 0.78;  // 薄い線：その IAS 列がこのマッハと同じ速さになる高度
+  // 「‐」にする基準値＝通常の運航で使う範囲の端（運用限界ではない。AOM の MMO は M0.82・VMO は 350kt）
+  const MAX_IAS_KT = 330;   // マッハ列：IAS 相当がこの値を超えるマスは「‐」（列 IAS320 はそのまま）
+  const MAX_MACH = 0.79;    // IAS 列：マッハがこの値を超えるマスは「‐」
   const DT_MAX = 60;
   const isaTempK = (h) => theta(h) * T0;
   // 気温差 dT（℃）。TAS = マッハ × 音速。マッハは気圧（＝気圧高度）と CAS だけで決まり、気温差は音速にだけ効く
@@ -34,20 +34,6 @@
   const clampDt = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-DT_MAX, Math.min(DT_MAX, n)) : 0; };
   const flName = (h) => `FL${String(h / 100).padStart(3, '0')}`;
   const sgn = (n) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
-  // IAS 列が M0.78 になる高度（ft）。マッハは固定 CAS で高度とともに増えるので二分法
-  function crossAlt(ias, mach) {
-    let lo = 0, hi = 80000;
-    if (iasToMach(ias, hi) < mach) return null;
-    for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (iasToMach(ias, mid) < mach) lo = mid; else hi = mid; }
-    return (lo + hi) / 2;
-  }
-  // 線を引く行（上から数えて最初に h <= 交差高度 になる行。表の範囲外なら null）
-  function crossRow(c) {
-    if (c.kind !== 'ias') return null;
-    const hx = crossAlt(c.v, XOVER_MACH);
-    if (hx == null || hx >= ALTS[0] || hx < ALTS[ALTS.length - 1]) return null;
-    return ALTS.findIndex((h) => h <= hx);
-  }
   // マスをタップした時の1行説明
   function detail(c, h, dT) {
     const t = `${flName(h)}（${fmt(h, 0)} ft）`;
@@ -55,42 +41,143 @@
     const oatTxt = `外気温 ${oat >= 0 ? '' : '−'}${Math.abs(oat).toFixed(1)}℃（ISA${dT ? sgn(dT) : '+0'}）`;
     if (c.kind === 'ias') {
       const M = iasToMach(c.v, h), isOver = M > MAX_MACH;
-      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)}${isOver ? `（M${MAX_MACH} を超えるので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
+      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)}${isOver ? `（通常の運航で使う範囲（M${MAX_MACH} まで）の外なので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
     }
     const ias = machToIas(c.v, h), isOver = ias > MAX_IAS_KT;
-    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt${isOver ? `（IAS ${MAX_IAS_KT}kt を超えるので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
+    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt${isOver ? `（通常の運航で使う範囲（IAS ${MAX_IAS_KT}kt まで）の外なので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
   }
   const state = { dT: 0, sel: null };
   const NOTE_ISA = '気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）';
   function build(table, dT) {
     const dt = dT == null ? state.dT : dT;
-    const xr = COLS.map(crossRow);
-    const head = COLS.map((c) => `<th>${c.label}</th>`).join('');
+    const nIas = COLS.filter((c) => c.kind === 'ias').length;
+    const firstMach = COLS.findIndex((c) => c.kind === 'mach');   // この列の左に IAS グループとの太めの縦線
+    // 見出し：上の段にグループ名（IAS / MACH、英語）、下の段に各列の名前
+    const grp = `<tr class="tas-grp"><th class="tas-corner"></th><th colspan="${nIas}">IAS</th><th colspan="${COLS.length - nIas}" class="tas-div">MACH</th></tr>`;
+    const head = COLS.map((c, ci) => `<th${ci === firstMach ? ' class="tas-div"' : ''}>${c.label}</th>`).join('');
     const body = ALTS.map((h, ri) => {
       const cells = COLS.map((c, ci) => {
         const sel = state.sel && state.sel[0] === ci && state.sel[1] === ri;
         const k = [];
-        if (xr[ci] === ri) k.push('tas-xl');
+        if (ci === firstMach) k.push('tas-div');
         if (sel) k.push('tas-sel');
         if (over(c, h)) return `<td class="${['tas-cell-dash', ...k].join(' ')}" data-c="${ci}" data-r="${ri}">‐</td>`;
         const r = Math.round(tas(c, h, dt)); const cc = cls(r);
         if (cc) k.push(cc);
         return `<td${k.length ? ` class="${k.join(' ')}"` : ''} data-c="${ci}" data-r="${ri}">${r}</td>`;
       }).join('');
-      return `<tr><th>${flName(h)}<span class="tas-alt-ft">${fmt(h, 0)} ft</span></th>${cells}</tr>`;
+      return `<tr${h % 10000 === 0 ? ' class="tas-k100"' : ''}><th>${flName(h)}<span class="tas-alt-ft">${fmt(h, 0)} ft</span></th>${cells}</tr>`;
     }).join('');
-    table.innerHTML = `<thead><tr><th>ALT</th>${head}</tr></thead><tbody>${body}</tbody>`;
+    table.innerHTML = `<thead>${grp}<tr class="tas-cols"><th>ALT</th>${head}</tr></thead><tbody>${body}</tbody>`;
+    // 下の段の見出し（ALT・IAS250…）を上の段のすぐ下に固定する
+    syncGroupHeaderOffset(table);
+  }
+  // 下の段の見出しを上の段のすぐ下に固定するための位置。TAS タブが非表示のときに描くと高さ 0 になるので、タブを開いたときにも測り直す
+  function syncGroupHeaderOffset(table) {
+    const g = table && table.tHead && table.tHead.rows[0];
+    const gh = g ? g.getBoundingClientRect().height : 0;
+    if (gh) table.style.setProperty('--tas-grp-h', `${gh}px`);
+  }
+  // 吹き出し（タップしたマスの説明）の位置。cell・bounds は画面（viewport）座標の矩形 {left, top, right, bottom}。
+  // 優先順：マスの上 → 下 → 右 → 左。上下のときは横をマスの中央に合わせ、左右のときは縦をマスの中央に合わせ、bounds からはみ出す分は内側へ寄せる。
+  // どこにも入らないとき（画面が極端に低いとき）は bounds の中に収まる位置へ寄せる。arrow は吹き出しの左上から矢印の中心までの距離。
+  // obst：表の固定の見出し（2段）の矩形。吹き出しがここに重なる位置は選ばない（見出しの上に出すのは可）
+  function placePopup(cell, size, bounds, gap, obst) {
+    const g = gap == null ? 10 : gap;
+    const cx = (cell.left + cell.right) / 2, cy = (cell.top + cell.bottom) / 2;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+    const cxLeft = clamp(cx - size.width / 2, bounds.left, bounds.right - size.width);
+    const cyTop = clamp(cy - size.height / 2, bounds.top, bounds.bottom - size.height);
+    let side, left, top;
+    const hitsObst = (l, t) => !!obst && l < obst.right && l + size.width > obst.left && t < obst.bottom && t + size.height > obst.top;
+    const aboveTop = cell.top - g - size.height, belowTop = cell.bottom + g;
+    if (aboveTop >= bounds.top && !hitsObst(cxLeft, aboveTop)) { side = 'above'; top = aboveTop; left = cxLeft; }
+    else if (belowTop + size.height <= bounds.bottom && !hitsObst(cxLeft, belowTop)) { side = 'below'; top = belowTop; left = cxLeft; }
+    else if (cell.right + g + size.width <= bounds.right && !hitsObst(cell.right + g, cyTop)) { side = 'right'; left = cell.right + g; top = cyTop; }
+    else if (cell.left - g - size.width >= bounds.left && !hitsObst(cell.left - g - size.width, cyTop)) { side = 'left'; left = cell.left - g - size.width; top = cyTop; }
+    else if (aboveTop >= bounds.top) { side = 'above'; top = aboveTop; left = cxLeft; }   // 固定の見出しに少し重なっても、マスのすぐ上に出す（吹き出しは見出しより前面）
+    else if (belowTop + size.height <= bounds.bottom) { side = 'below'; top = belowTop; left = cxLeft; }
+    else { side = 'above'; top = clamp(aboveTop, bounds.top, bounds.bottom - size.height); left = cxLeft; }
+    const ARROW_INSET = 14;
+    const arrow = (side === 'above' || side === 'below')
+      ? clamp(cx - left, ARROW_INSET, size.width - ARROW_INSET)
+      : clamp(cy - top, ARROW_INSET, size.height - ARROW_INSET);
+    return { left, top, side, arrow };
+  }
+  // 吹き出しを出してよい範囲：上はステータスバーの下（＝#pages の上端）、下は下のタブバーの上端、左右は画面の端から少し内側
+  function popupBounds() {
+    const vv = typeof window !== 'undefined' && window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+    const ox = vv ? vv.offsetLeft : 0, oy = vv ? vv.offsetTop : 0;
+    const pad = 6;
+    let top = oy + pad, bottom = oy + vh - pad;
+    const pages = document.getElementById('pages'); if (pages) top = Math.max(top, pages.getBoundingClientRect().top + 4);
+    const tabbar = document.querySelector('.tabbar'); if (tabbar) bottom = Math.min(bottom, tabbar.getBoundingClientRect().top - 4);
+    return { left: ox + pad, top, right: ox + vw - pad, bottom };
+  }
+  // マスのうち実際に見えている部分（表の枠の中で、固定の見出し行・固定の ALT 列に隠れていない部分）。全部隠れていれば null
+  function visibleCellRect(td) {
+    const r = td.getBoundingClientRect();
+    const wrap = td.closest('.tas-table-wrap'); if (!wrap) return r;
+    const w = wrap.getBoundingClientRect();
+    const rowHead = td.parentElement && td.parentElement.querySelector('th');
+    // 固定の見出し（2段）の下端＝下の段の見出しセルの下端（thead 自体は中のスクロールと一緒に動くので使わない）
+    const hb = stickyHeadBottom(wrap);
+    const top = Math.max(r.top, w.top, hb == null ? -Infinity : hb);
+    const left = Math.max(r.left, w.left, rowHead ? rowHead.getBoundingClientRect().right : -Infinity);
+    const pb = popupBounds();
+    const bottom = Math.min(r.bottom, w.bottom, pb.bottom), right = Math.min(r.right, w.right, pb.right);
+    if (bottom - top < 4 || right - left < 4) return null;
+    return { left, top, right, bottom };
+  }
+  function stickyHeadBottom(wrap) {
+    const th = wrap.querySelector('thead tr.tas-cols th') || wrap.querySelector('thead th');
+    return th ? th.getBoundingClientRect().bottom : null;
+  }
+  let pop = null;
+  function popupEl() {
+    if (pop && pop.isConnected) return pop;
+    pop = document.createElement('div');
+    pop.className = 'tas-pop'; pop.id = 'tas-pop';
+    pop.setAttribute('role', 'tooltip'); pop.hidden = true;
+    document.body.appendChild(pop);
+    return pop;
+  }
+  function hidePopup() {
+    if (pop) pop.hidden = true;
+    state.sel = null;
+    document.querySelectorAll('#tas-table td.tas-sel').forEach((td) => td.classList.remove('tas-sel'));
+  }
+  function showPopup() {
+    const td = state.sel && document.querySelector(`#tas-table td[data-c="${state.sel[0]}"][data-r="${state.sel[1]}"]`);
+    const panel = document.getElementById('tab-tas');
+    if (!td || (panel && !panel.classList.contains('active'))) { if (pop) pop.hidden = true; return; }
+    const cell = visibleCellRect(td);
+    if (!cell) { hidePopup(); return; }
+    const el = popupEl();
+    el.textContent = detail(COLS[state.sel[0]], ALTS[state.sel[1]], state.dT);
+    el.hidden = false;
+    el.style.left = '0px'; el.style.top = '0px';
+    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    const wrap = td.closest('.tas-table-wrap');
+    const hb = wrap ? stickyHeadBottom(wrap) : null;
+    const wr = wrap ? wrap.getBoundingClientRect() : null;
+    const obst = hb == null ? null : { left: wr.left, right: wr.right, top: Math.min(wr.top, hb), bottom: hb };
+    const p = placePopup(cell, size, popupBounds(), 10, obst);
+    el.style.left = `${Math.round(p.left)}px`; el.style.top = `${Math.round(p.top)}px`;
+    el.dataset.side = p.side;
+    el.style.setProperty('--tas-pop-arrow', `${Math.round(p.arrow)}px`);
   }
   // 画面の部品（index.html の #tas-dt など）をつなぐ
   function setup() {
     const $ = (id) => document.getElementById(id);
     const table = $('tas-table'); if (!table) return;
-    const input = $('tas-dt'), detailEl = $('tas-detail'), noteEl = $('tas-temp-note');
+    const input = $('tas-dt'), noteEl = $('tas-temp-note');
     const redraw = () => {
       build(table);
-      if (noteEl) noteEl.textContent = state.dT === 0 ? NOTE_ISA : `Temperature: ISA${sgn(state.dT)}℃（全高度一定）。「‐」と薄い線は気温で変わらず、TAS だけ変わります`;
+      if (noteEl) noteEl.textContent = state.dT === 0 ? NOTE_ISA : `Temperature: ISA${sgn(state.dT)}℃（全高度一定）。「‐」は気温で変わらず、TAS だけ変わります`;
       if (noteEl) noteEl.classList.toggle('tas-temp-on', state.dT !== 0);
-      if (detailEl) detailEl.textContent = state.sel ? detail(COLS[state.sel[0]], ALTS[state.sel[1]], state.dT) : 'マスをタップすると、その高度の IAS・マッハ・TAS・外気温を表示します';
+      if (state.sel) showPopup(); else if (pop) pop.hidden = true;
     };
     const setDt = (v) => { state.dT = clampDt(Math.round(Number(v) || 0)); if (input) input.value = String(state.dT); redraw(); };
     if (input) {
@@ -103,14 +190,31 @@
     bind('tas-dt-plus', () => setDt(state.dT + 1));
     bind('tas-dt-reset', () => setDt(0));
     table.onclick = (e) => {
-      const td = e.target.closest && e.target.closest('td[data-c]'); if (!td) return;
+      const td = e.target.closest && e.target.closest('td[data-c]');
+      if (!td) { if (state.sel) hidePopup(); return; }   // 見出し（ALT・列名）を押したら閉じる
       const sel = [Number(td.dataset.c), Number(td.dataset.r)];
-      state.sel = state.sel && state.sel[0] === sel[0] && state.sel[1] === sel[1] ? null : sel;   // もう一度押すと解除
+      const same = state.sel && state.sel[0] === sel[0] && state.sel[1] === sel[1];
+      state.sel = same ? null : sel;   // 同じマスをもう一度押すと閉じる。別のマスならそこへ移る
       redraw();
     };
+    // マス以外を押したら閉じる（マスの上は click で処理）
+    document.addEventListener('pointerdown', (e) => {
+      if (!state.sel) return;
+      const t = e.target;
+      if (t && t.closest && (t.closest('#tas-table td[data-c]') || t.closest('#tas-pop'))) return;
+      hidePopup();
+    }, true);
+    // スクロール（表の中・ページ・タブバー）や画面の大きさ・向きの変化で閉じる
+    document.addEventListener('scroll', () => { if (state.sel) hidePopup(); }, true);
+    window.addEventListener('resize', () => { if (state.sel) hidePopup(); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (state.sel) hidePopup(); });
+    // ほかのタブへ移ったら閉じる
+    const panel = $('tab-tas');
+    if (typeof ResizeObserver !== 'undefined') { const g = table.tHead && table.tHead.rows[0]; if (g) new ResizeObserver(() => syncGroupHeaderOffset(table)).observe(g); }
+    if (panel && typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (panel.classList.contains('active')) syncGroupHeaderOffset(table); else if (state.sel) hidePopup(); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     redraw();
   }
-  const api = { build, setup, detail, crossAlt, crossRow, aDt, isaTempK, iasToMach, machToIas, MAX_IAS_KT, MAX_MACH, XOVER_MACH, over, tas, COLS, ALTS, state };
+  const api = { build, setup, detail, placePopup, aDt, isaTempK, iasToMach, machToIas, MAX_IAS_KT, MAX_MACH, over, tas, COLS, ALTS, state };
   if (typeof window !== 'undefined') window.FBTas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

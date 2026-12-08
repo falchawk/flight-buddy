@@ -1,4 +1,4 @@
-// TAS 早見表：IAS 相当 330kt を超えるマス、または M0.79 を超えるマスは「‐」。気温差（ISA+◯）・交差高度の薄い線・タップ説明もここで検証。
+// TAS 早見表：IAS 相当 330kt を超えるマス、または M0.79 を超えるマスは「‐」。気温差（ISA+◯）・タップしたマスの吹き出し（位置の計算）もここで検証。
 const assert = require('assert');
 const T = require('../js/tas.js');
 
@@ -24,7 +24,7 @@ for (const c of T.COLS) {
 }
 assert.deepStrictEqual(changed, ['M0.76 FL240 TAS 459', 'M0.78 FL260 TAS 468', 'M0.78 FL250 TAS 470', 'M0.79 FL260 TAS 474']);
 
-// IAS 列の「‐」判定はこれまでどおりマッハ 0.79（上限 330 にしても IAS 列は変わらない）
+// IAS 列の「‐」判定はこれまでどおりマッハ 0.79（IAS 相当 330 にしても IAS 列は変わらない）
 assert.strictEqual(T.over({ kind: 'ias', v: 320 }, 28000), T.iasToMach(320, 28000) > 0.79);
 
 console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
@@ -75,26 +75,70 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
       assert.ok(Math.abs(r - Math.sqrt((T.isaTempK(h) + dT) / T.isaTempK(h))) < 1e-12);
     }
   }
-  // 交差高度（IAS 列が M0.78 になる高度）：Python の別計算 37426 / 32464 / 27779 / 26268 / 24780 ft
-  const want = { IAS250: 37426, IAS280: 32464, IAS310: 27779, IAS320: 26268, IAS330: 24780 };
-  for (const [lab, ft] of Object.entries(want)) assert.ok(Math.abs(T.crossAlt(T.COLS.find((c) => c.label === lab).v, T.XOVER_MACH) - ft) < 1, lab);
-  // 線は「その高度以下の最初の行」の上：IAS250→FL370、IAS280→FL320、IAS310→FL270、IAS320→FL260、IAS330→FL240。Mach 列は線なし
-  assert.deepStrictEqual(T.COLS.map((c) => { const r = T.crossRow(c); return r == null ? null : T.ALTS[r]; }), [37000, 32000, 27000, 26000, 24000, null, null, null]);
-  // 表の HTML：温度を変えても「‐」の位置と線の位置は同じ。値だけ変わる。タップ選択は枠線クラス
+  // 薄い線（M0.78 の交差高度）は削除済み：表の HTML に線のクラスが出ない
   const mk = () => ({ innerHTML: '' });
   const t0 = mk(), t1 = mk();
   T.build(t0, 0); T.build(t1, 15);
+  assert.ok(!/tas-xl/.test(t0.innerHTML) && !/tas-xl/.test(t1.innerHTML));
+  assert.strictEqual(T.crossAlt, undefined); assert.strictEqual(T.crossRow, undefined);
+  // 表の HTML：温度を変えても「‐」の位置は同じ。値だけ変わる。タップ選択は枠線クラス
   const dashes = (h) => [...h.innerHTML.matchAll(/<td class="([^"]*)" data-c="(\d+)" data-r="(\d+)"/g)].filter((m) => m[1].includes('tas-cell-dash')).map((m) => m[2] + ',' + m[3]).join(' ');
-  const lines = (h) => [...h.innerHTML.matchAll(/class="[^"]*tas-xl[^"]*" data-c="(\d+)" data-r="(\d+)"/g)].map((m) => m[1] + ',' + m[2]).join(' ');
   assert.strictEqual(dashes(t0), dashes(t1));
-  assert.strictEqual(lines(t0), lines(t1));
-  assert.strictEqual(lines(t0).split(' ').length, 5);
   assert.notStrictEqual(t0.innerHTML, t1.innerHTML);
   // 説明の1行
   const c330 = T.COLS.find((c) => c.label === 'IAS330'), c079 = T.COLS.find((c) => c.label === 'M0.79');
   assert.ok(/^FL250.*IAS 330kt → M0\.783 ／ TAS 471kt ／ 外気温 −34\.5℃（ISA\+0）$/.test(T.detail(c330, 25000, 0)), T.detail(c330, 25000, 0));
-  assert.ok(T.detail(c330, 26000, 0).includes('M0.79 を超えるので ‐'), T.detail(c330, 26000, 0));
-  assert.ok(T.detail(c079, 25000, 0).includes('IAS 333.1kt（IAS 330kt を超えるので ‐）'), T.detail(c079, 25000, 0));
+  assert.ok(T.detail(c330, 26000, 0).includes('（通常の運航で使う範囲（M0.79 まで）の外なので ‐）'), T.detail(c330, 26000, 0));
+  assert.ok(T.detail(c079, 25000, 0).includes('IAS 333.1kt（通常の運航で使う範囲（IAS 330kt まで）の外なので ‐）'), T.detail(c079, 25000, 0));
   assert.ok(T.detail(c079, 26000, 10).includes('ISA+10') && T.detail(c079, 26000, 10).includes('TAS ' + Math.round(T.tas(c079, 26000, 10)) + 'kt'));
-  console.log('test_tas temperature/crossover/detail: PASS');
+  console.log('test_tas temperature/detail: PASS');
+}
+
+// ---- 吹き出しの位置：上 → 下 → 右 → 左。bounds（ヘッダー・ステータスバーの下〜タブバーの上、画面の左右の内側）からはみ出さない
+{
+  const fs = require('fs');
+  const bounds = { left: 6, top: 110, right: 814, bottom: 1110 };   // iPad 縦 820×1180 相当
+  const size = { width: 420, height: 40 };
+  const cell = (l, t, w = 80, h = 44) => ({ left: l, top: t, right: l + w, bottom: t + h });
+  const inside = (p) => p.left >= bounds.left && p.top >= bounds.top && p.left + size.width <= bounds.right && p.top + size.height <= bounds.bottom;
+  // 真ん中のマス：上に出る。横はマスの中央
+  let p = T.placePopup(cell(360, 600), size, bounds, 10);
+  assert.strictEqual(p.side, 'above'); assert.strictEqual(p.top, 600 - 10 - 40); assert.strictEqual(p.left, 400 - 210); assert.strictEqual(p.arrow, 210);
+  assert.ok(inside(p));
+  // 上の端のマス（固定の見出し行のすぐ下）：上に入らない → 下
+  p = T.placePopup(cell(360, 120), size, bounds, 10);
+  assert.strictEqual(p.side, 'below'); assert.strictEqual(p.top, 164 + 10); assert.ok(inside(p));
+  // 左の端のマス：上に出るが、吹き出しは左へはみ出さないよう内側へ寄る。矢印はマスの中央を指す
+  p = T.placePopup(cell(90, 600), size, bounds, 10);
+  assert.strictEqual(p.side, 'above'); assert.strictEqual(p.left, bounds.left); assert.strictEqual(p.arrow, 130 - 6); assert.ok(inside(p));
+  // 右の端のマス
+  p = T.placePopup(cell(720, 600), size, bounds, 10);
+  assert.strictEqual(p.side, 'above'); assert.strictEqual(p.left, bounds.right - size.width); assert.strictEqual(p.arrow, 760 - p.left); assert.ok(inside(p));
+  // 上下とも入らない低い画面（横向きで表の見える範囲が狭い）：右 → 左
+  const low = { left: 6, top: 300, right: 1174, bottom: 380 };
+  p = T.placePopup(cell(100, 320), size, low, 10);
+  assert.strictEqual(p.side, 'right'); assert.strictEqual(p.left, 180 + 10); assert.ok(p.top >= low.top && p.top + size.height <= low.bottom);
+  p = T.placePopup(cell(1000, 320), size, low, 10);
+  assert.strictEqual(p.side, 'left'); assert.strictEqual(p.left, 1000 - 10 - size.width); assert.ok(p.top >= low.top && p.top + size.height <= low.bottom);
+  // 画面のソース：表の上の案内文はそのまま、凡例から薄い線の説明だけ削除
+  const html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('<p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・TAS・外気温を表示します</p>'));
+  assert.ok(html.includes('<p class="hint tas-legend">「‐」＝通常の運航で使う範囲（M0.79・IAS 330kt まで）の外のため表示しません。</p>'));
+  assert.ok(!html.includes('薄い線'));
+  const css = fs.readFileSync(require('path').join(__dirname, '..', 'css', 'app.css'), 'utf8');
+  assert.ok(!css.includes('tas-xl'));
+  // 表の固定の見出しに重なる「上」は選ばず、下に出す。見出しより上（表の外）に出せるならそちら
+  const obst = { left: 20, top: 400, right: 800, bottom: 470 };   // 見出し 2 段
+  p = T.placePopup(cell(360, 480), size, bounds, 10, obst);       // 見出しのすぐ下のマス：上に出すと見出しに重なる → 下
+  assert.strictEqual(p.side, 'below'); assert.strictEqual(p.top, 524 + 10);
+  p = T.placePopup(cell(360, 600), size, bounds, 10, obst);       // 真ん中のマス：上のまま
+  assert.strictEqual(p.side, 'above');
+  // 試作 案2：見出しの上の段にグループ名 IAS / MACH（英語）。表の見出しにカタカナなし。FL100/200/300/400 の行に tas-k100、M0.76 列の左に tas-div
+  const tg = { innerHTML: "" }; T.build(tg, 0);
+  const thead = tg.innerHTML.match(/<thead>.*?<\/thead>/)[0];
+  assert.ok(thead.includes('<tr class="tas-grp"><th class="tas-corner"></th><th colspan="5">IAS</th><th colspan="3" class="tas-div">MACH</th></tr>'), thead);
+  assert.ok(!/[\u30A0-\u30FF]/.test(thead), 'thead has katakana');
+  assert.strictEqual((tg.innerHTML.match(/<tr class="tas-k100">/g) || []).length, 4);
+  assert.ok(/<th class="tas-div">M0\.76<\/th>/.test(thead));
+  console.log('test_tas popup placement: PASS');
 }
