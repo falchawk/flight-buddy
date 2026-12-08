@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.92';
+  const APP_VERSION = '1.9.93';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -291,6 +291,17 @@
     if (!src && e.error) out.push(`AWC: ${e.error}`);
     return out.map((t) => `<div class="doc-note">${esc(t)}</div>`).join('');
   }
+  // WX 空港カード上の説明：TAF の色と赤の意味だけを常に出し、「飛行状態：」のボタン（MAP の凡例ボタンと同じ作り）を押すと判定基準を下に表示（もう一度押すと閉じる）。文は分けただけで変えていない
+  let wxCritOpen = false;
+  function setupWxCritToggle() {
+    if (setupWxCritToggle.done) return; setupWxCritToggle.done = true;
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-wx-crit]'); if (!b) return;
+      wxCritOpen = !wxCritOpen;
+      document.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', String(wxCritOpen)));
+      document.querySelectorAll('.wx-crit').forEach((x) => x.classList.toggle('hidden', !wxCritOpen));
+    });
+  }
   function renderWxCards(list) {
     const wx = state.pack?.wx, atis = state.pack?.atis;
     if (wx) {
@@ -299,7 +310,7 @@
         const rec = window.FBWxLive.receivedAt;
         liveHint = ` ／ LIVE ${navigator.onLine ? '更新' : '受信'} ${esc(fmtJst(rec))}（${esc(ageText(rec))}）`;
       }
-      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<br>飛行状態：IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div>`); }
+      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">飛行状態：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
     for (const icao of displayAirports()) {
       const e = wxOf(icao);
       const card = document.createElement('div'); card.className = 'card';
