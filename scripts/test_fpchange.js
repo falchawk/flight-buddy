@@ -75,7 +75,9 @@ assert.ok(Object.values(BLOCKS).some((b) => (b.lines || []).some((x) => x.ui.inc
 // ---- チェックリスト本体の文に出典・条文番号がない。「規程の文を見る」の中だけ出典を出す（2026-12-08 t421u）
 const stripOrig = (html) => html.replace(/<details class="fpc-orig">[\s\S]*?<\/details>/g, ' ');
 const origParts = (html) => [...html.matchAll(/<details class="fpc-orig">([\s\S]*?)<\/details>/g)].map((m) => m[1]);
-const BAD = /\d\s*[－\-‐]\s*\d+\s*[－\-‐]\s*\d|\bOMS?\s?\d|\bOM\b|運航規程|AAC|Attention All Crew|\bAOM\b|FCTM|\bOEN\b|OPERATION GUIDELINE|\bA0\d\d\b|\bS\d{1,2}\s*[－\-]\s*\d|規程第|Route Manual|別表|別記第/;
+const BAD_SRC = /\d\s*[－\-‐]\s*\d+\s*[－\-‐]\s*\d|\bOMS?\s?\d|\bOM\b|運航規程|AAC|Attention All Crew|\bAOM\b|FCTM|\bOEN\b|OPERATION GUIDELINE|\bA0\d\d\b|\bS\d{1,2}\s*[－\-]\s*\d|規程第|Route Manual|別表|別記第/;
+// Q6（2026-12-08）: 「Route Manual」は龍斗さんの指定で画面の本文に出す。それ以外の出典名は引き続き不可。
+const BAD = new RegExp(BAD_SRC.source.replace('|Route Manual|', '|'));
 const shown = [];
 for (const [id, n] of Object.entries(NODES)) {
   if (n.q) shown.push([id, n.q]);
@@ -129,6 +131,25 @@ assert.equal(r.thr, 1300); assert.equal(r.marginThr, -100); assert.equal(r.margi
 // 判定表示：30 分 Hold 量ちょうどは「以下」
 let h = F.calcHtml('fuelmgmt', { path: [], inp: { 'fm.efob': '1000', 'fm.h30': '1000' } });
 assert.ok(h.includes('30 分 Hold 量以下'));
+// Q7（2026-12-08）: EFOB を 2 欄に分けた。第 1 欄＝目的地（ATC 遅延情報）、第 2 欄＝実際に降りる飛行場（MAYDAY）
+r = F.fuelMgmt(3000, 'alt', 1000, 1800, null, 1000, 1200);
+assert.equal(r.marginThr, 200); assert.equal(r.margin30, 200); assert.equal(r.landUsedFallback, false);
+r = F.fuelMgmt(3000, 'alt', 1000, 1800, null, 1000, '');
+assert.equal(r.margin30, 2000); assert.equal(r.landUsedFallback, true);
+r = F.fuelMgmt(1500, 'alt', 1000, 1800, null, 1000, 900);
+assert.equal(r.marginThr, -1300); assert.equal(r.margin30, -100);
+r = F.fuelMgmt('', 'alt', 1000, 1800, null, 1000, 1200);
+assert.equal(r.marginThr, null); assert.equal(r.margin30, 200);
+// 旧保存値 fm.efob はそのまま第 1 欄に入る（キーを変えていない）／2 欄とも表示
+h = F.calcHtml('fuelmgmt', { path: [], inp: { 'fm.efob': '1000', 'fm.h30': '1000' } });
+assert.ok(h.includes('data-key="efob" value="1000"'));
+assert.ok(h.includes('目的地に降りたときの予想残燃料'));
+assert.ok(h.includes('実際に降りる飛行場での予想残燃料（目的地に降りるなら同じ数字）'));
+assert.ok(h.includes('30 分 Hold 量以下'));
+h = F.calcHtml('fuelmgmt', { path: [], inp: { 'fm.efob': '3000', 'fm.efobLand': '900', 'fm.h30': '1000', 'fm.res': '1000', 'fm.alt': '1800' } });
+assert.ok(h.includes('data-key="efobLand" value="900"'));
+assert.ok(h.includes('30 分 Hold 量以下（差 -100 lb）→ MAYDAY FUEL を通報する基準'));
+assert.ok(h.includes('Reserve＋Alternate 以上（差 200 lb）'));
 h = F.calcHtml('altfuel', { path: [], inp: { 'altfuel.efob': '4000', 'altfuel.alt': '1800', 'altfuel.h30': '1000' } });
 assert.ok(h.includes('数字の決まりはありません'));
 
@@ -155,6 +176,18 @@ F.saveState({ path: [firstOpt.id], inp: { 'wx.dh': '200' } });
 const S2 = load(store);
 const st2 = S2.FB_FPC.loadState();
 assert.deepEqual(JSON.parse(JSON.stringify(st2)), { path: [firstOpt.id], inp: { 'wx.dh': '200' } });
+// Q7: 旧版の保存（fm.efob のみ）→ 第 1 欄にそのまま入り、第 2 欄は空 → MAYDAY の確認は第 1 欄の値を使う
+store[F.LS_KEY] = JSON.stringify({ path: ['fuel'], inp: { 'fm.efob': '900', 'fm.h30': '1000' } });
+const stOld = load(store).FB_FPC.loadState();
+assert.equal(stOld.inp['fm.efob'], '900'); assert.equal(stOld.inp['fm.efobLand'], undefined);
+let ho = F.calcHtml('fuelmgmt', stOld);
+assert.ok(ho.includes('data-key="efob" value="900"'));
+assert.ok(ho.includes('data-key="efobLand" value=""'));
+assert.ok(ho.includes('30 分 Hold 量以下（差 -100 lb）→ MAYDAY FUEL を通報する基準'));
+// 2 欄とも保存 → 再起動後も両方残る
+F.saveState({ path: ['fuel'], inp: { 'fm.efob': '3000', 'fm.efobLand': '900' } });
+const stBoth = load(store).FB_FPC.loadState();
+assert.equal(stBoth.inp['fm.efob'], '3000'); assert.equal(stBoth.inp['fm.efobLand'], '900');
 store[F.LS_KEY] = '{broken';
 assert.deepEqual(JSON.parse(JSON.stringify(load(store).FB_FPC.loadState())), { path: [], inp: {} });
 

@@ -48,15 +48,19 @@
     return out;
   }
   // 燃料の管理：目的地着陸時の残燃料と「Reserve＋Alternate（代替なしは Reserve 45分）」、着陸時の残燃料と 30 分 Hold 量
-  function fuelMgmt(efob, mode, reserve, alt, res45, hold30) {
+  // efob＝目的地に降りたときの予想残燃料（ATC 遅延情報の確認）、efobLand＝実際に降りる飛行場での予想残燃料（MAYDAY の確認）。
+  // efobLand が空なら efob を使う。
+  function fuelMgmt(efob, mode, reserve, alt, res45, hold30, efobLand) {
     const e = num(efob), h = num(hold30);
+    const el = num(efobLand) === null ? e : num(efobLand);
     let thr = null;
     if (mode === 'noalt') thr = num(res45);
     else { const r = num(reserve), a = num(alt); if (r !== null && a !== null) thr = r + a; }
     return {
       thr,
       marginThr: e !== null && thr !== null ? e - thr : null,
-      margin30: e !== null && h !== null ? e - h : null,
+      margin30: el !== null && h !== null ? el - h : null,
+      landUsedFallback: num(efobLand) === null && e !== null,
     };
   }
 
@@ -146,7 +150,7 @@
     }
     if (kind === 'fuelmgmt') {
       const mode = g(st, 'fm', 'mode') === 'noalt' ? 'noalt' : 'alt';
-      const r = fuelMgmt(g(st, 'fm', 'efob'), mode, g(st, 'fm', 'res'), g(st, 'fm', 'alt'), g(st, 'fm', 'res45'), g(st, 'fm', 'h30'));
+      const r = fuelMgmt(g(st, 'fm', 'efob'), mode, g(st, 'fm', 'res'), g(st, 'fm', 'alt'), g(st, 'fm', 'res45'), g(st, 'fm', 'h30'), g(st, 'fm', 'efobLand'));
       const thrLabel = mode === 'noalt' ? 'Reserve Fuel（45 分）' : 'Reserve＋Alternate';
       const a = r.marginThr === null ? '' : (r.marginThr >= 0
         ? `<div class="fpc-ok">${thrLabel} 以上（差 ${fmt(r.marginThr)} lb）</div>`
@@ -159,7 +163,8 @@
         ? field('fm', 'res45', 'Reserve Fuel（目的地上空 1,500ft で 45 分 Hold）', st, 'lb')
         : `${field('fm', 'res', 'Reserve Fuel', st, 'lb')}${field('fm', 'alt', 'Alternate Fuel', st, 'lb')}`;
       return `<div class="fpc-calc" data-kind="fuelmgmt"><div class="fpc-calc-t">比べる</div>${modeBtns}
-        ${field('fm', 'efob', '目的地（または着陸する飛行場）に着陸した時点の予想残燃料', st, 'lb')}
+        ${field('fm', 'efob', '目的地に降りたときの予想残燃料', st, 'lb')}
+        ${field('fm', 'efobLand', '実際に降りる飛行場での予想残燃料（目的地に降りるなら同じ数字）', st, 'lb')}
         ${thrFields}
         ${field('fm', 'h30', '30 分 Hold 量', st, 'lb')}
         <div class="fpc-res">${mode === 'noalt' ? '' : `<div>Reserve＋Alternate：<b>${fmt(r.thr)} lb</b></div>`}${a}${b}

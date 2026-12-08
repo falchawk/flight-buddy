@@ -957,6 +957,7 @@ label.block{margin-top:14px}
   .fpc-cite{font-size:13.5px}
   .fpc-calc{padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
   .fpc-calc>.fpc-calc-t,.fpc-calc>.fpc-res,.fpc-calc>.fpc-mode{grid-column:1/-1}
+  .fpc-calc>.fpc-in{justify-content:flex-end} /* ラベルの行数が違う隣どうしでも入力欄の高さをそろえる */
   .fpc-calc-t{font-size:14px}.fpc-in{font-size:15px}
   .fpc-in input{font-size:19px;padding:11px 12px}.fpc-in em{font-size:15px}
   .fpc-res{font-size:16.5px}.fpc-note{font-size:14px}.fpc-fin{font-size:14px}
