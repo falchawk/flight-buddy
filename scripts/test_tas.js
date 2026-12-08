@@ -87,10 +87,19 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
   assert.notStrictEqual(t0.innerHTML, t1.innerHTML);
   // 説明の1行
   const c330 = T.COLS.find((c) => c.label === 'IAS330'), c079 = T.COLS.find((c) => c.label === 'M0.79');
-  assert.ok(/^FL250.*IAS 330kt → M0\.783 ／ TAS 471kt ／ 外気温 −34\.5℃（ISA\+0）$/.test(T.detail(c330, 25000, 0)), T.detail(c330, 25000, 0));
-  assert.ok(T.detail(c330, 26000, 0).includes('（通常の運航で使う範囲（M0.79 まで）の外なので ‐）'), T.detail(c330, 26000, 0));
-  assert.ok(T.detail(c079, 25000, 0).includes('IAS 333.1kt（通常の運航で使う範囲（IAS 330kt まで）の外なので ‐）'), T.detail(c079, 25000, 0));
-  assert.ok(T.detail(c079, 26000, 10).includes('ISA+10') && T.detail(c079, 26000, 10).includes('TAS ' + Math.round(T.tas(c079, 26000, 10)) + 'kt'));
+  // 吹き出し：マスに出ている TAS は入れない。「‐」のマスも理由の説明は入れず、対応する速さと外気温を出す。「外気温 …」は改行しない span
+  const plain = (x) => x.replace(/<\/?span[^>]*>/g, '');
+  assert.strictEqual(plain(T.detail(c330, 25000, 0)), 'FL250（25,000 ft） ／ IAS 330kt → M0.783 ／ 外気温 −34.5℃（ISA+0）');
+  assert.ok(T.detail(c330, 25000, 0).includes('<span class="tas-nw">外気温 −34.5℃（ISA+0）</span>'), T.detail(c330, 25000, 0));
+  assert.strictEqual(plain(T.detail(c330, 26000, 0)), 'FL260（26,000 ft） ／ IAS 330kt → M' + T.iasToMach(330, 26000).toFixed(3) + ' ／ 外気温 ' + (T.isaTempK(26000) - 273.15).toFixed(1).replace('-', '−') + '℃（ISA+0）');
+  assert.ok(T.over(c330, 26000));
+  assert.strictEqual(plain(T.detail(c079, 25000, 0)), 'FL250（25,000 ft） ／ M0.79 → IAS ' + T.machToIas(0.79, 25000).toFixed(1) + 'kt ／ 外気温 −34.5℃（ISA+0）');
+  assert.ok(T.over(c079, 25000));
+  for (const [c, h, d] of [[c330, 25000, 0], [c330, 26000, 0], [c079, 25000, 0], [c079, 26000, 10]]) {
+    const x = T.detail(c, h, d);
+    assert.ok(!x.includes('TAS ') && !x.includes('通常の運航') && !x.includes('‐'), x);
+  }
+  assert.ok(T.detail(c079, 26000, 10).includes('ISA+10'));
   console.log('test_tas temperature/detail: PASS');
 }
 
@@ -122,7 +131,7 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
   assert.strictEqual(p.side, 'left'); assert.strictEqual(p.left, 1000 - 10 - size.width); assert.ok(p.top >= low.top && p.top + size.height <= low.bottom);
   // 画面のソース：表の上の案内文はそのまま、凡例から薄い線の説明だけ削除
   const html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
-  assert.ok(html.includes('<p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・TAS・外気温を表示します</p>'));
+  assert.ok(html.includes('<p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・TAS・<span class="tas-nw">外気温</span>を表示します</p>'));
   assert.ok(html.includes('<p class="hint tas-legend">「‐」＝通常の運航で使う範囲（M0.79・IAS 330kt まで）の外のため表示しません。</p>'));
   assert.ok(!html.includes('薄い線'));
   const css = fs.readFileSync(require('path').join(__dirname, '..', 'css', 'app.css'), 'utf8');
@@ -133,12 +142,29 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
   assert.strictEqual(p.side, 'below'); assert.strictEqual(p.top, 524 + 10);
   p = T.placePopup(cell(360, 600), size, bounds, 10, obst);       // 真ん中のマス：上のまま
   assert.strictEqual(p.side, 'above');
-  // 試作 案2：見出しの上の段にグループ名 IAS / MACH（英語）。表の見出しにカタカナなし。FL100/200/300/400 の行に tas-k100、M0.76 列の左に tas-div
+  // 試作 案2：見出しの上の段にグループ名 IAS / MACH（英語）と左右を入れ替える ⇄。表の見出しにカタカナなし。M0.76 列の左に tas-div。FL100/200/300/400 の横線は通常の太さ（tas-k100 なし）
   const tg = { innerHTML: "" }; T.build(tg, 0);
   const thead = tg.innerHTML.match(/<thead>.*?<\/thead>/)[0];
-  assert.ok(thead.includes('<tr class="tas-grp"><th class="tas-corner"></th><th colspan="5">IAS</th><th colspan="3" class="tas-div">MACH</th></tr>'), thead);
+  assert.ok(thead.includes('<th colspan="5">IAS</th><th colspan="3" class="tas-div">MACH</th></tr>'), thead);
+  assert.ok(/<th class="tas-corner"><button type="button" class="tas-swap" data-tas-swap [^>]*>⇄<\/button><\/th>/.test(thead), thead);
   assert.ok(!/[\u30A0-\u30FF]/.test(thead), 'thead has katakana');
-  assert.strictEqual((tg.innerHTML.match(/<tr class="tas-k100">/g) || []).length, 4);
+  assert.ok(!/tas-k100/.test(tg.innerHTML) && !css.includes('tas-k100'));
   assert.ok(/<th class="tas-div">M0\.76<\/th>/.test(thead));
+  assert.ok(/\.tas-nw\{white-space:nowrap\}/.test(css));
+  // ⇄ で左右を入れ替え：MACH グループが左、IAS グループが右。境の縦線は右のグループの先頭（IAS250）の左
+  T.state.swap = true;
+  const ts = { innerHTML: "" }; T.build(ts, 0);
+  const theadS = ts.innerHTML.match(/<thead>.*?<\/thead>/)[0];
+  assert.ok(theadS.includes('<th colspan="3">MACH</th><th colspan="5" class="tas-div">IAS</th></tr>'), theadS);
+  assert.deepStrictEqual([...theadS.matchAll(/<th(?: class="tas-div")?>(IAS\d+|M0\.\d+)<\/th>/g)].map((m) => m[1]), ['M0.76', 'M0.78', 'M0.79', 'IAS250', 'IAS280', 'IAS310', 'IAS320', 'IAS330']);
+  assert.ok(/<th class="tas-div">IAS250<\/th>/.test(theadS));
+  assert.ok(!/[\u30A0-\u30FF]/.test(theadS), 'thead has katakana');
+  // 入れ替えても同じ列・同じ高度のマスの値と「‐」は同じ（列の位置だけ変わる）
+  const row = (h, label) => { const m = h.match(/<tbody>(.*?)<\/tbody>/)[1].match(/<tr>(.*?)<\/tr>/g); return m; };
+  const cellsOf = (html, ri) => { const tr = row(html)[ri]; return [...tr.matchAll(/<td class="([^"]*)"[^>]*>([^<]*)<\/td>|<td[^>]*>([^<]*)<\/td>/g)].map((m) => (m[2] != null ? m[2] : m[3]) + (m[1] && m[1].includes('dash') ? '*' : '')); };
+  const a0 = cellsOf(tg.innerHTML, 10), a1 = cellsOf(ts.innerHTML, 10);
+  assert.deepStrictEqual(a1, a0.slice(5).concat(a0.slice(0, 5)), a0.join(' ') + ' / ' + a1.join(' '));
+  T.state.swap = false;
+
   console.log('test_tas popup placement: PASS');
 }

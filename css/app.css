@@ -345,12 +345,18 @@ label.block{margin-top:14px}
 .tas-table td{cursor:pointer}
 .tas-table td.tas-sel{outline:2px solid var(--accent);outline-offset:-2px}
 .tas-legend{margin-top:8px}
-/* TAS 試作 案2（v2）：見出しの上の段にグループ名 IAS / MACH、グループの境に太めの縦線、FL100/200/300/400 の上に少し太めの横線。色は変えない */
+/* TAS 試作 案2（v2）：見出しの上の段にグループ名 IAS / MACH、グループの境に太めの縦線。色は変えない。FL100/200/300/400 の横線は通常の太さに戻した（龍斗さん 12/8） */
 .tas-table thead tr.tas-grp th{font-size:12px;letter-spacing:.08em;padding:6px 9px;text-align:center;border-bottom:.5px solid var(--text-faint)}
 .tas-table thead tr.tas-cols th{top:var(--tas-grp-h,0px)}
 .tas-table thead tr.tas-grp th.tas-corner{left:0;z-index:3}
 .tas-table .tas-div{border-left:2px solid var(--text-dim)}
-.tas-table tbody tr.tas-k100 > *{border-top:1.5px solid var(--text-faint)}
+/* ⇄：IAS グループと MACH グループの左右を入れ替える（見出しの上の段の左端）。色は見出しの文字と同じ */
+.tas-swap{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:32px;padding:2px 8px;margin:-4px 0;
+  font:inherit;font-size:18px;line-height:1;color:var(--text-dim);background:transparent;border:1px solid var(--line-strong);border-radius:8px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+.tas-table thead tr.tas-grp th.tas-corner{padding:4px 6px;text-align:center}
+/* 「外気温 …」は途中で改行しない（改行するなら「外」の前） */
+.tas-nw{white-space:nowrap}
 /* TAS：タップしたマスの説明の吹き出し（画面に固定。上・下・右・左に出し分け、矢印はマスの中央を指す） */
 .tas-pop{position:fixed;z-index:40;max-width:min(440px,calc(100vw - 12px));box-sizing:border-box;padding:8px 12px;border-radius:10px;
   background:var(--bg-elev);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 6px 22px rgba(0,0,0,.38);

@@ -34,39 +34,58 @@
   const clampDt = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(-DT_MAX, Math.min(DT_MAX, n)) : 0; };
   const flName = (h) => `FL${String(h / 100).padStart(3, '0')}`;
   const sgn = (n) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
-  // マスをタップした時の1行説明
+  // マスをタップした時の吹き出し。マスに出ている TAS の値は入れない（龍斗さん 12/8）。「‐」のマスも理由の説明は入れず、
+  // その高度での IAS→マッハ（マッハ列はマッハ→IAS）と外気温を出す（マスには「‐」しか出ていないので、対応する速さが分かる）
   function detail(c, h, dT) {
     const t = `${flName(h)}（${fmt(h, 0)} ft）`;
     const oat = isaTempK(h) + (dT || 0) - 273.15;
-    const oatTxt = `外気温 ${oat >= 0 ? '' : '−'}${Math.abs(oat).toFixed(1)}℃（ISA${dT ? sgn(dT) : '+0'}）`;
+    // 「外気温」の前で改行できるようにし、「外気温 …℃（ISA±◯）」は途中で改行しない
+    const oatTxt = `<span class="tas-nw">外気温 ${oat >= 0 ? '' : '−'}${Math.abs(oat).toFixed(1)}℃（ISA${dT ? sgn(dT) : '+0'}）</span>`;
     if (c.kind === 'ias') {
-      const M = iasToMach(c.v, h), isOver = M > MAX_MACH;
-      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)}${isOver ? `（通常の運航で使う範囲（M${MAX_MACH} まで）の外なので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
+      const M = iasToMach(c.v, h);
+      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)} ／ ${oatTxt}`;
     }
-    const ias = machToIas(c.v, h), isOver = ias > MAX_IAS_KT;
-    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt${isOver ? `（通常の運航で使う範囲（IAS ${MAX_IAS_KT}kt まで）の外なので ‐）` : ` ／ TAS ${Math.round(tas(c, h, dT))}kt`} ／ ${oatTxt}`;
+    const ias = machToIas(c.v, h);
+    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt ／ ${oatTxt}`;
   }
-  const state = { dT: 0, sel: null };
+  // IAS グループと MACH グループの左右の入れ替え（⇄）。選んだ並びは localStorage に保存する
+  const SWAP_KEY = 'fb.tasSwapGroups';
+  function readSwap() {
+    try { return typeof localStorage !== 'undefined' && localStorage.getItem(SWAP_KEY) === '1'; } catch (e) { return false; }
+  }
+  function saveSwap(v) {
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(SWAP_KEY, v ? '1' : '0'); } catch (e) { /* 保存できない環境では今回だけ */ }
+  }
+  const state = { dT: 0, sel: null, swap: readSwap() };
   const NOTE_ISA = '気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）';
+  // 表示する列の並び。swap のときは MACH グループが左、IAS グループが右
+  function orderedCols() {
+    const ias = COLS.filter((c) => c.kind === 'ias'), mach = COLS.filter((c) => c.kind === 'mach');
+    return state.swap ? mach.concat(ias) : ias.concat(mach);
+  }
   function build(table, dT) {
     const dt = dT == null ? state.dT : dT;
-    const nIas = COLS.filter((c) => c.kind === 'ias').length;
-    const firstMach = COLS.findIndex((c) => c.kind === 'mach');   // この列の左に IAS グループとの太めの縦線
-    // 見出し：上の段にグループ名（IAS / MACH、英語）、下の段に各列の名前
-    const grp = `<tr class="tas-grp"><th class="tas-corner"></th><th colspan="${nIas}">IAS</th><th colspan="${COLS.length - nIas}" class="tas-div">MACH</th></tr>`;
-    const head = COLS.map((c, ci) => `<th${ci === firstMach ? ' class="tas-div"' : ''}>${c.label}</th>`).join('');
+    const cols = orderedCols();
+    const nIas = COLS.filter((c) => c.kind === 'ias').length, nMach = COLS.length - nIas;
+    // 右のグループの先頭の列（この列の左に IAS グループと MACH グループの境の太めの縦線）
+    const divAt = state.swap ? nMach : nIas;
+    // 見出し：上の段にグループ名（IAS / MACH、英語）と左端に左右を入れ替える ⇄、下の段に各列の名前
+    const swapBtn = '<button type="button" class="tas-swap" data-tas-swap aria-label="IAS と MACH の左右を入れ替える" title="IAS と MACH の左右を入れ替える">⇄</button>';
+    const gL = state.swap ? ['MACH', nMach] : ['IAS', nIas], gR = state.swap ? ['IAS', nIas] : ['MACH', nMach];
+    const grp = `<tr class="tas-grp"><th class="tas-corner">${swapBtn}</th><th colspan="${gL[1]}">${gL[0]}</th><th colspan="${gR[1]}" class="tas-div">${gR[0]}</th></tr>`;
+    const head = cols.map((c, ci) => `<th${ci === divAt ? ' class="tas-div"' : ''}>${c.label}</th>`).join('');
     const body = ALTS.map((h, ri) => {
-      const cells = COLS.map((c, ci) => {
+      const cells = cols.map((c, ci) => {
         const sel = state.sel && state.sel[0] === ci && state.sel[1] === ri;
         const k = [];
-        if (ci === firstMach) k.push('tas-div');
+        if (ci === divAt) k.push('tas-div');
         if (sel) k.push('tas-sel');
         if (over(c, h)) return `<td class="${['tas-cell-dash', ...k].join(' ')}" data-c="${ci}" data-r="${ri}">‐</td>`;
         const r = Math.round(tas(c, h, dt)); const cc = cls(r);
         if (cc) k.push(cc);
         return `<td${k.length ? ` class="${k.join(' ')}"` : ''} data-c="${ci}" data-r="${ri}">${r}</td>`;
       }).join('');
-      return `<tr${h % 10000 === 0 ? ' class="tas-k100"' : ''}><th>${flName(h)}<span class="tas-alt-ft">${fmt(h, 0)} ft</span></th>${cells}</tr>`;
+      return `<tr><th>${flName(h)}<span class="tas-alt-ft">${fmt(h, 0)} ft</span></th>${cells}</tr>`;
     }).join('');
     table.innerHTML = `<thead>${grp}<tr class="tas-cols"><th>ALT</th>${head}</tr></thead><tbody>${body}</tbody>`;
     // 下の段の見出し（ALT・IAS250…）を上の段のすぐ下に固定する
@@ -112,8 +131,17 @@
     const pad = 6;
     let top = oy + pad, bottom = oy + vh - pad;
     const pages = document.getElementById('pages'); if (pages) top = Math.max(top, pages.getBoundingClientRect().top + 4);
-    const tabbar = document.querySelector('.tabbar'); if (tabbar) bottom = Math.min(bottom, tabbar.getBoundingClientRect().top - 4);
-    return { left: ox + pad, top, right: ox + vw - pad, bottom };
+    let left = ox + pad;
+    // 下のタブバー：画面の下にあるとき（縦向き・スマホ）は下端、左のレールにあるとき（横向き iPad）は左端として範囲を決める
+    const tabbar = document.querySelector('.tabbar');
+    if (tabbar) {
+      const tb = tabbar.getBoundingClientRect();
+      if (tb.width && tb.height) {
+        if (tb.width < tb.height && tb.left < vw / 2) left = Math.max(left, tb.right + 4);
+        else bottom = Math.min(bottom, tb.top - 4);
+      }
+    }
+    return { left, top, right: ox + vw - pad, bottom };
   }
   // マスのうち実際に見えている部分（表の枠の中で、固定の見出し行・固定の ALT 列に隠れていない部分）。全部隠れていれば null
   function visibleCellRect(td) {
@@ -155,7 +183,7 @@
     const cell = visibleCellRect(td);
     if (!cell) { hidePopup(); return; }
     const el = popupEl();
-    el.textContent = detail(COLS[state.sel[0]], ALTS[state.sel[1]], state.dT);
+    el.innerHTML = detail(orderedCols()[state.sel[0]], ALTS[state.sel[1]], state.dT);
     el.hidden = false;
     el.style.left = '0px'; el.style.top = '0px';
     const size = { width: el.offsetWidth, height: el.offsetHeight };
@@ -190,6 +218,12 @@
     bind('tas-dt-plus', () => setDt(state.dT + 1));
     bind('tas-dt-reset', () => setDt(0));
     table.onclick = (e) => {
+      if (e.target.closest && e.target.closest('[data-tas-swap]')) {   // ⇄：IAS グループと MACH グループの左右を入れ替える
+        state.swap = !state.swap; saveSwap(state.swap);
+        state.sel = null;   // 列の位置が変わるので選択と吹き出しは閉じる
+        redraw();
+        return;
+      }
       const td = e.target.closest && e.target.closest('td[data-c]');
       if (!td) { if (state.sel) hidePopup(); return; }   // 見出し（ALT・列名）を押したら閉じる
       const sel = [Number(td.dataset.c), Number(td.dataset.r)];
@@ -214,7 +248,7 @@
     if (panel && typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (panel.classList.contains('active')) syncGroupHeaderOffset(table); else if (state.sel) hidePopup(); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     redraw();
   }
-  const api = { build, setup, detail, placePopup, aDt, isaTempK, iasToMach, machToIas, MAX_IAS_KT, MAX_MACH, over, tas, COLS, ALTS, state };
+  const api = { build, setup, detail, orderedCols, placePopup, aDt, isaTempK, iasToMach, machToIas, MAX_IAS_KT, MAX_MACH, over, tas, COLS, ALTS, state };
   if (typeof window !== 'undefined') window.FBTas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
