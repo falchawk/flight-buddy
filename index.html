@@ -156,8 +156,20 @@
         <label>km/h <input id="tas-kmh" type="number" inputmode="decimal" placeholder="例：463" /></label>
       </div>
       <p class="hint">1 kt = 1.852 km/h</p>
-      <p class="hint">気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）</p>
+      <div class="tas-temp-row">
+      <div class="tas-temp">
+        <span class="tas-temp-k">気温差 ISA</span>
+        <button type="button" class="btn tas-dt-btn" id="tas-dt-minus" aria-label="1℃下げる">−</button>
+        <input id="tas-dt" type="number" inputmode="decimal" step="1" min="-60" max="60" value="0" aria-label="ISA からの気温差（℃）" />
+        <button type="button" class="btn tas-dt-btn" id="tas-dt-plus" aria-label="1℃上げる">＋</button>
+        <span class="tas-temp-u">℃</span>
+        <button type="button" class="btn tas-dt-btn" id="tas-dt-reset">ISA</button>
+      </div>
+      <p class="hint" id="tas-temp-note">気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）</p>
+      </div>
+      <p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・TAS・外気温を表示します</p>
       <div class="tas-table-wrap"><table id="tas-table" class="tas-table"></table></div>
+      <p class="hint tas-legend">「‐」＝その高度では、IAS 列は M0.79 を超える・マッハ列は IAS 330kt を超えるため表示しません。薄い線＝その IAS 列が M0.78 と同じ速さになる高度（線より上はマッハが M0.78 を超えます）。</p>
     </section>
 
     <section id="tab-wind" class="tab-panel">

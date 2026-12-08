@@ -327,6 +327,20 @@ label.block{margin-top:14px}
 .tas-alt-ft{display:block;font-size:10.5px;color:var(--text-dim);font-weight:500}
 .tas-cell-red{background:var(--cell-red)}.tas-cell-yellow{background:var(--cell-yellow)}.tas-cell-green{background:var(--cell-green)}
 .tas-cell-dash{color:var(--text-faint);text-align:center!important}
+.tas-temp-row{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;row-gap:2px;margin:6px 0 4px}
+.tas-temp-row .hint{margin:0}
+.tas-temp{display:flex;align-items:center;gap:8px}
+.tas-temp-k{font-size:13px;font-weight:700;color:var(--text-dim)}
+.tas-temp-u{font-size:13px;color:var(--text-dim)}
+.tas-temp input{width:72px;text-align:center}
+.tas-dt-btn{padding:8px 14px;min-width:44px}
+.tas-temp-on{color:var(--accent)}
+.tas-detail{min-height:1.4em;color:var(--text)}
+@media(max-width:600px){.tas-detail{min-height:2.9em}}
+.tas-table td{cursor:pointer}
+.tas-table td.tas-xl{box-shadow:inset 0 2px 0 var(--accent-soft),inset 0 1px 0 var(--accent)}
+.tas-table td.tas-sel{outline:2px solid var(--accent);outline-offset:-2px}
+.tas-legend{margin-top:8px}
 
 /* ---------- tab bar */
 .tabbar{flex:none;display:flex;overflow-x:auto;background:var(--bg-panel);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);
