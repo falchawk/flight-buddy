@@ -1090,7 +1090,7 @@ label.block{margin-top:14px}
   .wx-one>.card>*{break-inside:avoid}
   .wx-one>.card>.wxc-m>:first-child,.wx-one>.card>.wxc-t>:first-child,.wx-one>.card>.wxc-a>:first-child{margin-top:0}
   .wx-one>.card>.wxc-m,.wx-one>.card>.wxc-t,.wx-one>.card>.wxc-a{padding-bottom:10px}
-  /* 2列にするかまだ決めていない画面（AIRPORT・ALT TREND・DUTY・FLIGHTS）：今はレールだけ。
+  /* 2列にするかまだ決めていない画面（AIRPORT・ALT TREND）：今はレールだけ。DUTY・FLIGHTS は v1.9.9x で2列に。
      js/app.js の LAND_2COL を true にすると <html class="l2-…"> が付き、下の2列が効く */
   .l2-alttrend .alttrend{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
   .l2-alttrend .alttrend>:not(.at-card){grid-column:1/-1}
@@ -1100,6 +1100,18 @@ label.block{margin-top:14px}
   .l2-airport #airport-list>:not(.card){grid-column:1/-1}
   .l2-duty #tab-duty>#duty-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;background:none;border:none;box-shadow:none;overflow:visible;align-items:start}
   .l2-duty #tab-duty>#duty-list>li{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .l2-duty #tab-duty>#duty-list>li+li::before{display:none}
+  /* DUTY：試作と同じく入力欄は上のまま（日付・BUFFER｜便の追加 を横に2つ）、その下に便の一覧を2列 */
+  .l2-duty #tab-duty.active{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px;align-content:start;align-items:end;
+    grid-template-areas:"h h" "r1 r2" "hint hint" "list list" "note note" "pack pack" "p2 p2"}
+  .l2-duty #tab-duty>h2{grid-area:h}
+  .l2-duty #tab-duty>.row:nth-of-type(1){grid-area:r1}
+  .l2-duty #tab-duty>.row:nth-of-type(2){grid-area:r2}
+  .l2-duty #tab-duty>p.hint:nth-of-type(1){grid-area:hint}
+  .l2-duty #tab-duty>#duty-list{grid-area:list}
+  .l2-duty #tab-duty>label.block{grid-area:note}
+  .l2-duty #tab-duty>#duty-pack{grid-area:pack}
+  .l2-duty #tab-duty>p.hint:last-child{grid-area:p2}
   .l2-flights #tab-flights.active{display:grid;grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start;grid-template-areas:"h results" "hint results" "row results" "car results" "search results" "status results";grid-template-rows:auto auto auto auto auto 1fr}
   .l2-flights #tab-flights>h2{grid-area:h}
   .l2-flights #tab-flights>p.hint{grid-area:hint}

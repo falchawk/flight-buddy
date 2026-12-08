@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.101';
+  const APP_VERSION = '1.9.102';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -9,7 +9,7 @@
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   // v1.9.94 横向きの iPad で左右2列にする画面（WX の図・WIND・NOTAM 空域・WX AIRPORT は常に2列）。
   // 以下はまだ決めていないので false（レールだけ）。true にすると css の .l2-<名前> の2列が効く
-  const LAND_2COL = { airport: false, alttrend: false, duty: false, flights: false };
+  const LAND_2COL = { airport: false, alttrend: false, duty: true, flights: true };
   Object.keys(LAND_2COL).forEach((k) => document.documentElement.classList.toggle(`l2-${k}`, LAND_2COL[k]));
   const AIRLINES = ['SFJ', 'ANA', 'JAL', 'SNJ', 'ADO', 'SKY', 'APJ', 'JJP', 'FDA', 'IBX', 'JTA', 'RAC', 'ORC', 'AMX', 'TOK', 'AJX', 'TZP', 'SJO', 'NCA', 'CUK'];
 
