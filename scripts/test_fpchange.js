@@ -72,7 +72,9 @@ for (const [id, x] of allLines) {
 // 少なくとも 1 本は「運航管理者へ通報する」
 assert.ok(Object.values(BLOCKS).some((b) => (b.lines || []).some((x) => x.ui.includes('運航管理者へ通報する'))));
 
-// ---- 画面に出る文字に出典・条文番号がない（ref は描画しない）
+// ---- チェックリスト本体の文に出典・条文番号がない。「規程の文を見る」の中だけ出典を出す（2026-12-08 t421u）
+const stripOrig = (html) => html.replace(/<details class="fpc-orig">[\s\S]*?<\/details>/g, ' ');
+const origParts = (html) => [...html.matchAll(/<details class="fpc-orig">([\s\S]*?)<\/details>/g)].map((m) => m[1]);
 const BAD = /\d\s*[－\-‐]\s*\d+\s*[－\-‐]\s*\d|\bOMS?\s?\d|\bOM\b|運航規程|AAC|Attention All Crew|\bAOM\b|FCTM|\bOEN\b|OPERATION GUIDELINE|\bA0\d\d\b|\bS\d{1,2}\s*[－\-]\s*\d|規程第|Route Manual|別表|別記第/;
 const shown = [];
 for (const [id, n] of Object.entries(NODES)) {
@@ -86,7 +88,8 @@ for (const [id, x] of allLines) assert.ok(!/〔/.test(x.ui), `${id}: placeholder
 // 描画結果：全ノードの HTML に ref が出ない／BAD がない
 const fullSt = { path: [], inp: {} };
 for (const [id, n] of Object.entries(NODES)) {
-  const html = F.stepHtml({ id, node: n, opt: null }, 0, fullSt).replace(/<[^>]+>/g, ' ');
+  const raw = F.stepHtml({ id, node: n, opt: null }, 0, fullSt);
+  const html = stripOrig(raw).replace(/<[^>]+>/g, ' ');
   assert.ok(!BAD.test(html), `${id}: rendered HTML clean (${html.match(BAD)})`);
   for (const b of n.blocks || []) for (const x of BLOCKS[b].lines || []) assert.ok(!html.includes(x.ref), `${id}: ref leaked`);
   for (const x of n.lines || []) assert.ok(!html.includes(x.ref), `${id}: ref leaked`);
@@ -158,7 +161,20 @@ assert.deepEqual(JSON.parse(JSON.stringify(load(store).FB_FPC.loadState())), { p
 // 既存の MANUALS（manuals.js）は手を入れない前提：index.html に一覧とサブタブが両方ある
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 assert.ok(html.includes('<div id="manuals-list"></div>') && html.includes('id="fpc-root"') && html.includes('id="manual-sub"'));
+assert.ok(/data-sub="list">揺れの強度<\/button>/.test(html), 'sub-tab renamed');
+// ---- 出典：表示される規程の文にはすべて出典があり、内部メモの文言は出さない
+let cited = 0;
+for (const [id, n] of Object.entries(NODES)) {
+  const raw = F.stepHtml({ id, node: n, opt: null }, 0, fullSt);
+  const shownLines = [...(n.lines || []), ...(n.qOrig || []), ...(n.blocks || []).flatMap((b) => BLOCKS[b].lines || [])].filter((x) => x.orig && !/^（[^（）]*）$/.test(x.orig));
+  const parts = origParts(raw);
+  const cites = [...raw.matchAll(/<span class="fpc-cite">（([^<]*)）<\/span>/g)].map((m) => m[1]);
+  if (shownLines.length) assert.ok(cites.length >= shownLines.length, `${id}: every shown orig has a citation (${cites.length}/${shownLines.length})`);
+  for (const c of cites) { assert.ok(c.trim().length > 3, `${id}: cite non-empty`); assert.ok(!/alt-change-rules|user Q|調査結果|PDF p|で確認/.test(c), `${id}: internal note in cite: ${c}`); cited++; }
+  for (const x of shownLines) assert.ok(typeof x.cite === 'string' && x.cite.length, `${id}: cite missing for ${x.orig.slice(0, 20)}`);
+}
 const sw = fs.readFileSync(path.join(__dirname, '../sw.js'), 'utf8');
 assert.ok(sw.includes("'js/fpchange-data.js'") && sw.includes("'js/fpchange.js'"), 'sw SHELL');
 
+console.log(`cites ${cited}`);
 console.log(`fpchange OK (${Object.keys(NODES).length} nodes, ${Object.keys(BLOCKS).length} blocks, ${allLines.length} lines, ${leaves} end paths)`);

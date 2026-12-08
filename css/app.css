@@ -901,6 +901,7 @@ label.block{margin-top:14px}
 .fpc-orig{margin:6px 0 2px}
 .fpc-orig summary{font-size:12.5px;color:var(--accent);cursor:pointer;padding:4px 0}
 .fpc-orig p{margin:6px 0;font-size:12.5px;line-height:1.6;color:var(--text-dim);white-space:pre-wrap}
+.fpc-cite{display:block;margin-top:2px;font-size:11.5px;color:var(--text-dim);text-align:right}
 .fpc-calc{border:1px dashed var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:var(--bg-card)}
 .fpc-calc-t{font-size:12px;font-weight:700;color:var(--text-dim);margin-bottom:6px}
 .fpc-in{display:flex;flex-direction:column;gap:3px;margin:6px 0;font-size:12.5px;color:var(--text-dim)}
@@ -925,6 +926,7 @@ label.block{margin-top:14px}
   .fpc-opt{font-size:17px;padding:14px 16px;min-height:50px;line-height:1.5}
   .fpc-block{padding:14px 16px 10px}.fpc-block h4{font-size:16px}
   .fpc-orig summary{font-size:15px;padding:8px 0}.fpc-orig p{font-size:15px;line-height:1.7}
+  .fpc-cite{font-size:13.5px}
   .fpc-calc{padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
   .fpc-calc>.fpc-calc-t,.fpc-calc>.fpc-res,.fpc-calc>.fpc-mode{grid-column:1/-1}
   .fpc-calc-t{font-size:14px}.fpc-in{font-size:15px}

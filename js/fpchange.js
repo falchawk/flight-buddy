@@ -95,9 +95,10 @@
     return `<ul class="fpc-lines">${lines.map((x) => `<li>${esc(x.ui)}</li>`).join('')}</ul>`;
   }
   function origHtml(lines) {
-    const o = (lines || []).map((x) => x.orig).filter((t) => t && !/^（[^（）]*）$/.test(t)); // 「見当たらない」等の注記だけの行は規程の文として出さない
+    const o = (lines || []).filter((x) => x.orig && !/^（[^（）]*）$/.test(x.orig)); // 「見当たらない」等の注記だけの行は規程の文として出さない
     if (!o.length) return '';
-    return `<details class="fpc-orig"><summary>規程の文を見る</summary>${o.map((t) => `<p>${esc(t)}</p>`).join('')}</details>`;
+    // 出典・条文番号は「規程の文を見る」の中だけに出す（チェックリスト本体の文には出さない）
+    return `<details class="fpc-orig"><summary>規程の文を見る</summary>${o.map((x) => `<p>${esc(x.orig)}${x.cite ? `<span class="fpc-cite">（${esc(x.cite)}）</span>` : ''}</p>`).join('')}</details>`;
   }
   function field(calc, key, label, st, unit) {
     const v = st.inp[`${calc}.${key}`] ?? '';
