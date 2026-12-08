@@ -15,7 +15,7 @@
   const ALTS = Array.from({ length: 31 }, (_, i) => 40000 - i * 1000);
   const COLS = [
     { label: 'IAS250', kind: 'ias', v: 250 }, { label: 'IAS280', kind: 'ias', v: 280 }, { label: 'IAS310', kind: 'ias', v: 310 },
-    { label: 'IAS320', kind: 'ias', v: 320 }, { label: 'M0.76', kind: 'mach', v: 0.76 }, { label: 'M0.78', kind: 'mach', v: 0.78 },
+    { label: 'IAS320', kind: 'ias', v: 320 }, { label: 'IAS330', kind: 'ias', v: 330 }, { label: 'M0.76', kind: 'mach', v: 0.76 }, { label: 'M0.78', kind: 'mach', v: 0.78 },
     { label: 'M0.79', kind: 'mach', v: 0.79 },
   ];
   const MAX_IAS_KT = 330;   // 「‐」にする IAS 相当の上限（列 IAS320 はそのまま。マッハ列でこの値を超えるマスだけ出さない）
