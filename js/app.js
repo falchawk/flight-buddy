@@ -1,12 +1,16 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.95';
+  const APP_VERSION = '1.9.96';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
-  const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme' };
+  const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme', notamAp: 'fb.notamAp' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  // v1.9.94 横向きの iPad で左右2列にする画面（WX の図・WIND・NOTAM 空域・WX AIRPORT は常に2列）。
+  // 以下はまだ決めていないので false（レールだけ）。true にすると css の .l2-<名前> の2列が効く
+  const LAND_2COL = { airport: false, alttrend: false, duty: false, flights: false };
+  Object.keys(LAND_2COL).forEach((k) => document.documentElement.classList.toggle(`l2-${k}`, LAND_2COL[k]));
   const AIRLINES = ['SFJ', 'ANA', 'JAL', 'SNJ', 'ADO', 'SKY', 'APJ', 'JJP', 'FDA', 'IBX', 'JTA', 'RAC', 'ORC', 'AMX', 'TOK', 'AJX', 'TZP', 'SJO', 'NCA', 'CUK'];
 
   // 新しい端末で最初に選ばれている空港（端末だけの初期値。ボットは全空港を取得し、端末は選んだ空港の分だけダウンロード）。
@@ -302,7 +306,7 @@
       document.querySelectorAll('.wx-crit').forEach((x) => x.classList.toggle('hidden', !wxCritOpen));
     });
   }
-  function renderWxCards(list) {
+  function renderWxCards(list, icaos = displayAirports()) {
     const wx = state.pack?.wx, atis = state.pack?.atis;
     if (wx) {
       let liveHint = '';
@@ -311,7 +315,7 @@
         liveHint = ` ／ LIVE ${navigator.onLine ? '更新' : '受信'} ${esc(fmtJst(rec))}（${esc(ageText(rec))}）`;
       }
       list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">飛行状態：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
-    for (const icao of displayAirports()) {
+    for (const icao of icaos) {
       const e = wxOf(icao);
       const card = document.createElement('div'); card.className = 'card';
       let body;
@@ -322,14 +326,14 @@
         const cat = latest ? window.FBWx.flightCategory(latest.raw, icao) : null;
         const speci = !!(e.speci || (latest && window.FBWxLive && window.FBWxLive.isSpeci(latest)));
         const ms = window.FBWx.metarState(e, null, icao);
-        body = `${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
+        body = `<div class="wxc-m">${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
           <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA" title="METAR から視程・雲高を読み取れないため飛行状態を判定できません">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '飛行状態の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '飛行状態の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
           ${latest ? `<div class="raw${speci ? ' speci-now' : ''}">${window.FBWx.highlight(latest.raw, icao)}</div>` : naBox('METAR 未取得')}
           ${srcNotes(e, 'metar')}
           ${e.metar?.length > 1 ? `<details><summary>過去のMETAR（直近3時間・${e.metar.length - 1}件）</summary>${e.metar.slice(1).map((x) => `<div class="raw" style="margin-top:4px">${window.FBWx.highlight(x.raw, icao)}</div>`).join('')}</details>` : ''}
-          <div class="sub-label">TAF ${e.taf && e.taf.issueTime ? `発表 ${esc(fmtUtc(e.taf.issueTime))} ／ 有効 ${esc(fmtUtc(e.taf.validFrom))}〜${esc(fmtUtc(e.taf.validTo))}` : ''} ${liveTag(e.live && e.live.taf)} <span class="doc-status ${e.taf ? 'ok' : 'fail'}">${esc(e.tafSource || 'NONE')}</span></div>
+          </div><div class="wxc-t"><div class="sub-label">TAF ${e.taf && e.taf.issueTime ? `発表 ${esc(fmtUtc(e.taf.issueTime))} ／ 有効 ${esc(fmtUtc(e.taf.validFrom))}〜${esc(fmtUtc(e.taf.validTo))}` : ''} ${liveTag(e.live && e.live.taf)} <span class="doc-status ${e.taf ? 'ok' : 'fail'}">${esc(e.tafSource || 'NONE')}</span></div>
           ${e.taf ? `<div class="raw">${window.FBWx.tafLines(e.taf.raw, icao)}</div>` : naBox('TAF 未取得')}
-          ${srcNotes(e, 'taf')}`;
+          ${srcNotes(e, 'taf')}</div>`;
       }
       const aLive = liveOn() ? window.FBWxLive.mergedAtis(state.pack, icao) : null;
       const a = aLive ? (aLive.text ? { text: aLive.text } : null) : atis?.airports?.[icao];
@@ -337,8 +341,8 @@
       const atisLive = !!(aLive && aLive.live);
       const atisReason = aLive ? aLive.reason : (atis?.reasons?.[icao]);
       if (!e && state.pack?.manifest?.airportFiles && !loaded(icao)) { /* 未ダウンロード：ATIS 欄も出さない */ } else
-      if (apProf(icao)?.foreign) body += `<div class="sub-label">ATIS</div>${naBox('海外空港の ATIS は対象外（国内 SWIM のみ）')}`; else
-      body += `<div class="sub-label">ATIS ${a && atisFetched ? `<span class="hint">${esc(fmtJst(atisFetched))}取得</span>` : ''} ${liveTag(atisLive)} <span class="doc-status ${a ? 'ok' : 'fail'}">${a ? (aLive && aLive.source ? esc(aLive.source) : 'SWIM') : '未取得'}</span></div>${a ? `<pre class="raw">${esc(a.text)}</pre>` : naBox(`未取得${atisReason ? `（${atisReason}）` : (atis?.note ? `（${atis.note}）` : '')}`)}`;
+      if (apProf(icao)?.foreign) body += `<div class="wxc-a"><div class="sub-label">ATIS</div>${naBox('海外空港の ATIS は対象外（国内 SWIM のみ）')}</div>`; else
+      body += `<div class="wxc-a"><div class="sub-label">ATIS ${a && atisFetched ? `<span class="hint">${esc(fmtJst(atisFetched))}取得</span>` : ''} ${liveTag(atisLive)} <span class="doc-status ${a ? 'ok' : 'fail'}">${a ? (aLive && aLive.source ? esc(aLive.source) : 'SWIM') : '未取得'}</span></div>${a ? `<pre class="raw">${esc(a.text)}</pre>` : naBox(`未取得${atisReason ? `（${atisReason}）` : (atis?.note ? `（${atis.note}）` : '')}`)}</div>`;
       const fp = apProf(icao);
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="codes hint">${esc(apCodes(icao))}</span></span>${fp?.foreign ? `<span class="badge">${esc(countryJa(fp.country))}</span>` : ''}</div>${body}`;
       list.appendChild(card);
@@ -353,6 +357,27 @@
   const saveSel = () => lsSet(LS.chartSel, chartSel);
   function chip(label, active, onclick, extra = '') {
     const b = document.createElement('button'); b.className = `chip${active ? ' active' : ''}${extra}`; b.textContent = label; b.onclick = onclick; return b;
+  }
+  // v1.9.94 空港を1つ選んで表示（WX > AIRPORT と NOTAM > 空港別）。選び方は「飛行場時系列」と同じ：10空港までチップ、それより多ければセレクト。
+  // 候補は今までその画面に並んでいた空港すべて（displayAirports＝SETTINGS で選んだ空港＋DUTY の発着空港）。絞らない。
+  // 初期値：前回選んだ空港（端末に保存）→ 無ければ今日の DUTY の最初の便の出発空港 → それも無ければ一覧の先頭。
+  function pickAirport(list, saved) {
+    if (saved && list.includes(saved)) return saved;
+    const leg = dutyLegs()[0];
+    if (leg && list.includes(leg.dep)) return leg.dep;
+    return list[0];
+  }
+  function apPicker(box, list, cur, onPick) {
+    if (list.length > 10) {
+      const s = document.createElement('select');
+      s.innerHTML = list.map((i) => `<option value="${esc(i)}"${i === cur ? ' selected' : ''}>${esc(i)} ${esc(apName(i))}</option>`).join('');
+      s.onchange = () => onPick(s.value);
+      box.appendChild(s);
+    } else if (list.length > 1) {
+      const w = document.createElement('div'); w.className = 'vchips ap-pick';
+      list.forEach((i) => w.appendChild(chip(i, i === cur, () => onPick(i))));
+      box.appendChild(w);
+    }
   }
   function frameAge(fr) {
     if (!fr.time) return '';
@@ -438,6 +463,9 @@
     };
     addCatRow(row1);
     addCatRow(row2);
+    // v1.9.94 横向きの iPad：図と AIRPORT は左にメニュー（BRIEF・ALT TREND はメニューを上のまま）。CSS の横向きブロックでだけ効く
+    $('tab-wx').classList.toggle('wx-side', !['brief', 'alttrend'].includes(cat.id));
+    $('tab-wx').classList.toggle('wx-ap', cat.id === 'airport');
     const isBrief = cat.id === 'brief';
     $('brief-pane').hidden = !isBrief; meta.hidden = isBrief;
     if (isBrief) { meta.innerHTML = ''; renderBrief(); return; }
@@ -507,7 +535,7 @@
         + `<div class="chart-note hint">${esc(p.note || '')} ${p.officialUrl ? `<a class="btn" href="${esc(p.officialUrl)}" target="_blank" rel="noopener">Windy で開く ↗</a>` : ''}</div>`;
       body.appendChild(panel); return;
     }
-    if (p.type === 'wxtext') { renderWxText(panel, head); body.appendChild(panel); return; }
+    if (p.type === 'wxtext') { renderWxText(panel, head, vbox, key); body.appendChild(panel); return; }
     if (p.type === 'inversion') { renderInversion(panel, head, vbox, body, key); return; }
     let variants = (p.variants || []).slice();
     if (item.id === 'apseries') {
@@ -673,11 +701,16 @@
       });
     }
   }
-  function renderWxText(panel, head) {
+  function renderWxText(panel, head, vbox, key) {
     panel.innerHTML = head();
     const box = document.createElement('div'); box.className = 'wx-cards';
     panel.appendChild(box);
-    renderWxCards(box);
+    // v1.9.94 全空港を縦に並べず、選んだ1空港だけ（選び方は飛行場時系列と同じ）
+    const list = displayAirports();
+    const cur = pickAirport(list, chartSel.variant[key]);
+    if (vbox && key) apPicker(vbox, list, cur, (id) => { chartSel.variant[key] = id; saveSel(); renderCharts(); });
+    if (cur) box.classList.add('wx-one');
+    renderWxCards(box, cur ? [cur] : []);
   }
 
   // ---------------------------------------------------------------- MAP（旧版の MAP タブ：Leaflet＋同梱基図、オフライン可）
@@ -920,7 +953,13 @@
     // 期間＝パック作成時刻（generatedAt。無ければ現在）からさかのぼった 3H/1D/1W。判定は発行時刻（issued）。ALL(0)は絞らない。有効期間や DUTY とは無関係。
     const ref = state.pack ? new Date(state.pack.manifest.generatedAt).getTime() : Date.now();
     const inPeriod = (it) => !state.notamHours || (it.issued && ref - new Date(it.issued).getTime() <= state.notamHours * 3600000);
-    for (const icao of displayAirports()) {
+    // v1.9.94 全空港を縦に並べず、選んだ1空港だけ（選び方は WX の飛行場時系列と同じ。候補は今までの一覧と同じ全空港）
+    const apList = displayAirports();
+    const apCur = pickAirport(apList, lsGet(LS.notamAp, null));
+    const pickBox = document.createElement('div'); pickBox.className = 'notam-ap-pick';
+    apPicker(pickBox, apList, apCur, (id) => { lsSet(LS.notamAp, id); renderNotam(); });
+    if (pickBox.childElementCount) list.appendChild(pickBox);
+    for (const icao of (apCur ? [apCur] : [])) {
       const box = document.createElement('div'); box.className = 'card';
       const ap = n?.airports?.[icao];
       const items = (ap?.items || []).slice();

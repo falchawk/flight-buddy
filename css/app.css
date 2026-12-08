@@ -1021,3 +1021,151 @@ label.block{margin-top:14px}
 .inv-key i.k-d{border-top:2px dashed var(--green)}
 .inv-key i.k-i{border-top:4px solid var(--hl-danger);width:16px}
 .inv-credit{margin-top:2px}
+
+/* ===================================================================
+   v1.9.94 iPad：タップ 44px 以上（項目5）・小さい文字 13px 以上（項目6）
+   760px〜（iPad。スマホは変えない）。見た目（色・並び）はそのまま、大きさだけ。
+   =================================================================== */
+@media (min-width:760px){
+  /* --- 5: タップできる大きさ 44px 以上 --- */
+  .chip,.btn,button.badge,.sel-step-btn{min-height:44px}
+  .chip{display:inline-flex;align-items:center;justify-content:center}
+  .btn-icon{min-width:44px;min-height:44px}
+  select,input:not([type=range]):not([type=checkbox]):not([type=radio]),textarea{min-height:44px}
+  details>summary{min-height:44px;display:flex;align-items:center}
+  .wl-ck,label.inline{min-height:44px}
+  .at-row.tap{height:44px}
+  .leaflet-bar a{width:44px!important;height:44px!important;line-height:44px!important}
+  .fb-ap{position:relative}
+  .fb-ap::after{content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px}
+  #chart-cats .chart-cats-row{align-items:stretch}
+  /* WX の分類：13px・1行（三十分大気解析・レーダーエコーも途中で折らない。820px 幅で収まる字間。それより狭い iPad だけ少し小さく） */
+  #chart-cats .chip{min-height:44px;padding:0 1px;font-size:clamp(12px,1.59vw,13px);letter-spacing:-.05em;line-height:1.15;white-space:nowrap;text-wrap:nowrap;display:flex;align-items:center;justify-content:center}
+  #tab-wx #chart-items .chip,#tab-wx #chart-variants .vchips .chip,#tab-wx .alttrend .at-chips .chip{font-size:13px}
+  .wl-qr-h .wl-seg .chip{font-size:13px}
+  .wl-seg .chip{font-size:13.5px}
+  .wl-seg .chip small{font-size:13px}
+
+  /* --- 6: ヘッダの印・時計・下のタブ --- */
+  :root{--header-h:56px;--tabbar-h:64px}
+  .header-pills{flex-direction:row;gap:6px}
+  .header-pills .pill{font-size:13px;padding:3px 9px}
+  #net-pill,#pack-pill,#wx-live-pill{font-size:13px}
+  #clock .ck-date{font-size:13px}
+  #clock .ck-time{font-size:15px}
+  #clock .ck-sec{font-size:13.5px}
+  #clock .ck-lab{font-size:13px}
+  .tab-btn{font-size:13px;letter-spacing:0}
+  .tab-btn svg{width:26px;height:26px}
+  /* AUTO / SYNC：ボタンを広げて、文字（13px）と記号が重ならないように */
+  .app-header .header-actions{gap:2px}
+  #theme-btn,#refresh-btn{min-width:58px;width:58px;height:50px}
+  #theme-btn[data-mode="auto"] .th-auto,#refresh-btn .th-sync{font-size:13px;bottom:2px;letter-spacing:0}
+  #theme-btn[data-mode="auto"] svg.ic-auto,#refresh-btn svg{width:20px;height:20px;margin-top:-16px}
+  .doc-status{font-size:13px}
+  /* WIND */
+  .wl-h .hint,.wl-lk,.wl-ls,.wl-lv small,.wl-ref,.wl-tag,.wl-warn,.wl-inrow label,.wl-small,.wl-tbl th,
+  .wl-qr-meta,.wl-qr-list th,.wl-qr-list td:nth-child(2) small,.wl-qr-list .rep,.wl-qr-list .st,.wl-qr-caut,.wl-qr-note{font-size:13px}
+  .wl-qr-cell .d,.wl-qr-cell .v small,.wl-qr-cell .tag,.wl-qr-cell .caut{font-size:13px}
+  /* ALT TREND */
+  .at-meta,.at-warn,.at-sample,.at-note,.at-dir-h,.at-hint,.at-cnt,.at-row,.at-ac,.at-pct,.at-top,.at-empty,.at-foot{font-size:13px}
+  /* NOTAM 空域 */
+  .area-chip,.area-item .ai-m,.area-item .ai-t,.area-pop{font-size:13.5px}
+  .area-legend,.area-badge,.area-item .ai-st,.area-item details,.area-item pre.raw,.area-pop pre.raw{font-size:13px}
+  .area-legend i.lg-pt{font-size:13px}
+}
+
+/* ===================================================================
+   v1.9.94 横向きの iPad（横 1000px 以上）：下のタブを左のレールへ・本文の幅の上限（820px）を外す。
+   左右2列は WX の図・WIND・NOTAM 空域・WX AIRPORT（1空港を1画面に）だけ。
+   縦向き・スマホはこのブロックの外（変わらない）。
+   =================================================================== */
+@media (orientation:landscape) and (min-width:1000px){
+  #app{display:grid;grid-template-columns:100px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr)}
+  .app-header,.status-bar,.stale-banner{grid-column:1/-1}
+  .app-header{grid-row:1}
+  .status-bar{grid-row:2}
+  .stale-banner{grid-row:3}
+  #pages{grid-column:2;grid-row:4;min-height:0}
+  .tabbar{grid-column:1;grid-row:4;flex-direction:column;overflow-y:auto;overflow-x:hidden;border-top:none;border-right:.5px solid var(--line-strong);padding-bottom:env(safe-area-inset-bottom,0)}
+  .tab-btn{flex:0 0 auto;width:100%;height:66px;min-height:66px}
+  .tab-btn.active{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .tab-panel{padding:18px 28px 40px}
+  .tab-panel.map-panel{padding:0}
+  #tab-airport,#tab-manuals,#notam-ground{padding-bottom:40px}
+
+  /* WX（図）：左にメニュー、右に図。BRIEF・ALT TREND・AIRPORT はメニューを上のまま */
+  #tab-wx.active.wx-side{display:grid;grid-template-columns:232px minmax(0,1fr);column-gap:22px;align-content:start;align-items:start;
+    grid-template-areas:"h meta" "cats main" "items main" "vars main" "fill main";grid-template-rows:auto auto auto auto 1fr}
+  #tab-wx.wx-side{padding-bottom:24px}
+  #tab-wx.wx-side>h2{grid-area:h;margin-bottom:6px}
+  #tab-wx.wx-side>#charts-meta{grid-area:meta;align-self:end;margin:0 0 8px}
+  #tab-wx.wx-side>#chart-cats{grid-area:cats;margin-top:0}
+  #tab-wx.wx-side>#brief-pane,#tab-wx.wx-side>#chart-body{grid-area:main;min-width:0}
+  #tab-wx.wx-side>#chart-items{grid-area:items;flex-direction:column}
+  #tab-wx.wx-side>#chart-variants{grid-area:vars}
+  #tab-wx.wx-side #chart-items.chips-sub,#tab-wx.wx-side #chart-variants,#tab-wx.wx-side #chart-variants .vchips{margin-left:0;margin-right:0}
+  #tab-wx.wx-side #chart-cats .chart-cats-row{flex-direction:column;gap:2px}
+  #tab-wx.wx-side #chart-cats .chip{flex:none;justify-content:flex-start;font-size:14px;padding:10px 14px;text-align:left;white-space:nowrap;border-radius:12px;letter-spacing:0}
+  #tab-wx.wx-side #chart-items .chip{font-size:13.5px;padding:10px 12px;justify-content:flex-start;text-align:left}
+  #tab-wx.wx-side .vchips{flex-direction:column}
+  #tab-wx.wx-side #chart-variants select{font-size:14px}
+  /* 図は画面の高さに収める（タップで今までどおり拡大） */
+  #tab-wx.wx-side #chart-body .chart-stage{margin-left:0;margin-right:0}
+  #tab-wx.wx-side #chart-body .chart-stage .fr:not(.fr-row):not(.fr-stack){width:fit-content;max-width:100%;margin:0 auto}
+  #tab-wx.wx-side #chart-body .chart-stage .fr:not(.fr-row):not(.fr-stack)>img:not(.layer){max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);width:auto!important;max-width:100%;margin:0 auto}
+  /* WX AIRPORT（複数カードのとき）：2列 */
+  .wx-cards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  .wx-cards>:not(.card){grid-column:1/-1}
+  .wx-cards>.card{margin:0}
+  /* WX AIRPORT（1空港）：左はメニュー、右に空港の選択と1空港を1画面に */
+  /* AIRPORT の分類：空港の選択（#chart-variants）は右の列の一番上（左のメニューの下に隠れないように） */
+  #tab-wx.wx-side.wx-ap.active{grid-template-areas:"h meta" "cats vars" "cats main" "items main" "fill main";grid-template-rows:auto auto auto auto 1fr}
+  #tab-wx.wx-side.wx-ap>#chart-variants{min-width:0;margin-bottom:4px}
+  #tab-wx.wx-side.wx-ap .vchips{flex-direction:row}
+  #tab-wx.wx-side.wx-ap .vchips .chip{justify-content:center;text-align:center}
+  .wx-cards.wx-one{display:block;padding:0}
+  .wx-one>.hint,.wx-one>.legend{margin-left:0!important;margin-right:0!important}
+  /* METAR・TAF・ATIS を2段組み（ブラウザが高さをそろえて分ける：ATIS が長ければ METAR＋TAF｜ATIS、短ければ METAR｜TAF＋ATIS）。各欄は途中で切らない */
+  .wx-one>.card{columns:2;column-gap:20px;column-fill:balance;margin:8px 0 0}
+  .wx-one>.card>.card-title{column-span:all}
+  .wx-one>.card>*{break-inside:avoid}
+  .wx-one>.card>.wxc-m>:first-child,.wx-one>.card>.wxc-t>:first-child,.wx-one>.card>.wxc-a>:first-child{margin-top:0}
+  .wx-one>.card>.wxc-m,.wx-one>.card>.wxc-t,.wx-one>.card>.wxc-a{padding-bottom:10px}
+  /* 2列にするかまだ決めていない画面（AIRPORT・ALT TREND・DUTY・FLIGHTS）：今はレールだけ。
+     js/app.js の LAND_2COL を true にすると <html class="l2-…"> が付き、下の2列が効く */
+  .l2-alttrend .alttrend{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  .l2-alttrend .alttrend>:not(.at-card){grid-column:1/-1}
+  .l2-alttrend .alttrend>.at-card{margin:0}
+  .l2-airport #airport-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+  .l2-airport #airport-list>.card{margin:0}
+  .l2-airport #airport-list>:not(.card){grid-column:1/-1}
+  .l2-duty #tab-duty>#duty-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;background:none;border:none;box-shadow:none;overflow:visible;align-items:start}
+  .l2-duty #tab-duty>#duty-list>li{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .l2-flights #tab-flights.active{display:grid;grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start;grid-template-areas:"h results" "hint results" "row results" "car results" "search results" "status results";grid-template-rows:auto auto auto auto auto 1fr}
+  .l2-flights #tab-flights>h2{grid-area:h}
+  .l2-flights #tab-flights>p.hint{grid-area:hint}
+  .l2-flights #tab-flights>.row{grid-area:row}
+  .l2-flights #tab-flights>#fl-carriers{grid-area:car}
+  .l2-flights #tab-flights>#fl-search{grid-area:search;width:100%}
+  .l2-flights #tab-flights>#fl-results{grid-area:results;min-width:0}
+  .l2-flights #tab-flights>#fl-status-box{grid-area:status}
+  /* NOTAM 空域：左に地図、右に一覧 */
+  #notam-area:not([hidden]){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:20px;align-items:start;grid-template-areas:"meta meta" "cats cats" "map list" "legend list";grid-template-rows:auto auto auto 1fr}
+  #area-meta{grid-area:meta}
+  #area-cats{grid-area:cats}
+  #area-map{grid-area:map;height:calc(100vh - 330px);height:calc(100dvh - 330px);min-height:360px}
+  #area-legend{grid-area:legend}
+  #area-list{grid-area:list;max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px);overflow-y:auto;padding-right:6px}
+  /* WIND：左に条件と風の入力・判定、右に早見表と図・角度別の表（wind.js が横向きのときだけ .wl-cols で包む） */
+  .wl-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:20px;align-items:start}
+  .wl-cols>.wl-colL,.wl-cols>.wl-colR{min-width:0}
+  .wl-cols .wl-colR>.wl-card{margin-top:0}
+  .wl-cols .wl-colL>.wl-card{margin:12px 0 0}
+  .wl-cols .wl-sel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 10px;align-items:end}
+  .wl-cols .wl-sel>*{grid-column:1/-1;margin:0}
+  .wl-cols .wl-sel>.wl-seg[data-k="pilot"]{grid-column:1}
+  .wl-cols .wl-sel>label:not(.wl-ck){grid-column:2}
+}
+/* v1.9.94 NOTAM 空港別：空港を選ぶ（WX の飛行場時系列と同じ選び方） */
+.notam-ap-pick select{width:100%;font-weight:600}

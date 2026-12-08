@@ -550,6 +550,7 @@
       </div>
       <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} LIM-AG-OPS（RCAM）・LIM-AFS-20 ／ ${REV.om} 3-7-1(2)②③・6-4-1(6)・6-5-1(7)・8-11-1(3)② ／ ${REV.oen050} 2.①② ／ ${REV.oen104} 2.(1) ／ ${REV.aac000} Ⅰ-Q1・Ⅱ-Q8</p>`;
 
+    landLayout(root);
     const q = (id) => document.getElementById(id);
     q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };
     q('wl-rwy').onchange = (e) => { st.rwy = e.target.value; render(); };
@@ -566,6 +567,28 @@
     q('wl-ref').onchange = readIn;
     q('wl-metar').onclick = () => { st.wind = null; render(); };
     q('wl-clear').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: st.icao }; render(); };
+  }
+  // v1.9.94 横向きの iPad（css の横向きブロックと同じ条件）：左＝条件と風の入力・判定、右＝早見表・図・角度別の表。
+  // 縦向き・スマホは何もしない（並びは今までどおり）。向きが変わったら描き直す。
+  const LAND_MQ = '(orientation: landscape) and (min-width: 1000px)';
+  const landMql = window.matchMedia ? window.matchMedia(LAND_MQ) : null;
+  function landLayout(root) {
+    if (!landMql || !landMql.matches) return;
+    const sel = root.querySelector(':scope > .wl-sel'), card = root.querySelector(':scope > .wl-card');
+    const wind = card && card.querySelector(':scope > .wl-wind');
+    if (!sel || !card || !wind) return;
+    const cols = document.createElement('div'); cols.className = 'wl-cols';
+    const L = document.createElement('div'); L.className = 'wl-colL';
+    const R = document.createElement('div'); R.className = 'wl-colR';
+    const wcard = document.createElement('div'); wcard.className = 'card wl-card wl-wcard';
+    root.insertBefore(cols, sel);
+    L.appendChild(sel); wcard.appendChild(wind); L.appendChild(wcard);
+    R.appendChild(card);
+    cols.appendChild(L); cols.appendChild(R);
+  }
+  if (landMql) {
+    const onLand = () => { const root = document.getElementById('wind-root'); if (root && root.childElementCount && ctxFn) render(); };
+    if (landMql.addEventListener) landMql.addEventListener('change', onLand); else if (landMql.addListener) landMql.addListener(onLand);
   }
   function setup(fn) { ctxFn = fn; }
   window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag };
