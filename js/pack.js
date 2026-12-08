@@ -332,6 +332,10 @@
     const okFrame = (fr) => (fr.images || []).every((im) => !im || !isBlobPath(im.file) || have(im.file));
     const oldMap = new Map();
     for (const c of old?.categories || []) for (const it of c.items || []) for (const v of it.product?.variants || []) oldMap.set(`${c.id}/${it.id}/${v.id}`, v);
+    // v1.9.103 WX 案A：FBJP・福岡FIR解説報は高層天気図→悪天予想へ移した。分類が変わっても前回の古いコマを使えるよう、図の id だけでも引けるようにする
+    const oldByItem = new Map();
+    for (const c of old?.categories || []) for (const it of c.items || []) for (const v of it.product?.variants || []) if (!oldByItem.has(`${it.id}/${v.id}`)) oldByItem.set(`${it.id}/${v.id}`, v);
+    const MOVED_CHART_ITEMS = new Set(['fbjp', 'fircmnt']);
     const sig = [];
     const categories = raw.categories.map((c) => ({
       ...c,
@@ -347,7 +351,7 @@
           stats.framesHave += present.length;
           if (present.length === frames.length) return v;
           changed = true;
-          const o = oldMap.get(`${c.id}/${it.id}/${v.id}`);
+          const o = oldMap.get(`${c.id}/${it.id}/${v.id}`) || (MOVED_CHART_ITEMS.has(it.id) ? oldByItem.get(`${it.id}/${v.id}`) : undefined);
           const oPresent = o ? (o.frames || []).filter(okFrame) : [];
           let out;
           if (oPresent.length) {

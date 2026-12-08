@@ -630,24 +630,35 @@ def pack_signature(pack_dir):
     return h.hexdigest()
 
 
+MOVED_CHART_ITEMS = {"fbjp", "fircmnt"}   # v1.9.103 WX 案A で分類を移した図
+
+
 def merge_prev_products(new, prev):
     """今回取れなかった種類（variants が空）は前回の内容を引き継ぐ（carriedOver 印付き）。"""
     if not prev or not prev.get("categories"):
         return 0
     pm = {(c["id"], it["id"]): it["product"] for c in prev["categories"] for it in c["items"]}
+    # v1.9.103 WX 案A：FBJP・福岡FIR解説報は高層天気図→悪天予想へ移した。分類をまたいで移った図は、前回パックでの分類が違っても図の id で前回分を探す
+    pm_item = {}
+    for c in prev["categories"]:
+        for it in c["items"]:
+            pm_item.setdefault(it["id"], it["product"])
+
+    def prev_product(c, it):
+        return pm.get((c["id"], it["id"])) or (pm_item.get(it["id"]) if it["id"] in MOVED_CHART_ITEMS else None)
     n = 0
     for c in new.get("categories", []):
         for it in c["items"]:
             p = it["product"]
             if p.get("type") == "series" and not p.get("variants"):
-                old = pm.get((c["id"], it["id"]))
+                old = prev_product(c, it)
                 if old and old.get("variants"):
                     it["product"] = dict(old, carriedOver=True)
                     n += 1
             elif p.get("type") == "series" and it["id"] in ("kosa", "pm25"):
                 continue   # 黄砂・PM2.5 は dust.py が自前で前回分を持つ。廃止したバリアント（例: 旧 PM2.5 の統合列）を復活させない
             elif p.get("type") == "series":  # 種類の中で欠けた variant（地域・高度等）も引き継ぐ
-                old = pm.get((c["id"], it["id"])) or {}
+                old = prev_product(c, it) or {}
                 have = {v["id"] for v in p["variants"]}
                 miss = [dict(v, carriedOver=True) for v in old.get("variants") or [] if v["id"] not in have]
                 if miss:
