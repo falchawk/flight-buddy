@@ -493,11 +493,11 @@ label.block{margin-top:14px}
 
 /* BRIEF の表・画像 */
 .brief-text .md-table{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px -4px;border:.5px solid var(--line);border-radius:10px}
-.brief-text table{border-collapse:collapse;font-size:12.5px;line-height:1.45;min-width:100%;width:max-content;max-width:none}
-.brief-text th,.brief-text td{padding:6px 9px;border-bottom:.5px solid var(--line);border-right:.5px solid var(--line);vertical-align:top;text-align:left;white-space:normal;min-width:4.5em}
+.brief-text table{border-collapse:collapse;font-size:12.5px;line-height:1.45;width:100%;max-width:none}   /* v1.9.87: 枠の幅に収めて折り返す（max-content だと長い文のマスが1行のまま数千px になっていた）。マスの最小幅を超える狭い画面だけ横スクロール */
+.brief-text th,.brief-text td{padding:6px 9px;border-bottom:.5px solid var(--line);border-right:.5px solid var(--line);vertical-align:top;text-align:left;white-space:normal;overflow-wrap:break-word;min-width:4.5em}
 .brief-text th:last-child,.brief-text td:last-child{border-right:none}
 .brief-text tbody tr:last-child td{border-bottom:none}
-.brief-text th{background:var(--bg-elev);color:var(--text);font-weight:700;white-space:nowrap}
+.brief-text th{background:var(--bg-elev);color:var(--text);font-weight:700;white-space:normal}
 .brief-text tbody tr:nth-child(even) td{background:var(--bg-inset)}
 .brief-text hr{border:none;border-top:.5px solid var(--line);margin:12px 0}
 .brief-fig{position:relative;margin:10px 0;cursor:zoom-in;text-align:center}
