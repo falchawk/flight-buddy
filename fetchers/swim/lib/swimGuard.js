@@ -16,7 +16,7 @@ const BACKOFF_H = 6;
 const SEED_EXCLUDE = { profile: ['RJBH', 'RJNN', 'RJTD', 'RJTX', 'ROHF'] };
 const SERVICES = ['atis', 'profile', 'notam', 'aip'];
 // 空港に依らない失敗（ログイン・設定）は空港の backoff にしない
-const NON_AIRPORT_CODES = new Set(['ENV_MISSING', 'LOGIN_PAGE_FETCH_FAILED', 'LOGIN_RESPONSE_UNREADABLE', 'LOGIN_FAILED', 'NO_REDIRECT_URL', 'REDIRECT_FAILED', 'LOGIN_TIMEOUT', 'PROFILE_DISABLED']);
+const NON_AIRPORT_CODES = new Set(['ENV_MISSING', 'LOGIN_PAGE_FETCH_FAILED', 'LOGIN_RESPONSE_UNREADABLE', 'LOGIN_FAILED', 'NO_REDIRECT_URL', 'REDIRECT_FAILED', 'LOGIN_TIMEOUT', 'PROFILE_DISABLED', 'LOGIN_BLOCKED', 'SERVICE_DENIED']);
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
@@ -99,11 +99,58 @@ function seedEverOk(st, prev, nowMs = Date.now()) {
   for (const [i, v] of Object.entries((p.aip && p.aip.byIcao) || {})) if (v && (v.ok || v.final)) put('aip', i, v.fetchedAt || p.aip.fetchedAt);
 }
 
-// SWIM 空港詳細（プロファイル）のスイッチ（config/swim.json の profileEnabled）。true と明記されている時だけ問い合わせてよい。
+// SWIM 空港詳細（プロファイル）のスイッチ。次の2つが両方そろった時だけ問い合わせてよい（どちらかが欠けたら停止扱い）。
+//  ① config/swim.json の profileEnabled が true と明記されている
+//  ② 環境変数 FB_SWIM_PROFILE_CALLER=auto_update（15分ごとの自動更新 scripts/auto_update.py が run.js を呼ぶ時だけ付ける）。
+//     LIVE ポラー・リレー・手動実行には付かないので、①が true でも空港詳細には問い合わせない（2026-12-06 大橋さんの了承：自動更新だけで再開）。
 const SWIM_CONFIG = process.env.FB_SWIM_CONFIG || path.join(__dirname, '..', '..', '..', 'config', 'swim.json');
 const PROFILE_DISABLED_NOTE = '空港詳細（SWIM）は現在停止中です。';
+const PROFILE_CALLER = 'auto_update';
 function profileEnabled(p = SWIM_CONFIG) {
+  if (process.env.FB_SWIM_PROFILE_CALLER !== PROFILE_CALLER) return false;
   try { return JSON.parse(fs.readFileSync(p, 'utf8')).profileEnabled === true; } catch (_e) { return false; }
+}
+
+// 空港詳細の全体の回路遮断（認証・5xx・ログイン失敗が出た時、またはエラーが重なった時）。
+// 状態ファイルの profileBreaker に { at, until, reason } を残し、until まで空港詳細の問い合わせを全部止める（再試行しない）。
+function breakerActive(st, nowMs = Date.now()) {
+  const b = st && st.profileBreaker;
+  return b && Date.parse(b.until) > nowMs ? b : null;
+}
+function tripBreaker(st, reason, nowMs = Date.now()) {
+  st.profileBreaker = { at: iso(nowMs), until: iso(nowMs + BACKOFF_H * 3600 * 1000), reason: String(reason || 'エラー').slice(0, 160) };
+}
+
+// ---- 2026-12-08 追加：ログイン失敗・認証エラー（401/403）の回路遮断（JCAB の SWIM にエラーを届かせ続けない）----
+//  ① ログイン失敗：1回でもログインに失敗したら、BACKOFF_H（6時間）はこのボックスからの SWIM ログインを全部止める（auto_update・LIVE ポラー・手動実行すべて）。
+//     止めた印は専用ファイル（既定は状態ファイルと同じフォルダの swim-login-block.json）に残すので、再起動しても続く。
+//     ファイルの中身は { at, until, code } だけ（認証情報・応答の本文は入れない）。手で解除する時はこのファイルを消す。
+//  ② サービス（atis・notam・aip・profile）が 401/403 を返したら、そのサービスだけを BACKOFF_H 止める（空港ごとに再ログインしない）。
+//     状態ファイルの serviceBreaker[svc] = { at, until, reason }。空港詳細（profile）は従来の profileBreaker も同時に使う。
+const LOGIN_BLOCK_PATH = process.env.FB_SWIM_LOGIN_BLOCK || path.join(path.dirname(STATE_PATH), 'swim-login-block.json');
+function loginBlockActive(p = LOGIN_BLOCK_PATH, nowMs = Date.now()) {
+  try {
+    const b = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return b && Date.parse(b.until) > nowMs ? b : null;
+  } catch (_e) { return null; }
+}
+function tripLoginBlock(code, p = LOGIN_BLOCK_PATH, nowMs = Date.now()) {
+  const b = { at: iso(nowMs), until: iso(nowMs + BACKOFF_H * 3600 * 1000), code: String(code || 'LOGIN_FAILED').replace(/[^A-Z0-9_]/gi, '').slice(0, 40) || 'LOGIN_FAILED' };
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p + '.tmp', JSON.stringify(b));
+    fs.renameSync(p + '.tmp', p);
+  } catch (_e) { /* 書けなくてもこのプロセスの中では止まる（swimSession.js がメモリにも持つ） */ }
+  return b;
+}
+function clearLoginBlock(p = LOGIN_BLOCK_PATH) { try { fs.unlinkSync(p); } catch (_e) { /* 無ければよい */ } }
+function svcBreakerActive(st, svc, nowMs = Date.now()) {
+  const b = st && st.serviceBreaker && st.serviceBreaker[svc];
+  return b && Date.parse(b.until) > nowMs ? b : null;
+}
+function tripSvcBreaker(st, svc, reason, nowMs = Date.now()) {
+  st.serviceBreaker = st.serviceBreaker || {};
+  st.serviceBreaker[svc] = { at: iso(nowMs), until: iso(nowMs + BACKOFF_H * 3600 * 1000), reason: String(reason || 'エラー').slice(0, 160) };
 }
 
 function summary(st, nowMs = Date.now()) {
@@ -116,4 +163,4 @@ function summary(st, nowMs = Date.now()) {
   return out;
 }
 
-module.exports = { STATE_PATH, BACKOFF_H, SEED_EXCLUDE, load, save, blocked, split, markOk, markError, isAirportError, skipNote, summary, seedEverOk, iso, profileEnabled, PROFILE_DISABLED_NOTE, SWIM_CONFIG };
+module.exports = { STATE_PATH, BACKOFF_H, SEED_EXCLUDE, load, save, blocked, split, markOk, markError, isAirportError, skipNote, summary, seedEverOk, iso, profileEnabled, PROFILE_DISABLED_NOTE, PROFILE_CALLER, SWIM_CONFIG, breakerActive, tripBreaker, LOGIN_BLOCK_PATH, loginBlockActive, tripLoginBlock, clearLoginBlock, svcBreakerActive, tripSvcBreaker };

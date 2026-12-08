@@ -89,7 +89,7 @@ def vis_m(text):
 def ceil_ft(text):
     if re.search(r"\bCAVOK\b", text):
         return None
-    hs = [int(h) * 100 for h in re.findall(r"\b(?:BKN|OVC|VV)(\d{3})\b", text)]
+    hs = [int(h) * 100 for h in re.findall(r"\b(?:BKN|OVC|VV)(\d{3})(?:[A-Z]{2,3}|/{1,3})?(?![A-Za-z0-9])", text)]
     return min(hs) if hs else None
 
 

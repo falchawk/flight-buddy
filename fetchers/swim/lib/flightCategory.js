@@ -88,7 +88,7 @@ function parseVisibilitySm(metarText) {
 function parseCeilingFt(metarText) {
   if (/\bCAVOK\b/.test(metarText)) return null; // シーリング無しとして扱う
 
-  const cloudRe = /\b(BKN|OVC|VV)(\d{3})\b/g;
+  const cloudRe = /\b(BKN|OVC|VV)(\d{3})(?:[A-Z]{2,3}|\/{1,3})?(?![A-Za-z0-9])/g;
   let lowest = null;
   let m;
   while ((m = cloudRe.exec(metarText))) {

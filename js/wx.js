@@ -22,7 +22,7 @@
     if ((m = t.match(/^(\d{1,2})KM$/))) return Number(m[1]) * 1000 < IFR_VIS_M; // 視程（m）。時刻 dddd/dddd や風は \d{4} だけの形にならない
     if ((m = t.match(/^(M|P)?(\d{1,2})SM$/))) return m[1] !== 'P' && Number(m[2]) * SM_M < IFR_VIS_M;
     if ((m = t.match(/^(M|P)?(\d)\/(\d)SM$/))) return m[1] !== 'P' && ((prev && /^\d$/.test(prev) ? Number(prev) : 0) + Number(m[2]) / Number(m[3])) * SM_M < IFR_VIS_M;
-    if ((m = t.match(/^(BKN|OVC|VV)(\d{3})(?:CB|TCU|\/+)?$/))) return Number(m[2]) * 100 < IFR_CEIL_FT;
+    if ((m = t.match(/^(BKN|OVC|VV)(\d{3})(?:[A-Z]{2,3}|\/+)?$/))) return Number(m[2]) * 100 < IFR_CEIL_FT;
     return false;
   }
   // 1つの文字列を空白で区切り、IFR/LIFR の要因のトークンだけ <span class="hl-ifr"> にする（RMK 以降は対象外）
@@ -56,7 +56,7 @@
   }
   // METAR：本文はそのまま（改行しない）。TEMPO/BECMG は TAF と同じ色、IFR/LIFR の要因だけ赤
   function highlight(raw, icao) {
-    const text = String(raw || '').trim();
+    const text = oneLine(raw);   // SWIM の METAR にも途中の改行・字下げがある（TAF と同じ）
     const found = []; let m; TOKEN_RE.lastIndex = 0;
     while ((m = TOKEN_RE.exec(text))) found.push({ index: m.index, end: m.index + m[1].length, name: m[1] });
     return colorizeText(text, 0, found, limitsFor(icao));
@@ -83,19 +83,22 @@
       return { trimmed, start: start + leadingWs, html: colorize(trimmed, start + leadingWs) };
     }) };
   }
+  // 原文の改行・字下げ（SWIM の TAF/METAR は「BECMG」の直後で改行して次の行を数文字下げる＝ "BECMG\n      2321/2400 …"）を、
+  // 空白1つにそろえる。そのまま表示すると変化群のキーワードだけが1行になり、次の行が下がって見える（2026-12-08）。行の分け方は TAF の変化群だけで決める。
+  const oneLine = (raw) => String(raw || '').replace(/\s+/g, ' ').trim();
   function tafLines(raw, icao) {
-    const text = String(raw || '');
+    const text = oneLine(raw);
     if (!text) return '';
     const { found, rows } = tafRows(text, icao);
-    if (!found.length) return esc(text);
+    if (!found.length) return colorizeText(text, 0, [], limitsFor(icao));   // 変化群が無い TAF も、IFR/LIFR の要因は赤（2026-12-08）
     return rows.map((r) => r.html).join('\n');
   }
   // DUTY 用：ETD/ETA ± バッファの時間帯に重なる変化群の行を taf-line-relevant で強調（旧版と同じ判定）
   function tafLinesWithWindow(raw, win, icao) {
-    const text = String(raw || '');
+    const text = oneLine(raw);
     if (!text) return '';
     const { found, rows } = tafRows(text, icao);
-    if (!found.length) return esc(text);
+    if (!found.length) return colorizeText(text, 0, [], limitsFor(icao));   // 変化群が無い TAF も赤は付ける（2026-12-08）
     const has = win && Number.isFinite(win.startEpoch) && Number.isFinite(win.endEpoch) && Number.isFinite(win.anchorEpoch);
     const lead = (seg) => { const mm = seg.match(/^(BECMG|TEMPO|PROB30|PROB40|FM(?=\d))/); return mm ? mm[1] : null; };
     const resolve = (day, hour, minute, anchorEpoch) => {
@@ -148,7 +151,7 @@
   }
   function ceilFt(raw) {
     if (/\bCAVOK\b/.test(raw)) return null;
-    const hs = [...String(raw).matchAll(/\b(?:BKN|OVC|VV)(\d{3})\b/g)].map((x) => Number(x[1]) * 100);
+    const hs = [...String(raw).matchAll(/\b(?:BKN|OVC|VV)(\d{3})(?:[A-Z]{2,3}|\/{1,3})?(?![A-Za-z0-9])/g)].map((x) => Number(x[1]) * 100);
     return hs.length ? Math.min(...hs) : null;
   }
   function flightCategory(raw0, icao) {

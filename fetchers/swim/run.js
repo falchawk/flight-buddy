@@ -63,6 +63,13 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   // 問い合わせない（lib/swimGuard.js。ATIS・空港詳細・NOTAM・AIP の全部品）。止めた空港は前回の成功分を
   // その空港の取得時刻つきで残す（古すぎるかは scripts/swim_staging.py が MAX_AGE_H で判定して、日本語の一言に置き換える）。
   const skippedLog = {};
+  // 2026-12-08：サービス（atis・notam・aip）が 401/403 を返してから6時間は、そのサービスの全空港に問い合わせない（空港ごとの split の前に全体で止める）
+  const splitSvc = (svc, keys) => {
+    const b = guard.svcBreakerActive(gst, svc);
+    if (!b) return guard.split(gst, svc, keys);
+    return { allowed: [], skipped: Object.fromEntries(keys.map((k) => [k, { kind: 'backoff', reason: b.reason, until: b.until }])) };
+  };
+  let profileStats = null; let profileRequested = false;   // 空港詳細：今回の件数／実際に問い合わせたか（問い合わせたら、同じ回でやり直さない）
   const pPrevAt = (part, e) => (e && e.fetchedAt) || (prev[part] && prev[part].fetchedAt) || null;
   // エラーの記録は最後の試行分だけ反映する（全部品が失敗してセッションを作り直した時、1回目の失敗で止めないため）
   let pendingFails = [];
@@ -77,7 +84,7 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
         if (part === 'atis') {
           const supAll = AIRPORTS.filter((i) => swim.ATIS_SUPPORTED_ICAO.has(i));
           const uns = AIRPORTS.filter((i) => !swim.ATIS_SUPPORTED_ICAO.has(i));
-          const { allowed: sup, skipped } = guard.split(gst, 'atis', supAll);
+          const { allowed: sup, skipped } = splitSvc('atis', supAll);
           skippedLog.atis = Object.keys(skipped).length;
           const r = sup.length ? await swim.fetchSwimAtisPart(AIRPORTS, sup, uns) : { atis: { ok: false, note: null }, atisByIcao: {} };
           const byIcao = {};
@@ -99,9 +106,18 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           for (const i of AIRPORTS) byIcao[i] = { ok: false, reason: guard.PROFILE_DISABLED_NOTE, disabled: true };
           res.profile = { fetchedAt: at, airports: AIRPORTS, ok: false, merged: true, disabled: true, note: guard.PROFILE_DISABLED_NOTE, byIcao, metarByIcao: {}, tafByIcao: {} };
         } else if (part === 'profile') {
-          const { allowed, skipped } = guard.split(gst, 'profile', AIRPORTS);
+          // 全体の回路遮断が効いている間（認証・5xx・ログイン失敗、またはエラーが重なった後の6時間）は、全空港への問い合わせを止める
+          const brk = guard.breakerActive(gst);
+          const split0 = guard.split(gst, 'profile', AIRPORTS);
+          const allowed = brk ? [] : split0.allowed;
+          const skipped = brk ? Object.fromEntries(AIRPORTS.map((i) => [i, { kind: 'backoff', reason: brk.reason, until: brk.until }])) : split0.skipped;
           skippedLog.profile = Object.keys(skipped).length;
           const r = allowed.length ? await swim.fetchAirportProfilesFromSwim(allowed) : { ok: false, byIcao: {}, metarByIcao: {}, tafByIcao: {} };
+          if (r.stats) {
+            profileStats = r.stats;
+            if (r.stats.requested > 0) profileRequested = true;
+            if (r.stats.tripped) guard.tripBreaker(gst, r.stats.tripped);
+          }
           const byIcao = {}; const metarByIcao = { ...(r.metarByIcao || {}) }; const tafByIcao = { ...(r.tafByIcao || {}) };
           const pp = prev.profile || {};
           const carry = (i, extra) => {
@@ -115,14 +131,14 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           for (const i of allowed) {
             const v = (r.byIcao || {})[i];
             if (v && v.ok) { byIcao[i] = { ...v, fetchedAt: at }; guard.markOk(gst, 'profile', i); } else {
-              if (v && v.errCode) fail('profile', i, v.errCode, v.reason);
+              if (v && v.errCode && !(r.stats && r.stats.hard)) fail('profile', i, v.errCode, v.reason);   // 認証・5xx・ログイン失敗は空港のせいではない（全体の回路遮断で止める）
               if (!carry(i, { lastError: v && v.reason })) byIcao[i] = v && v.errCode && guard.isAirportError(v.errCode) ? { ok: false, reason: failNote('profile') } : (v || { ok: false, reason: 'SWIM 空港詳細を取得できませんでした' });
             }
           }
           for (const [i, info] of Object.entries(skipped)) if (!carry(i, { skipped: info.kind })) byIcao[i] = { ok: false, reason: guard.skipNote('profile', info), skipped: info.kind };
           res.profile = { fetchedAt: at, airports: AIRPORTS, ok: allowed.some((i) => byIcao[i] && byIcao[i].ok && byIcao[i].fetchedAt === at), merged: true, byIcao, metarByIcao, tafByIcao };
         } else if (part === 'notam') {
-          const { allowed, skipped } = guard.split(gst, 'notam', AIRPORTS);
+          const { allowed, skipped } = splitSvc('notam', AIRPORTS);
           skippedLog.notam = Object.keys(skipped).length;
           const r = allowed.length ? await swim.fetchNotamFromSwim(allowed) : { ok: false, items: [], notesByIcao: {}, errCodeByIcao: {} };
           const pn = prev.notam || {};
@@ -141,7 +157,7 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           for (const [i, info] of Object.entries(skipped)) if (!carry(i)) notesByIcao[i] = guard.skipNote('notam', info);
           res.notam = { fetchedAt: at, airports: AIRPORTS, ok: Boolean(r.ok), merged: true, note: r.note || null, notesByIcao, fetchedAtByIcao, items };
           // 空域タブ用：FIR（RJJJ）のエンルート・警報 NOTAM（取れなければ前回分を残す）。scope ごとに6時間停止の対象
-          const scopes = ['enroute', 'warning'].filter((sc) => !guard.blocked(gst, 'notam', `RJJJ-${sc}`));
+          const scopes = guard.svcBreakerActive(gst, 'notam') || session.deniedServices().notam ? [] : ['enroute', 'warning'].filter((sc) => !guard.blocked(gst, 'notam', `RJJJ-${sc}`));
           const a = scopes.length === 2 ? await swim.fetchNotamArea(scopes).catch((e) => ({ ok: false, items: [], note: String(e && e.message), scopeErrors: {} })) : { ok: false, items: [], note: 'SWIM 空域NOTAM：エラーのため一時的に問い合わせを止めています', scopeErrors: {} };
           for (const sc of scopes) { const c = (a.scopeErrors || {})[sc]; if (c) fail('notam', `RJJJ-${sc}`, c, a.note); else if (a.ok) guard.markOk(gst, 'notam', `RJJJ-${sc}`); }
           const pa = prev.notam && prev.notam.area;
@@ -150,7 +166,7 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           const prevAip = (prev.aip && prev.aip.byIcao) || {};
           const pf = prev.aip && prev.aip.fetchedAt;
           for (const k of Object.keys(prevAip)) if (prevAip[k] && !prevAip[k].fetchedAt) prevAip[k] = { ...prevAip[k], fetchedAt: pf };
-          const { allowed, skipped } = guard.split(gst, 'aip', AIRPORTS);
+          const { allowed, skipped } = splitSvc('aip', AIRPORTS);
           skippedLog.aip = Object.keys(skipped).length;
           const r = allowed.length ? await fetchLostCommProceduresByIcao(allowed, prevAip, t0 + AIP_BUDGET_MS) : { ok: false, byIcao: {} };
           const byIcao = { ...(r.byIcao || {}) };
@@ -171,7 +187,8 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   // 保存済み Cookie のセッションが切れていて全部失敗した時は、1回だけ新規ログインしてやり直す
   // ただし相手のサーバーがエラーを返した（*_RESPONSE_ERROR / *_HTTP_ERROR 等）時はやり直さない（同じエラーを2倍出さない。2026-11-24）
   const serverErr = pendingFails.some(([, , reason]) => !/通信エラー|タイムアウト/.test(String(reason || '')));
-  if (parts.length && session.requestCount() > 0 && !serverErr && parts.every((p) => !res[p] || !res[p].ok)) {
+  // ログインに失敗した後（LOGIN_BLOCKED）や 401/403 を受けた後（再ログインしない）も、やり直さない（2026-12-08）
+  if (parts.length && session.requestCount() > 0 && !serverErr && !profileRequested && !session.loginBlocked() && !Object.keys(session.deniedServices()).length && parts.every((p) => !res[p] || !res[p].ok)) {
     console.log('[SWIM] 全部品が失敗。保存済みセッションを破棄して再ログインします。');
     session.resetSession();
     res = await run();
@@ -183,7 +200,13 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     else out[p] = prev[p] && prev[p].ok ? { ...prev[p], lastError: (r && (r.error || r.note)) || '取得失敗', lastTriedAt: r && r.fetchedAt } : r;
   }
   session.persistSession();
-  for (const [svc, key, reason] of pendingFails) guard.markError(gst, svc, key, reason);
+  // 401/403 を受けたサービスは、全体を BACKOFF_H 止める（空港のせいではないので空港ごとの backoff・除外には入れない）
+  const denied = session.deniedServices();
+  for (const [svc, status] of Object.entries(denied)) {
+    guard.tripSvcBreaker(gst, svc, `HTTP ${status}`);
+    if (svc === 'profile' && !guard.breakerActive(gst)) guard.tripBreaker(gst, `HTTP ${status}`);
+  }
+  for (const [svc, key, reason] of pendingFails) if (!denied[svc]) guard.markError(gst, svc, key, reason);
   guard.save(gst);
   fs.writeFileSync(outFile + '.tmp', JSON.stringify(out));
   fs.renameSync(outFile + '.tmp', outFile);
@@ -195,5 +218,5 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   // 今回「取れた」部品（AIP は PDF の取得が次回に回った空港が残っていれば未完了）。auto_update.py が次回予定の判定に使う
   const aipPending = out.aip && out.aip.byIcao ? Object.values(out.aip.byIcao).some((x) => x && (x.pending || x.pendingUrl)) : false;
   const okParts = parts.filter((p) => res[p] && res[p].ok && !(p === 'aip' && aipPending));
-  console.log(`SWIM OK fetched=${parts.join('+') || 'none'} ok=${okParts.join('+') || 'none'} atis=${n('atis')}/${T} profile=${n('profile')}/${T} notam=${out.notam && out.notam.ok ? out.notam.items.length : 'NG'} aip=${n('aip')}/${T} ad2=${ad2N}/${T} atisSupported=${atisT} req=${session.requestCount()} skipped=${['atis', 'profile', 'notam', 'aip'].map((p) => `${p}:${skippedLog[p] || 0}`).join(',')} time=${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  console.log(`SWIM OK fetched=${parts.join('+') || 'none'} ok=${okParts.join('+') || 'none'} atis=${n('atis')}/${T} profile=${n('profile')}/${T} preq=${profileStats ? profileStats.requested : 0} pok=${profileStats ? profileStats.ok : 0} perr=${profileStats ? profileStats.errors : 0} pbreak=${profileStats && profileStats.tripped ? 'TRIPPED' : (guard.breakerActive(gst) ? 'active' : 'no')} lblock=${session.loginBlocked() ? 'active' : 'no'} sbrk=${['atis', 'notam', 'aip'].filter((p) => guard.svcBreakerActive(gst, p)).join('+') || 'no'} notam=${out.notam && out.notam.ok ? out.notam.items.length : 'NG'} aip=${n('aip')}/${T} ad2=${ad2N}/${T} atisSupported=${atisT} req=${session.requestCount()} skipped=${['atis', 'profile', 'notam', 'aip'].map((p) => `${p}:${skippedLog[p] || 0}`).join(',')} time=${((Date.now() - t0) / 1000).toFixed(0)}s`);
 })().catch((e) => { console.log(`SWIM FAILED reason=${String((e && e.code) || (e && e.message) || 'error').replace(/\s+/g, '-').slice(0, 40)}`); process.exit(1); });

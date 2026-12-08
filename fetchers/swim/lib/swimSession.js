@@ -174,7 +174,29 @@ function resetSession() {
   cookieStore = [];
   loggedIn = false;
 }
-function persistSession() { if (loggedIn) saveJar(); }
+function persistSession() { if (loggedIn && !sessionDropped) saveJar(); }
+
+// 2026-12-08 追加：ログイン失敗と認証エラー（401/403）の回路遮断（詳しい理由は lib/swimGuard.js）。
+//  - ログインに失敗したら BACKOFF_H（6時間）は、再起動しても、SWIM にログインしに行かない（LOGIN_BLOCKED を投げるだけ。通信しない）。
+//  - サービス（atis・notam・aip・profile）が 401/403 を返したら、そのサービスへはこのプロセスの間もう問い合わせない（SERVICE_DENIED）。
+//    再ログインはしない。保存済みセッションは捨てて、次にログインする時（6時間後など）は新しくやり直す。
+const guard = require('./swimGuard');
+let loginBlockMem = null;                 // ファイルに書けなかった時の予備（このプロセスの中だけ）
+let sessionDropped = false;               // 401/403 を受けた：このプロセスではセッションを保存しない
+const deniedSvc = {};                     // { atis: 403, ... }
+function loginBlocked() {
+  const f = guard.loginBlockActive();
+  if (f) return f;
+  return loginBlockMem && Date.parse(loginBlockMem.until) > Date.now() ? loginBlockMem : null;
+}
+const deniedServices = () => ({ ...deniedSvc });
+function serviceOfUrl(url) {
+  const u = String(url);
+  if (u.includes('/f2atrq/')) return 'atis';
+  if (u.includes('/f2dnrq/')) return 'notam';
+  if (u.includes('/f2appr/')) return 'profile';
+  return 'aip';
+}
 
 /**
  * 3xxが返る限りGETで辿り続け、途中のCookieもすべて吸収する。
@@ -302,15 +324,25 @@ async function performLogin() {
 async function ensureLoggedIn() {
   if (loggedIn) return;
   if (!loginPromise) {
+    // ログインに失敗した直後（BACKOFF_H 時間）は、SWIM へは何も送らずに止める（再起動をまたいで有効）
+    const blk = loginBlocked();
+    if (blk) throw makeError('LOGIN_BLOCKED', `SWIMログインは失敗のため ${blk.until} まで止めています（${blk.code || 'LOGIN_FAILED'}）。`);
     // 個々の通信にはfetchWithTimeoutで上限を付けているが、二重の安全策として
     // ログイン処理全体にも上限を付ける（想定外に長く固まってAPI全体を
     // 止めてしまうことがないように）。
+    let loginTimer = null;
     const timeoutPromise = new Promise((_resolve, reject) => {
-      setTimeout(() => {
+      loginTimer = setTimeout(() => {
         reject(makeError('LOGIN_TIMEOUT', `SWIMログイン処理が${OVERALL_LOGIN_TIMEOUT_MS / 1000}秒以内に終わりませんでした。`));
       }, OVERALL_LOGIN_TIMEOUT_MS);
     });
-    loginPromise = Promise.race([performLogin(), timeoutPromise]).finally(() => {
+    loginPromise = Promise.race([performLogin(), timeoutPromise]).finally(() => clearTimeout(loginTimer)).then((v) => { guard.clearLoginBlock(); return v; }, (e) => {
+      if (!(e && e.code === 'ENV_MISSING')) {   // 認証情報が無いだけの時は SWIM に何も送っていないので止めない
+        loginBlockMem = guard.tripLoginBlock(e && e.code);
+        logError('ログインに失敗したため、', guard.BACKOFF_H, '時間はログインしません。');
+      }
+      throw e;
+    }).finally(() => {
       loginPromise = null;
     });
   }
@@ -334,22 +366,38 @@ async function withSlot(fn) {
 let swimRequestCount = 0;
 const requestCount = () => swimRequestCount;
 
-async function swimFetch(url, options = {}) {
+// 401/403 が返っても、再ログインしてやり直さない（2026-12-08：空港ごとに再ログインして失敗が何百回も届くのを防ぐ）。
+// そのサービス（options.service。無ければ URL から判断）はこのプロセスではもう問い合わせない（SERVICE_DENIED）。呼び出し側
+// （fetchers/swim/run.js）が deniedServices() を見て、状態ファイルでそのサービスを BACKOFF_H 止める。
+// options.noReauth は以前の名残で、今は常に再ログインしない。
+async function swimFetch(url, rawOptions = {}) {
+  const { noReauth: _noReauth, service, ...options } = rawOptions;
+  const svc = service || serviceOfUrl(url);
+  if (deniedSvc[svc]) throw makeError('SERVICE_DENIED', `SWIM ${svc}：認証エラー（HTTP ${deniedSvc[svc]}）のため、このあと問い合わせません。`);
   await ensureLoggedIn();
 
-  const doFetch = () => withSlot(() => { swimRequestCount++; return fetchWithTimeout(url, {
+  const doFetch = () => withSlot(() => {
+    if (deniedSvc[svc]) throw makeError('SERVICE_DENIED', `SWIM ${svc}：認証エラー（HTTP ${deniedSvc[svc]}）のため、このあと問い合わせません。`);   // 順番待ちの間に別の要求が 401/403 を受けた
+    swimRequestCount++;
+    return fetchWithTimeout(url, {
       ...options,
       headers: {
         'User-Agent': USER_AGENT,
         Cookie: cookieHeaderFor(url),
         ...(options.headers || {}),
       },
-    }); });
+    }).then((r) => {
+      // 順番待ちの次の要求が出る前に印を付ける（401/403 のあと、同じサービスの要求がもう1件も出ないように）
+      if (r.status === 401 || r.status === 403) deniedSvc[svc] = r.status;
+      return r;
+    });
+  });
 
   let res;
   try {
     res = await doFetch();
   } catch (e) {
+    if (e && e.code === 'SERVICE_DENIED') throw e;
     logError('本文取得の通信エラー:', e.message);
     throw makeError('FETCH_FAILED', `SWIM通信エラー：${e.message}`);
   }
@@ -357,21 +405,12 @@ async function swimFetch(url, options = {}) {
   if (process.env.SWIM_DEBUG) log('リクエスト:', domainOf(url), '→ status', res.status);
 
   if (res.status === 401 || res.status === 403) {
-    // セッション切れとみなし、1回だけ再ログインして再試行する。
-    log('認証エラーを検知。再ログインします。');
-    loggedIn = false;
-    await ensureLoggedIn();
-    try {
-      res = await doFetch();
-    } catch (e) {
-      logError('再ログイン後の再取得で通信エラー:', e.message);
-      throw makeError('FETCH_FAILED', `SWIM通信エラー：${e.message}`);
-    }
-    absorbSetCookies(url, res);
-    log('再試行:', domainOf(url), '→ status', res.status);
+    deniedSvc[svc] = res.status;
+    sessionDropped = true;                  // このプロセスではセッションを保存しない
+    try { fs.unlinkSync(COOKIE_JAR); } catch (_e) { /* 無ければよい */ }   // 次にログインする時は新しくやり直す（ID・パスワードは保存していない）
+    logError('認証エラー（HTTP', res.status, '）。', svc, 'へはこのあと問い合わせません（再ログインしません）。');
   }
-
   return res;
 }
 
-module.exports = { swimFetch, ensureLoggedIn, resetSession, persistSession, requestCount };
+module.exports = { swimFetch, ensureLoggedIn, resetSession, persistSession, requestCount, loginBlocked, deniedServices };

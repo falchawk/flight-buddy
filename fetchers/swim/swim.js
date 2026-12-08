@@ -85,6 +85,8 @@ const SWIM_REASON_LABELS = {
   NOTAM_RESPONSE_ERROR: 'NOTAM応答エラー',
   TIMEOUT: 'タイムアウト',
   LOGIN_TIMEOUT: 'ログインのタイムアウト',
+  LOGIN_BLOCKED: 'ログイン失敗のため停止中',
+  SERVICE_DENIED: '認証エラーのため停止中',
 };
 function shortSwimLabel(err) {
   return (err && err.code && SWIM_REASON_LABELS[err.code]) || '取得失敗';
@@ -163,6 +165,7 @@ function extractIssuedEpoch(digitalNotamXml) {
 // まとめて渡すと実地確認して正しく絞り込まれないことが分かったため、まとめない）。
 async function fetchNotamForIcao(icao, scope) {
   const res = await swimFetch(NOTAM_REQUEST_URL, {
+    service: 'notam',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(buildNotamRequestBody(icao, scope)),
@@ -410,7 +413,11 @@ function formatHHmmUtcToJst(str) {
   return `${pad2(jstHour)}:${minute}`;
 }
 
-async function fetchAirportProfileForIcao(icao) {
+const PROFILE_GAP_MS = 300;          // 空港と空港のあいだの間隔（順番に1件ずつ）
+const PROFILE_MAX_ERRORS = 3;        // この回でエラーが何回重なったら止めるか（認証・5xx・ログイン失敗は1回で止める）
+const PROFILE_BUDGET_MS = 150 * 1000; // 1回の空港詳細の取得に使う時間の上限（超えたら残りは次回）
+const LOGIN_ERROR_CODES = new Set(['ENV_MISSING', 'LOGIN_PAGE_FETCH_FAILED', 'LOGIN_RESPONSE_UNREADABLE', 'LOGIN_FAILED', 'NO_REDIRECT_URL', 'REDIRECT_FAILED', 'LOGIN_TIMEOUT', 'LOGIN_BLOCKED', 'SERVICE_DENIED']);
+async function fetchAirportProfileForIcao(icao, opts = {}) {
   // Flight Buddy（2026-11-24）：config/swim.json の profileEnabled が true でなければ、空港詳細には絶対に問い合わせない
   if (!require('./lib/swimGuard').profileEnabled()) {
     const err = new Error('空港詳細（SWIM）は現在停止中です。');
@@ -423,6 +430,7 @@ async function fetchAirportProfileForIcao(icao) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(buildAirportDetailRequestBody(icao, now, to)),
+    service: 'profile',   // 401/403 でも再ログインして再試行しない（lib/swimSession.js。回路遮断で止める）
   });
   if (!res.ok) {
     const err = new Error(`HTTP ${res.status}`);
@@ -508,29 +516,48 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
   const byIcao = {};
   const metarByIcao = {};
   const tafByIcao = {};
-  console.log('[SWIM] 空港プロファイル取得開始 対象空港:', requestedIcaos.join(','));
+  const stats = { requested: 0, ok: 0, errors: 0, tripped: null, notQueried: 0 };
+  console.log('[SWIM] 空港プロファイル取得開始 対象空港数:', requestedIcaos.length);
 
-  await Promise.all(requestedIcaos.map(async (icao) => {
+  // 2026-12-06 再開：1空港ずつ順番に（同時に問い合わせない）、空港の間に間隔をあける。再試行しない。
+  //  回路遮断：認証エラー（401/403）・サーバーエラー（5xx）・ログイン失敗が1回でも出たら、残りの空港には問い合わせずに止める。
+  //  それ以外のエラー（通信エラー・タイムアウト・応答の形式違い）は PROFILE_MAX_ERRORS 回で止める。時間が PROFILE_BUDGET_MS を超えても止める（エラーではない）。
+  const envGap = process.env.FB_SWIM_PROFILE_GAP_MS;   // テスト用（本番は既定の間隔）
+  const gapMs = envGap !== undefined && envGap !== '' && Number(envGap) >= 0 ? Number(envGap) : PROFILE_GAP_MS;
+  const maxErrors = Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) > 0 ? Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) : PROFILE_MAX_ERRORS;
+  const t0 = Date.now();
+  for (const icao of requestedIcaos) {
+    if (stats.tripped) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は問い合わせを止めています。', notQueried: true }; stats.notQueried++; continue; }
+    if (Date.now() - t0 > PROFILE_BUDGET_MS) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は時間内に取り切れませんでした。', notQueried: true }; stats.notQueried++; continue; }
+    if (stats.requested > 0 && gapMs > 0) await new Promise((r) => setTimeout(r, gapMs));
+    stats.requested++;
     try {
-      const profile = await fetchAirportProfileForIcao(icao);
+      const profile = await fetchAirportProfileForIcao(icao, { noReauth: true });
       byIcao[icao] = profile;
+      stats.ok++;
       if (profile.metarText) {
         metarByIcao[icao] = { text: profile.metarText, obsTimeMs: Date.now(), category: classifyMetarText(profile.metarText, icao).category };
       }
       if (profile.tafText) {
         tafByIcao[icao] = { text: profile.tafText, category: null };
       }
-      console.log(`[SWIM] 空港プロファイル取得成功 ${icao}`);
     } catch (err) {
+      stats.errors++;
       const label = shortSwimLabel(err);
       const httpPart = err && err.httpStatus ? `HTTP ${err.httpStatus}` : 'HTTP不明';
       byIcao[icao] = { ok: false, reason: `SWIM 空港プロファイル：${httpPart}：${label}`, errCode: (err && err.code) || 'ERROR' };
-      console.error(`[SWIM] 空港プロファイル取得失敗 ${icao}:`, httpPart, label, '-', err && err.message);
+      console.error(`[SWIM] 空港プロファイル取得失敗 ${icao}:`, httpPart, label);   // メッセージ本文は出さない（認証情報を含み得る応答を避ける）
+      const st = err && err.httpStatus;
+      const hard = st === 401 || st === 403 || st >= 500 || LOGIN_ERROR_CODES.has(err && err.code);
+      if (hard) { stats.hard = true; stats.tripped = `${httpPart} ${label}`.trim(); }
+      else if (stats.errors >= maxErrors) stats.tripped = `エラーが${stats.errors}回重なった（${label}）`;
     }
-  }));
+  }
+  if (stats.tripped) console.error('[SWIM] 空港プロファイル：回路遮断。残りの空港には問い合わせません:', stats.tripped);
+  console.log(`[SWIM] 空港プロファイル取得終了 requests=${stats.requested} ok=${stats.ok} errors=${stats.errors} notQueried=${stats.notQueried}`);
 
-  const anyOk = requestedIcaos.some((icao) => byIcao[icao] && byIcao[icao].ok);
-  return { ok: anyOk, byIcao, metarByIcao, tafByIcao, attempted: true };
+  const anyOk = stats.ok > 0;
+  return { ok: anyOk, byIcao, metarByIcao, tafByIcao, attempted: true, stats };
 }
 
 // 2026-09-28のご指示により、ATISを「全空港1箱」ではなく「空港ごとに1行」で
@@ -644,6 +671,7 @@ async function fetchSwimAtisPart(requestedIcaos, supportedIcaos, unsupportedIcao
   try {
     console.log('[SWIM] ATIS取得開始 対象空港:', supportedIcaos.join(','));
     const res = await swimFetch(ATIS_REQUEST_URL, {
+      service: 'atis',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

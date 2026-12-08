@@ -245,7 +245,7 @@ function extractLostCommSection(rawPdfText) {
 const menuCache = new Map();
 function fetchMenu(menuUrl) {
   if (!menuCache.has(menuUrl)) {
-    menuCache.set(menuUrl, swimFetch(menuUrl).then(async (r) => { const html = r.ok ? await r.text() : ''; return { status: r.status, ok: r.ok, html, hash: html ? sha1(html) : null }; }));
+    menuCache.set(menuUrl, swimFetch(menuUrl, { service: 'aip' }).then(async (r) => { const html = r.ok ? await r.text() : ''; return { status: r.status, ok: r.ok, html, hash: html ? sha1(html) : null }; }));
   }
   return menuCache.get(menuUrl);
 }
@@ -288,7 +288,7 @@ async function fetchLostCommForIcao(icao, dateCandidates, prev, deadline) {
     // 2) 目次が変わった（AIP AMDT の差し替えの可能性）：PDF の ETag / Last-Modified だけ HEAD で確認し、同じなら取り直さない
     if (prevOk && prev.etag) {
       try {
-        const h = await swimFetch(pdfUrl, { method: 'HEAD' });
+        const h = await swimFetch(pdfUrl, { method: 'HEAD', service: 'aip' });
         if (h.ok && h.headers.get('etag') === prev.etag && h.headers.get('last-modified') === prev.lastModified) return { ...prev, menuHash, reused: true };
       } catch (_e) { /* 確認できなければ取り直す */ }
     }
@@ -303,7 +303,7 @@ async function fetchLostCommForIcao(icao, dateCandidates, prev, deadline) {
       }
       let pdfRes;
       try {
-        pdfRes = await swimFetch(pdfUrl);
+        pdfRes = await swimFetch(pdfUrl, { service: 'aip' });
       } catch (err) {
         return { ok: false, reason: `PDF取得の通信エラー：${err.message}`, url: pdfUrl, errCode: (err && err.code) || 'FETCH_FAILED' };
       }
