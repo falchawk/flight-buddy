@@ -153,7 +153,7 @@
     const banner = $('stale-banner');
     if (!m) {
       pp.textContent = 'PACK なし'; pp.className = 'pill bad';
-      $('status-text').textContent = state.downloading ? `パックのデータを保存中 ${state.downloading}` : (state.remoteError ? `パック未保存（${state.remoteError}）` : 'パック未保存');
+      $('status-text').textContent = state.downloading ? `保存中 ${state.downloading}` : (state.remoteError ? `パック未保存（${state.remoteError}）` : 'パック未保存');
       banner.classList.add('hidden');
       const lp0 = $('wx-live-pill');
       if (lp0) {
@@ -169,14 +169,14 @@
     const im = state.pack?.imageState;
     const imgRun = state.imgJob && state.imgJob.running && state.imgJob.packId === m.packId ? state.imgJob : null;
     const imgPending = !!im && !im.complete;
-    if (state.packSource === 'previous') src = '1つ前のパックを表示中';
-    else if (state.packSource === 'latest') src = imgPending ? (imgRun ? '最新パック（データ保存済み✓・図の画像は取得中）' : '最新パック（データ保存済み✓・図の画像は一部が古いコマ）') : '最新パック（オフライン保存済み✓）';
-    else src = online ? `保存済みパックを表示中${state.remoteError ? '（最新確認に失敗）' : ''}` : 'オフライン：保存済みパックを表示中';
-    if (state.downloading) src += ` ／ 新しいパックのデータを保存中 ${state.downloading}`;
-    else if (imgRun) src += ` ／ 図の画像を取得中 ${imgRun.text || '準備中'}`;
-    else if (imgPending && !online) src += ' ／ 新しい図の画像はオンラインになると続きを取得';
+    if (state.packSource === 'previous') src = '1つ前のパック';
+    else if (state.packSource === 'latest') src = imgPending ? (imgRun ? '最新' : '最新・図の一部が古いコマ') : '最新・保存済み✓';
+    else src = online ? `保存済み${state.remoteError ? '（最新確認失敗）' : ''}` : 'オフライン：保存済み';
+    if (state.downloading) src += ` ／ データ保存中 ${state.downloading}`;
+    else if (imgRun) src += ` ／ 図 取得中 ${imgRun.text || '準備中'}`;
+    else if (imgPending && !online) src += ' ／ 図の画像はオンラインで続き';
     if (m.sample) src += ' ／ SAMPLE含む';
-    $('status-text').textContent = `パック ${fmtJst(m.generatedAt)}（${fmtUtc(m.generatedAt)}）・ ${src}`;
+    $('status-text').textContent = `パック ${fmtJst(m.generatedAt)} ・ ${src}`;
     const lp = $('wx-live-pill');
     if (lp) {
       if (!liveOn()) { lp.hidden = true; }
@@ -436,7 +436,7 @@
     if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません（旧形式のパック）。更新をお待ちください。</span>'; return; }
     const errs = ch.errors || [];
     const imS = state.pack?.imageState;
-    const imMeta = imS && !imS.complete ? ` <span class="badge pending">図の画像：${[imS.loading ? `取得中 ${imS.loading}件` : '', imS.stale ? `古いコマ ${imS.stale}件` : ''].filter(Boolean).join('・')}（全${imS.variants}件中）</span>` : '';
+    const imMeta = imS && !imS.complete ? ` <span class="badge pending">${[imS.loading ? `取得中 ${imS.loading}` : '', imS.stale ? `古いコマ ${imS.stale}` : ''].filter(Boolean).join('・')}/${imS.variants}</span>` : '';
     meta.innerHTML = `取得 ${esc(fmtJst(ch.fetchedAt))}（${esc(ageText(ch.fetchedAt))}）・ 端末に保存済み（Windy 以外はオフライン表示可）${imMeta}${errs.length ? ` <details class="chart-errors"><summary>今回取得できなかった図 ${errs.length}件</summary><div class="hint">${errs.map(esc).join('<br>')}</div></details>` : ''}`;
     // AIRPORT の「飛行場時系列」の隣に「気温の鉛直分布」（逆転層。パックの inv から端末内で描く）
     const items = (cat.id === 'airport' && window.FBInversion && !(cat.items || []).some((it) => it.id === 'inversion'))
@@ -480,8 +480,8 @@
     if (!v || !v.imgState) return '';
     const running = !!(state.imgJob && state.imgJob.running);
     const got = `新しいコマ ${v.imgHave}/${v.imgTotal}`;
-    if (v.imgState === 'loading') return `<div class="chart-note hint img-note">${running ? '図の画像を取得中です。' : 'この図の画像は未取得です（オンラインになると続きを取得します）。'}届いたコマから表示します（${esc(got)}）。</div>`;
-    return `<div class="chart-note hint img-note">${running ? '新しい図の画像を取得中のため、' : '新しい図の画像は未取得のため、'}前のパックのコマ（古いコマ）を表示しています（${esc(got)}）。全部届くと新しいコマに切り替わります。</div>`;
+    if (v.imgState === 'loading') return `<div class="chart-note hint img-note">${running ? '取得中。' : '未取得（オンラインで続き）。'}届いたコマから表示（${esc(got)}）。</div>`;
+    return `<div class="chart-note hint img-note">前のパックのコマ（古いコマ）を表示中${running ? '・新しい図は取得中' : '・新しい図は未取得'}（${esc(got)}）。そろえば切り替わります。</div>`;
   }
   function renderProduct(cat, item, vbox, body) {
     const p = item.product || {};
@@ -559,7 +559,7 @@
       const cached = window.FBRadarLive.get(item.id, v.id);
       if (cached) frames = window.FBRadarLive.mergeFrames(packFrames, cached).frames;
     }
-    if (!frames.length) { panel.innerHTML = head(imgBadge(v)) + `<div class="chart-stage"><p class="hint">${v.imgState === 'loading' ? '図の画像を取得中です（まだ1コマも届いていません）。' : '表示できるコマがありません。'}</p></div>`; body.appendChild(panel); return; }
+    if (!frames.length) { panel.innerHTML = head(imgBadge(v)) + `<div class="chart-stage"><p class="hint">${v.imgState === 'loading' ? '取得中（まだ1コマも届いていません）。' : '表示できるコマがありません。'}</p></div>`; body.appendChild(panel); return; }
     const fkey = `${key}/${v.id}`;
     if (radarLive) {
       frameIdx[fkey] = window.FBRadarLive.indexAtTime(frames, radarSelTime[item.id]);
@@ -1151,11 +1151,11 @@
     const rows = [];
     for (const p of packs) {
       const v = await window.FBPack.verify(p.packId, wantedAirports());
-      rows.push(`<li><span>${p.packId === cur?.packId ? '▶ ' : ''}${esc(fmtJst(p.generatedAt))} <span class="hint">${esc(p.packId)} ・ ${v.have}/${v.total}ファイル ・ ${fmtBytes(p.totalBytes)}</span>${v.ok ? '' : v.coreOk ? ' <span class="badge pending">図の画像 取得中</span>' : ' <span class="badge pending">データ 取得中</span>'}</span><button class="btn" data-id="${esc(p.packId)}">表示</button></li>`);
+      rows.push(`<li><span>${p.packId === cur?.packId ? '▶ ' : ''}${esc(fmtJst(p.generatedAt))} <span class="hint">${esc(p.packId)} ・ ${v.have}/${v.total}ファイル ・ ${fmtBytes(p.totalBytes)}</span>${v.ok ? '' : v.coreOk ? ' <span class="badge pending">図 取得中</span>' : ' <span class="badge pending">データ 取得中</span>'}</span><button class="btn" data-id="${esc(p.packId)}">表示</button></li>`);
     }
     box.innerHTML = `${cur ? `<div>表示中：<strong>${esc(fmtJst(cur.generatedAt))}</strong>（${esc(ageText(cur.generatedAt))}）</div><div class="hint">packId ${esc(cur.packId)} ・ パックの空港 ${cur.airports.length}（この端末に保存：${esc([...(state.pack.loadedAirports || [])].join(', ') || 'なし')}）</div>${cur.airportFiles ? `<div class="hint">この端末のダウンロード量：約 ${fmtBytes(window.FBPack.deviceBytes(cur, [...(state.pack.loadedAirports || [])]))}（共通 ${fmtBytes(cur.sharedBytes)}＋選んだ空港。全空港なら ${fmtBytes(cur.totalBytes)}）</div>` : ''}` : '<div>パック未保存</div>'}
       <div class="hint">${esc(est)} ${esc(persisted)} ${state.remoteError ? `／ 最新確認エラー：${esc(state.remoteError)}` : ''}</div>
-      <h3>保存済みパック（最新＋図の画像までそろっていた1つ前）</h3><ul class="airport-list">${rows.join('') || '<li class="hint">なし</li>'}</ul>`;
+      <h3>保存済みパック（最新＋画像までそろった1つ前）</h3><ul class="airport-list">${rows.join('') || '<li class="hint">なし</li>'}</ul>`;
     box.querySelectorAll('button[data-id]').forEach((b) => { b.onclick = () => showPack(b.dataset.id); });
   }
 
