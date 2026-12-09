@@ -55,7 +55,9 @@
 
 /* ---------- base */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;height:100%;height:var(--root-h,100%);background:var(--bg);color:var(--text);
+/* --app-vvh：Safari で実際に見えている高さ（visualViewport）。iPad の Safari は上のバーの分だけ見える範囲が狭く、
+   height:100% のままだと画面の下がバーの高さぶん隠れるので、js がこの値を入れて #app を見える範囲に収める */
+html,body{margin:0;padding:0;height:100%;height:var(--app-vvh,var(--root-h,100%));margin-top:var(--app-vvtop,0px);background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI",system-ui,sans-serif;
   font-size:15px;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 body{overflow:hidden}
@@ -326,7 +328,7 @@ label.block{margin-top:14px}
 #pack-info .airport-list{box-shadow:none;background:var(--bg-inset)}
 
 /* ---------- TAS（角丸コンテナ＋細い区切り線） */
-.tas-table-wrap{overflow:auto;background:var(--bg-card);border-radius:var(--radius);border:.5px solid var(--line);box-shadow:var(--shadow);max-height:calc(100vh - 260px)}
+.tas-table-wrap{overflow:auto;background:var(--bg-card);border-radius:var(--radius);border:.5px solid var(--line);box-shadow:var(--shadow);max-height:calc(var(--app-vvh,100vh) - 260px)}
 .tas-table{border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:13px;min-width:100%}
 .tas-table th,.tas-table td{border-bottom:.5px solid var(--line);border-right:.5px solid var(--line);padding:8px 9px;text-align:right;white-space:nowrap}
 .tas-table tr > :last-child{border-right:none}
@@ -1051,14 +1053,18 @@ label.block{margin-top:14px}
   /* MAP 左下の凡例・灰色の説明：レールとの間の 10px のすき間から地図の地名が見えて「文字が隠れている」ように見えるので、横向きのレール時だけ左端まで寄せる（縦向き・スマホは 10px のまま） */
   .map-panel .map-overlay{left:0}
   .map-panel .map-thresh{border-top-left-radius:0;border-bottom-left-radius:0}
-  .tabbar{grid-column:1;grid-row:4;flex-direction:column;overflow-y:auto;overflow-x:hidden;border-top:none;border-right:.5px solid var(--line-strong);padding-bottom:var(--sab)}
-  .tab-btn{flex:0 0 auto;width:100%;height:66px;min-height:66px}
+  .tabbar{grid-column:1;grid-row:4;flex-direction:column;overflow:hidden;border-top:none;border-right:.5px solid var(--line-strong);padding-bottom:var(--sab)}
+  /* 左レール：メインタブの数がいくつでもレールの高さを等分して全部入れる（数を決め打ちしない）。1つあたり最大 66px（今までの大きさ）。
+     レールが低いときはボタンを縮め、中のアイコンと文字も割合で縮める（大きくはしない）。container-type:size でボタン自身の高さを cqh で見る */
+  .tab-btn{flex:1 1 0;min-height:0;width:100%;height:auto;max-height:66px;container-type:size;gap:min(3px,4.5cqh)}
+  .tab-btn svg{width:min(24px,36cqh);height:min(24px,36cqh);flex:none}
+  .tab-btn span{font-size:min(10px,15cqh);line-height:1.1;white-space:nowrap;max-width:100%;overflow:hidden}
   .tab-btn.active{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
   .tab-panel{padding:18px 28px 40px}
   .tab-panel.map-panel{padding:0}
   #tab-airport,#tab-manuals,#notam-ground{padding-bottom:40px}
 
-  /* WX（図）：左にメニュー、右に図。BRIEF・ALT TREND・AIRPORT はメニューを上のまま */
+  /* WX（図）：左にメニュー、右に図。BRIEF・ALT TREND も左メニュー（右は2列、下のブロック） */
   #tab-wx.active.wx-side{display:grid;grid-template-columns:232px minmax(0,1fr);column-gap:22px;align-content:start;align-items:start;
     grid-template-areas:"h meta" "cats main" "items main" "vars main" "fill main";grid-template-rows:auto auto auto auto 1fr}
   #tab-wx.wx-side{padding-bottom:24px}
@@ -1076,7 +1082,7 @@ label.block{margin-top:14px}
   /* 図は画面の高さに収める（タップで今までどおり拡大） */
   #tab-wx.wx-side #chart-body .chart-stage{margin-left:0;margin-right:0}
   #tab-wx.wx-side #chart-body .chart-stage .fr:not(.fr-row):not(.fr-stack){width:fit-content;max-width:100%;margin:0 auto}
-  #tab-wx.wx-side #chart-body .chart-stage .fr:not(.fr-row):not(.fr-stack)>img:not(.layer){max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);width:auto!important;max-width:100%;margin:0 auto}
+  #tab-wx.wx-side #chart-body .chart-stage .fr:not(.fr-row):not(.fr-stack)>img:not(.layer){max-height:calc(var(--app-vvh,100dvh) - 250px);width:auto!important;max-width:100%;margin:0 auto}
   /* WX AIRPORT（複数カードのとき）：2列 */
   .wx-cards{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
   .wx-cards>:not(.card){grid-column:1/-1}
@@ -1095,26 +1101,39 @@ label.block{margin-top:14px}
   .wx-one>.card>*{break-inside:avoid}
   .wx-one>.card>.wxc-m>:first-child,.wx-one>.card>.wxc-t>:first-child,.wx-one>.card>.wxc-a>:first-child{margin-top:0}
   .wx-one>.card>.wxc-m,.wx-one>.card>.wxc-t,.wx-one>.card>.wxc-a{padding-bottom:10px}
-  /* 2列にするかまだ決めていない画面（AIRPORT・ALT TREND）：今はレールだけ。DUTY・FLIGHTS は v1.9.9x で2列に。
+  /* BRIEF・ALT TREND：左メニュー＋右を2列（横向き iPad のみ。縦向き・スマホは今までどおり） */
+  /* ALT TREND：1H/2H/3H の選択と説明は右の列の一番上（全幅）、その下に区間ごとのカードを2列 */
+  #tab-wx.wx-side .alttrend{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  #tab-wx.wx-side .alttrend>:not(.at-card){grid-column:1/-1}
+  #tab-wx.wx-side .alttrend>.at-card{margin:0}
+  /* BRIEF：本文を2段組み（js の layoutBriefCols が見出し単位のまとまりで左右に分ける）。まとまりの途中では切らない */
+  #tab-wx.wx-side .brief-text{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:28px;align-items:start}
+  #tab-wx.wx-side .brief-text>.brief-col{display:block;min-width:0}
+  #tab-wx.wx-side .brief-text .brief-sec{display:block}
+  #tab-wx.wx-side .brief-text>.brief-colR{border-left:.5px solid var(--line);padding-left:28px;margin-left:-14px}
+  #tab-wx.wx-side .brief-text>.brief-colL{padding-right:14px}
+  #tab-wx.wx-side .brief-text .brief-col>.brief-sec:first-child>*:first-child{margin-top:0}
+  /* 2列にするかまだ決めていない画面（AIRPORT）：今はレールだけ。DUTY・FLIGHTS は2列済み。ALT TREND は上の WX 内の規則で2列。
      js/app.js の LAND_2COL を true にすると <html class="l2-…"> が付き、下の2列が効く */
   .l2-alttrend .alttrend{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
   .l2-alttrend .alttrend>:not(.at-card){grid-column:1/-1}
   .l2-alttrend .alttrend>.at-card{margin:0}
-  .l2-airport #airport-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
-  .l2-airport #airport-list>.card{margin:0}
-  .l2-airport #airport-list>:not(.card){grid-column:1/-1}
+  /* AIRPORT タブ（選んだ1空港）：項目を順番のまま2段組み（試作 (b) と同じ）。Lost Communication と出所は下に全幅 */
+  .l2-airport #airport-list>.card{columns:2;column-gap:28px;column-fill:balance}
+  .l2-airport #airport-list>.card>*{break-inside:avoid}
+  .l2-airport #airport-list>.card>.card-title,.l2-airport #airport-list>.card>.lost-comm-details{column-span:all}
+  .l2-airport #airport-list>.card>.ap-col-start{break-before:column}
   .l2-duty #tab-duty>#duty-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;background:none;border:none;box-shadow:none;overflow:visible;align-items:start}
   .l2-duty #tab-duty>#duty-list>li{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
   .l2-duty #tab-duty>#duty-list>li+li::before{display:none}
   /* DUTY：試作と同じく入力欄は上のまま（日付・BUFFER｜便の追加 を横に2つ）、その下に便の一覧を2列 */
   .l2-duty #tab-duty.active{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px;align-content:start;align-items:end;
-    grid-template-areas:"h h" "r1 r2" "hint hint" "list list" "note note" "pack pack" "p2 p2"}
+    grid-template-areas:"h h" "r1 r2" "hint hint" "list list" "pack pack" "p2 p2"}
   .l2-duty #tab-duty>h2{grid-area:h}
   .l2-duty #tab-duty>.row:nth-of-type(1){grid-area:r1}
   .l2-duty #tab-duty>.row:nth-of-type(2){grid-area:r2}
   .l2-duty #tab-duty>p.hint:nth-of-type(1){grid-area:hint}
   .l2-duty #tab-duty>#duty-list{grid-area:list}
-  .l2-duty #tab-duty>label.block{grid-area:note}
   .l2-duty #tab-duty>#duty-pack{grid-area:pack}
   .l2-duty #tab-duty>p.hint:last-child{grid-area:p2}
   .l2-flights #tab-flights.active{display:grid;grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start;grid-template-areas:"h results" "hint results" "row results" "car results" "search results" "status results";grid-template-rows:auto auto auto auto auto 1fr}
@@ -1129,9 +1148,9 @@ label.block{margin-top:14px}
   #notam-area:not([hidden]){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:20px;align-items:start;grid-template-areas:"meta meta" "cats cats" "map list" "legend list";grid-template-rows:auto auto auto 1fr}
   #area-meta{grid-area:meta}
   #area-cats{grid-area:cats}
-  #area-map{grid-area:map;height:calc(100vh - 330px);height:calc(100dvh - 330px);min-height:360px}
+  #area-map{grid-area:map;height:calc(var(--app-vvh,100dvh) - 330px);min-height:360px}
   #area-legend{grid-area:legend}
-  #area-list{grid-area:list;max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px);overflow-y:auto;padding-right:6px}
+  #area-list{grid-area:list;max-height:calc(var(--app-vvh,100dvh) - 230px);overflow-y:auto;padding-right:6px}
   /* WIND：左に条件と風の入力・判定、右に早見表と図・角度別の表（wind.js が横向きのときだけ .wl-cols で包む） */
   .wl-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:20px;align-items:start}
   .wl-cols>.wl-colL,.wl-cols>.wl-colR{min-width:0}
@@ -1185,3 +1204,9 @@ label.block{margin-top:14px}
   :root{--root-h:100vh}
 }
 :root.fb-standalone{--root-h:100vh}
+/* AIRPORT タブ：空港の選択（WX > AIRPORT・NOTAM 空港別と同じボタン） */
+.airport-ap-pick{margin:12px 0 4px}
+.airport-ap-pick select{width:100%;font-weight:600}
+
+/* BRIEF：縦向き・スマホでは段の包みは見た目に影響しない */
+.brief-text>.brief-col,.brief-text .brief-sec{display:contents}

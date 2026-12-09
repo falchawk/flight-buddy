@@ -1,15 +1,15 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.109';
+  const APP_VERSION = '1.9.110';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
-  const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme', notamAp: 'fb.notamAp' };
+  const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme', notamAp: 'fb.notamAp', airportAp: 'fb.airportAp' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
   const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
   // v1.9.94 横向きの iPad で左右2列にする画面（WX の図・WIND・NOTAM 空域・WX AIRPORT は常に2列）。
   // 以下はまだ決めていないので false（レールだけ）。true にすると css の .l2-<名前> の2列が効く
-  const LAND_2COL = { airport: false, alttrend: false, duty: true, flights: true };
+  const LAND_2COL = { airport: true, alttrend: false, duty: true, flights: true };
   Object.keys(LAND_2COL).forEach((k) => document.documentElement.classList.toggle(`l2-${k}`, LAND_2COL[k]));
   const AIRLINES = ['SFJ', 'ANA', 'JAL', 'SNJ', 'ADO', 'SKY', 'APJ', 'JJP', 'FDA', 'IBX', 'JTA', 'RAC', 'ORC', 'AMX', 'TOK', 'AJX', 'TZP', 'SJO', 'NCA', 'CUK'];
 
@@ -38,7 +38,7 @@
     downloading: null,
     imgJob: null,      // 図の画像の裏取得 { packId, running, text, error, abort }
     airports: resolveInitialAirports(),
-    duty: lsGet(LS.duty, { date: todayJst(), buffer: 2, airline: 'SFJ', flights: [], note: '', source: null, manualOn: null }),
+    duty: lsGet(LS.duty, { date: todayJst(), buffer: 2, airline: 'SFJ', flights: [], source: null, manualOn: null }),
     notamHours: lsGet(LS.notamH, 24),
     notamMode: lsGet(LS.notamMode, 'ap'),
   };
@@ -197,6 +197,26 @@
     } else banner.className = 'stale-banner hidden';
   }
 
+  // Safari（特に iPad）で上のバーに隠れて画面の下が切れる対策：実際に見えている高さ（visualViewport）を --app-vvh にして、
+  // #app（html/body の高さ）を見える範囲に収める。バーが出たり消えたり、向きが変わったりしたときに測り直す
+  (function fitVisibleViewport() {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    // ホーム画面アプリ（standalone）は v1.9.109 の --root-h（100vh）のまま触らない
+    let standalone = false;
+    try { standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; } catch (e) { /* ignore */ }
+    if (standalone) return;
+    const upd = () => {
+      const h = vv ? vv.height : window.innerHeight;
+      if (h > 0) root.style.setProperty('--app-vvh', `${Math.round(h)}px`);
+      root.style.setProperty('--app-vvtop', `${vv ? Math.max(0, Math.round(vv.offsetTop)) : 0}px`);
+    };
+    upd();
+    window.addEventListener('resize', upd);
+    window.addEventListener('orientationchange', () => setTimeout(upd, 300));
+    if (vv) { vv.addEventListener('resize', upd); vv.addEventListener('scroll', upd); }
+  })();
+
   // ---------------------------------------------------------------- tabs
   function setupTabs() {
     const btns = document.querySelectorAll('.tab-btn');
@@ -209,6 +229,8 @@
       if (tab === 'notam') setTimeout(() => { try { applyNotamMode(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'map') setTimeout(() => { try { renderMap(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'flights') setTimeout(() => { try { syncFlightsDate(); } catch (e) { console.warn(e); } }, 0);
+      if (tab === 'wx') setTimeout(() => { try { layoutBriefCols(); } catch (e) { console.warn(e); } }, 0);
+      if (tab === 'airport') setTimeout(() => { try { const c = document.querySelector('#airport-list > .card'); if (c) splitAirportCard(c); } catch (e) { console.warn(e); } }, 0);
     };
     btns.forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
     let t0 = lsGet(LS.tab, 'map');
@@ -268,7 +290,7 @@
     root.querySelectorAll('img[data-bimg]').forEach((img) => {
       const ent = b?.images?.[img.dataset.bimg];
       if (!ent?.file) { img.closest('figure').innerHTML = `<span class="hint">（画像がありません：${esc(img.dataset.bimg)}）</span>`; return; }
-      state.pack.imageUrl(ent.file).then((u) => { img.src = u; });
+      state.pack.imageUrl(ent.file).then((u) => { img.src = u; img.addEventListener('load', () => layoutBriefCols(), { once: true }); });
       const alt = img.alt || 'BRIEF 図';
       img.closest('figure').onclick = () => window.FBViewer.open([{ label: alt, images: [{ file: ent.file }] }], 0, state.pack.imageUrl, alt, () => {});
     });
@@ -281,7 +303,39 @@
     const carried = b?.ok && b.carriedOver ? `<p class="hint"><span class="badge stale">前回のブリーフ</span> 本文は ${esc(fmtJst(b.writtenAt))} 作成（${esc(ageText(b.writtenAt))}）。METAR/TAF・図は最新パックの内容です。</p>` : '';
     $('brief-body').innerHTML = carried + `<div class="brief-text">${b?.ok && b.text ? mdToHtml(b.text) : '<p class="hint">いまのブリーフ本文はまだありません。自動作成は、その日の初便の3時間前（便が無い日・午後便の日は 08:30）までに行います。</p>'}</div>`;
     hydrateBriefImages($('brief-body'), b);
+    layoutBriefCols();
   }
+
+  // 横向き iPad（左メニュー＋右2列）：BRIEF 本文を「見出し＋その中身」のまとまりに分け、順番のまま前半を左の段、後半を右の段へ（高さの合計がいちばん半分に近い所で分ける）。
+  // まとまりの途中（見出しと中身の間、箇条書きや図の途中）では切らない。縦向き・スマホでは包むだけで見た目は変わらない（display:contents）
+  const BRIEF_LAND_MQ = '(orientation:landscape) and (min-width:1000px)';
+  function layoutBriefCols() {
+    const t = document.querySelector('#brief-body > .brief-text');
+    if (!t) return;
+    if (!t.querySelector(':scope > .brief-col')) {
+      const kids = [...t.children];
+      const secs = [];
+      for (const k of kids) {
+        if (!secs.length || /^H[1-3]$/.test(k.tagName)) { const d = document.createElement('div'); d.className = 'brief-sec'; secs.push(d); }
+        secs[secs.length - 1].appendChild(k);
+      }
+      const L = document.createElement('div'); L.className = 'brief-col brief-colL';
+      const R = document.createElement('div'); R.className = 'brief-col brief-colR';
+      secs.forEach((d) => L.appendChild(d));
+      t.appendChild(L); t.appendChild(R);
+    }
+    const L = t.querySelector(':scope > .brief-colL'), R = t.querySelector(':scope > .brief-colR');
+    [...R.children].forEach((d) => L.appendChild(d));
+    if (!window.matchMedia(BRIEF_LAND_MQ).matches || $('brief-pane').hidden || !$('tab-wx').classList.contains('active')) return;
+    const secs = [...L.children];
+    if (secs.length < 2) return;
+    const hs = secs.map((d) => d.getBoundingClientRect().height);
+    const total = hs.reduce((a, b) => a + b, 0);
+    let best = secs.length, bestDiff = Infinity, acc = 0;
+    for (let i = 0; i < secs.length - 1; i++) { acc += hs[i]; const d = Math.abs(total - 2 * acc); if (d < bestDiff) { bestDiff = d; best = i + 1; } }
+    secs.slice(best).forEach((d) => R.appendChild(d));
+  }
+  window.matchMedia(BRIEF_LAND_MQ).addEventListener?.('change', () => setTimeout(layoutBriefCols, 0));
 
   // ---------------------------------------------------------------- WX
   // WX > AIRPORT > METAR TAF ATIS（旧版と同じ場所）。空港ごとに1つの箱に METAR・デコード・TAF・ATIS
@@ -519,8 +573,8 @@
     };
     addCatRow(row1);
     addCatRow(row2);
-    // v1.9.94 横向きの iPad：図と AIRPORT は左にメニュー（BRIEF・ALT TREND はメニューを上のまま）。CSS の横向きブロックでだけ効く
-    $('tab-wx').classList.toggle('wx-side', !['brief', 'alttrend'].includes(cat.id));
+    // v1.9.94 横向きの iPad：図と AIRPORT は左にメニュー。BRIEF・ALT TREND も左メニュー＋右を2列（龍斗さん 2026-12-09）。CSS の横向きブロックでだけ効く
+    $('tab-wx').classList.add('wx-side');
     $('tab-wx').classList.toggle('wx-ap', cat.id === 'airport');
     const isBrief = cat.id === 'brief';
     $('brief-pane').hidden = !isBrief; meta.hidden = isBrief;
@@ -1049,7 +1103,14 @@
   function renderAirport() {
     const date = $('airport-date').value || todayJst();
     const list = $('airport-list'); if (!list) return; list.innerHTML = '';
-    for (const icao of displayAirports()) {
+    // v1.9.110 AIRPORT タブ：空港を1つ選んで表示（WX > AIRPORT・NOTAM 空港別と同じ選び方）。候補は今まで並んでいた空港すべて（絞らない）。
+    // 初期値：前回選んだ空港（この画面用に別に保存）→ 今日の DUTY の最初の便の出発空港 → 一覧の先頭
+    const apAll = displayAirports();
+    const apCur = pickAirport(apAll, lsGet(LS.airportAp, null));
+    const pickBox = document.createElement('div'); pickBox.className = 'airport-ap-pick';
+    apPicker(pickBox, apAll, apCur, (id) => { lsSet(LS.airportAp, id); renderAirport(); });
+    if (pickBox.childElementCount) list.appendChild(pickBox);
+    for (const icao of apAll.filter((i) => i === apCur)) {
       const p = state.pack?.airports?.airports?.[icao] || {};
       const sw = p.swim || null; const swOk = !!(sw && sw.ok);
       const base = airportInfo(icao);
@@ -1094,11 +1155,27 @@
         ${p.notes ? field('メモ', esc(p.notes)) : ''}
         ${aip?.unparsed?.length ? `<div class="doc-note">AIP から読み取れなかった項目：${esc(aip.unparsed.join('・'))}（その項目は NOAA 参考値）</div>` : ''}
         ${p.foreign ? '' : `<details class="lost-comm-details field"><summary>Lost Communication Procedures &#9662;</summary>${sw?.lostComm?.ok && sw.lostComm.text ? `<div class="lost-comm-source">SWIM（AIP AD 2 ${esc(icao)}${sw.lostComm.fetchedAt ? `・${esc(fmtJst(sw.lostComm.fetchedAt))}取得` : ''}）</div><div class="lost-comm-body">${esc(sw.lostComm.text)}</div>` : `<div class="lost-comm-body">未取得${sw?.lostComm?.reason ? `（${esc(sw.lostComm.reason)}）` : (state.pack?.airports?.swimTargets && !state.pack.airports.swimTargets.includes(icao) ? '（SWIM の取得対象外）' : '')}</div>`}</details>`}`;
+      // 横向き2段組み：項目を順番のまま、高さの合計が半分になる所で右の段へ（試作 (b) と同じ分け方）。Lost Communication は下に全幅
       list.appendChild(card);
+      splitAirportCard(card);
     }
     if (state.pack?.airports?.source) { const s = document.createElement('p'); s.className = 'hint'; s.textContent = `出所：${state.pack.airports.source}`; list.appendChild(s); }
   }
 
+  function splitAirportCard(card) {
+    card.querySelectorAll(':scope > .ap-col-start').forEach((e) => e.classList.remove('ap-col-start'));
+    const kids = [...card.children];
+    const fi = kids.map((k, i) => k.classList.contains('field') && k.tagName !== 'DETAILS' ? i : -1).filter((i) => i >= 0);
+    if (fi.length < 2) return;
+    const fields = kids.slice(fi[0], fi[fi.length - 1] + 1);
+    const hs = fields.map((f) => f.getBoundingClientRect().height);
+    const total = hs.reduce((a, b) => a + b, 0);
+    let best = 1, bestDiff = Infinity, acc = 0;
+    for (let i = 0; i < fields.length - 1; i++) { acc += hs[i]; const d = Math.abs(total - 2 * acc); if (d < bestDiff) { bestDiff = d; best = i + 1; } }
+    fields[best].classList.add('ap-col-start');
+  }
+  // 向きが変わったら分け直す（高さは表示されているときだけ測れる）
+  window.matchMedia('(orientation:landscape)').addEventListener?.('change', () => { const c = document.querySelector('#airport-list > .card'); if (c && $('tab-airport').classList.contains('active')) splitAirportCard(c); });
   // ---------------------------------------------------------------- DUTY
   function saveDuty() { lsSet(LS.duty, state.duty); }
   // DUTY の自動入力：パックの今日の便（duty_default.json）を、まだ今日手動で触っていない時だけ入れる。
@@ -1121,12 +1198,10 @@
     const d = state.duty;
     $('duty-date').value = d.date || todayJst();
     $('duty-buffer').value = String(d.buffer || 2);
-    $('duty-note').value = d.note || '';
     const sel = $('duty-airline');
     sel.innerHTML = AIRLINES.map((c) => `<option${c === d.airline ? ' selected' : ''}>${c}</option>`).join('');
     $('duty-date').onchange = (e) => { d.date = e.target.value; markDutyManual(); saveDuty(); $('airport-date').value = d.date; renderAirport(); renderDuty(); renderMap(); };
     $('duty-buffer').onchange = (e) => { d.buffer = Number(e.target.value); saveDuty(); };
-    $('duty-note').oninput = (e) => { d.note = e.target.value; saveDuty(); };
     sel.onchange = (e) => { d.airline = e.target.value; saveDuty(); };
     $('duty-flight').oninput = (e) => { const v = e.target.value.replace(/[^0-9]/g, ''); if (v !== e.target.value) e.target.value = v; };
     const add = () => {
