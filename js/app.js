@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.106';
+  const APP_VERSION = '1.9.107';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -445,7 +445,7 @@
     if (ch.extra?.length) out.push(legacyCategory(ch.extra));
     return out;
   }
-  // v1.9.103 WX の分け方 案A：「下層悪天」→「悪天予想」に名前を変え、FBJP・福岡FIR解説報を高層天気図から悪天予想の末尾へ移す（分類は8つのまま）。
+  // v1.9.103 WX の分け方 案A（v1.9.107 で並びと既定の図を変更）：「下層悪天」→「悪天予想」に名前を変え、FBJP・福岡FIR解説報を高層天気図から悪天予想の末尾へ移す（分類は8つのまま）。
   // 新しいパックはすでにこの分け方で作られるので、そのときは何もしない（二重にならない）。旧パックはここで並べ替える。分類の id（lowLevel）は変えないので、保存済みの選択はそのまま効く
   const SIGWX_MOVE = ['fbjp', 'fircmnt'];
   const isLowCat = (c) => c.id === 'lowLevel' || c.label === '下層悪天' || c.label === '悪天予想';
@@ -465,15 +465,25 @@
         else keep.push(it);
       }
       if (keep.length !== (c.items || []).length) {
-        // 既定の図（番号で指定）が FBJP（高層天気図の2番目）だった場合、移したあと同じ番号は別の図を指すので、先頭（AUPQ）を既定にする
-        const def = c.items[c.defaultItem || 0];
         c.items = keep;
-        if (def && SIGWX_MOVE.includes(def.id)) c.defaultItem = 0;
       }
     }
     moved.sort((a, b) => SIGWX_MOVE.indexOf(a.it.id) - SIGWX_MOVE.indexOf(b.it.id));
     const have = new Set((low.items || []).map((it) => it.id));
     for (const m of moved) if (!have.has(m.it.id)) { low.items.push(m.it); have.add(m.it.id); }
+    // 龍斗さん 12/9：悪天予想の図の並びは左から FBJP・福岡FIR解説報・下層悪天予想図・狭域悪天予想図。最初に開く図（既定）は FBJP。
+    // 新しいパックはパック作成側でこの並び・既定になっている。旧パック（v1.9.103 の分け方で末尾に付いたもの、それ以前のもの）もここでそろえる
+    const order = [...SIGWX_MOVE, 'lowsigwx', 'narrow'];
+    const rank = (it) => { const i = order.indexOf(it.id); return i < 0 ? order.length : i; };
+    low.items = low.items.map((it, i) => [it, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+    const fb = low.items.findIndex((it) => it.id === 'fbjp');
+    if (fb >= 0) low.defaultItem = fb;
+    // 龍斗さん 12/9：高層天気図は最初に開く図を FXJP106 にする（ボタンの並びは AUPQ・FXJP106… のまま）
+    const upperAll = cats.find((c) => c !== low && isUpperCat(c));
+    if (upperAll) {
+      const fx = (upperAll.items || []).findIndex((it) => it.id === 'fxjp106');
+      if (fx >= 0) upperAll.defaultItem = fx;
+    }
     // 保存済みの選択の引き継ぎ
     if (chartSel.cat === '下層悪天') { chartSel.cat = low.id; changed = true; }          // 旧名で覚えていた場合
     for (const id of SIGWX_MOVE) {
