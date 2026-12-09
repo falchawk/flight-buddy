@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.107';
+  const APP_VERSION = '1.9.108';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1448,7 +1448,7 @@
   }
   async function start() {
     $('app-version').textContent = `App v${APP_VERSION}`;
-    setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
+    setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { if (window.FBPA) window.FBPA.init(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
     window.FBViewer.setup();
     $('airport-date').value = state.duty.date || todayJst();
     $('airport-date').onchange = renderAirport;

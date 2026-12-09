@@ -1139,3 +1139,32 @@ label.block{margin-top:14px}
 }
 /* v1.9.94 NOTAM 空港別：空港を選ぶ（WX の飛行場時系列と同じ選び方） */
 .notam-ap-pick select{width:100%;font-weight:600}
+
+/* ---------- PA（巡航のアナウンス） */
+.pa-ctrl{padding:10px 14px}
+.pa-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}
+.pa-row .pa-seg{margin:0;flex:1 1 auto}
+.pa-lab{flex:0 0 auto;min-width:3.5em;font-size:13px;font-weight:600;color:var(--text-dim)}
+.pa-field{display:flex;flex-direction:row;align-items:center;gap:10px;margin:8px 0;font-size:13px;color:var(--text-dim);font-weight:600}
+.pa-field>span{flex:0 0 auto;min-width:3.5em}
+.pa-field input,.pa-field select{flex:1 1 auto;min-width:0;padding:8px 10px}
+.pa-times .pa-field{flex:0 1 auto;margin:0}
+.pa-times .pa-field input{flex:0 1 72px;width:72px;text-align:center}
+.pa-grp{display:inline-flex;align-items:center;gap:8px;flex:0 1 auto}
+.pa-times .pa-field>span{min-width:0}
+.pa-combo{margin-top:6px;font-size:12.5px;color:var(--text-dim)}
+.pa-scene>summary{font-size:17px;font-weight:700;color:var(--text);margin:0;list-style:none;display:flex;align-items:center;gap:8px}
+.pa-scene>summary::-webkit-details-marker{display:none}
+.pa-scene>summary::before{content:'▸';color:var(--accent);font-size:14px;transition:transform .12s}
+.pa-scene[open]>summary::before{transform:rotate(90deg)}
+.pa-script{margin-top:12px;font-size:16px;line-height:1.85}
+.pa-script[lang=en]{line-height:1.7}
+.pa-part{margin:0 0 1em}
+.pa-part:last-child{margin-bottom:0}
+.pa-ph{color:var(--accent);font-weight:600}
+.pa-fill{font-weight:600;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.pa-actions{display:flex;align-items:center;gap:8px;margin-top:14px}
+.pa-copied{font-size:12.5px;color:var(--text-dim)}
+.pa-inputs>summary,.pa-toggles>summary{font-size:14px;font-weight:600;margin:0}
+.pa-checks{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px}
+.pa-check{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:14px;margin:0}
