@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.111';
+  const APP_VERSION = '1.9.112';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1521,8 +1521,32 @@
       + `海外空港：METAR/TAF は1時間ごと（直近の取得 ${age(ft.wxForeign)}）、空港情報（NOAA）は週1回＝月曜4時台 JST（${age(ft.noaaForeign)}）。海外の ATIS・NOTAM は対象外<br>`
       + `<span class="hint">この端末には SETTINGS で選んだ空港の分だけ保存されます（${targets.length ? `国内の選択 ${mainAirports().filter((i) => targets.includes(i)).length}空港` : ''}）。</span>`;
   }
+  // SETTINGS > ABOUT の版表示の下に、ホーム画面アプリの表示の診断（小さい文字・既存の hint のまま）。スクリーンショットで状態がわかるようにする
+  let swRunning = '…';
+  function renderDiag() {
+    const el = $('app-version'); if (!el) return;
+    const d = window.__fbSA || {};
+    const px = (v) => `${Math.round(v)}px`;
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+    document.body.appendChild(probe);
+    const cs = getComputedStyle(probe); const eTop = parseFloat(cs.paddingTop) || 0; const eBot = parseFloat(cs.paddingBottom) || 0; probe.remove();
+    const rc = (sel) => { const e = document.querySelector(sel); return e && e.getClientRects().length ? e.getBoundingClientRect() : null; };
+    const hd = rc('.app-header'); const tb = rc('.tabbar'); const ap = rc('#app');
+    const vv = window.visualViewport;
+    const yn = (v) => (v ? 'はい' : 'いいえ');
+    const lines = [
+      `App v${APP_VERSION}　SW（動いている版）：${swRunning}`,
+      `ホーム画面アプリ：${yn(d.standalone)}（navigator.standalone=${yn(d.navStandalone)}／display-mode=${yn(d.dmStandalone)}／iOS=${yn(d.ios)}／iPad=${yn(d.ipad)}）`,
+      `上の安全領域：env ${px(eTop)}／最低値（sa-fallback）：${d.fb ? `オン ${d.fb}px` : 'オフ'}／下の安全領域：env ${px(eBot)}`,
+      `高さ：inner ${px(window.innerHeight)}／screen ${px(screen.height)}（幅 ${px(screen.width)}）／visualViewport ${vv ? px(vv.height) : '-'}／#app ${ap ? `${px(ap.top)}〜${px(ap.bottom)}` : '-'}`,
+      `ヘッダー上端 ${hd ? px(hd.top) : '-'}／下のタブ下端 ${tb ? px(tb.bottom) : '-'}（タブ上端 ${tb ? px(tb.top) : '-'}）`,
+    ];
+    el.innerHTML = lines.map((l) => esc(l)).join('<br>');
+  }
   async function start() {
     $('app-version').textContent = `App v${APP_VERSION}`;
+    try { renderDiag(); window.addEventListener('resize', renderDiag); document.addEventListener('visibilitychange', renderDiag); setTimeout(renderDiag, 1500); setTimeout(renderDiag, 4000); } catch (e) { console.warn(e); }
     setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { if (window.FBPA) window.FBPA.init(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
     window.FBViewer.setup();
     $('airport-date').value = state.duty.date || todayJst();
@@ -1549,6 +1573,34 @@
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine) checkUpdate(); });
         window.addEventListener('online', checkUpdate);
         try { reg.update().catch(() => {}); } catch (e) { /* ignore */ }
+        // 動いている SW の版を表示用に聞く
+        const askSw = () => { try { const c = navigator.serviceWorker.controller; if (c) c.postMessage('version'); else swRunning = 'なし（まだ制御されていない）'; } catch (e) { /* ignore */ } };
+        navigator.serviceWorker.addEventListener('message', (ev) => { if (ev.data && ev.data.type === 'version') { swRunning = ev.data.version; renderDiag(); } });
+        navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(askSw, 300));
+        askSw(); setTimeout(askSw, 2000);
+        // 最後の砦：サーバー上の sw.js の版（キャッシュを使わず取得）が、このページの版と違うのに入れ替わらないときは、
+        // SW とアプリ本体のキャッシュ（fb-shell-*）だけを消して読み込み直す（パックや設定は消さない）。30分に1回まで
+        const liveCheck = async () => {
+          if (!navigator.onLine) return;
+          try {
+            const t = await (await fetch(`sw.js?live=${Date.now()}`, { cache: 'no-store' })).text();
+            const m = t.match(/const VERSION = 'v([0-9.]+)'/);
+            if (!m || m[1] === APP_VERSION) return;
+            try { reg.update().catch(() => {}); } catch (e) { /* ignore */ }
+            setTimeout(async () => {
+              try {
+                const last = Number(localStorage.getItem('fb.swReset') || 0);
+                if (Date.now() - last < 30 * 60 * 1000) return;
+                localStorage.setItem('fb.swReset', String(Date.now()));
+                for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+                for (const n of await caches.keys()) if (n.startsWith('fb-shell-')) await caches.delete(n);
+                location.reload();
+              } catch (e) { console.warn(e); }
+            }, 20000);
+          } catch (e) { /* オフライン等 */ }
+        };
+        setTimeout(liveCheck, 3000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(liveCheck, 1500); });
       } catch (e) { console.warn('SW登録失敗', e); }
     }
     try { await navigator.storage?.persist?.(); } catch { /* ignore */ }

@@ -45,11 +45,19 @@
       }
       root.classList.toggle('sa-fallback', fb > 0);
       if (fb > 0) root.style.setProperty('--sat-fb', fb + 'px'); else root.style.removeProperty('--sat-fb');
+      // ホーム画面アプリでは、実際に使える高さ（innerHeight）を #app の高さにする。
+      // iOS は縦で起動すると表示領域が画面よりステータスバーのぶん短いことがあり、100vh のままだと下のタブが画面の外にはみ出して切れる
+      var ih = window.innerHeight;
+      if (sa && ih > 0) root.style.setProperty('--app-h', ih + 'px'); else root.style.removeProperty('--app-h');
+      window.__fbSA = { standalone: sa, navStandalone: navigator.standalone === true, dmStandalone: (function () { try { return matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; } })(), ios: isIOS(), ipad: isIPad(), envTop: sa ? envTop() : 0, fb: fb };
     }
     update();
     document.addEventListener('DOMContentLoaded', update);
     window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    window.addEventListener('orientationchange', function () { setTimeout(update, 300); });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', update);
+    // iOS は起動後しばらくして表示領域を画面いっぱいに広げ直すことがあるので、測り直す
+    [400, 1200, 3000].forEach(function (ms) { setTimeout(update, ms); });
   })();
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes" />
