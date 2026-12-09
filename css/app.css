@@ -358,7 +358,7 @@ label.block{margin-top:14px}
 /* 「外気温 …」は途中で改行しない（改行するなら「外」の前） */
 .tas-nw{white-space:nowrap}
 /* TAS：タップしたマスの説明の吹き出し（画面に固定。上・下・右・左に出し分け、矢印はマスの中央を指す） */
-.tas-pop{position:fixed;z-index:40;max-width:min(440px,calc(100vw - 12px));box-sizing:border-box;padding:8px 12px;border-radius:10px;
+.tas-pop{position:fixed;z-index:40;width:max-content;max-width:min(440px,calc(100vw - 12px));box-sizing:border-box;padding:8px 12px;border-radius:10px;
   background:var(--bg-elev);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 6px 22px rgba(0,0,0,.38);
   font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums}
 .tas-pop[hidden]{display:none}

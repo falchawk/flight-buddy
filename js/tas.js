@@ -39,14 +39,14 @@
   function detail(c, h, dT) {
     const t = `${flName(h)}（${fmt(h, 0)} ft）`;
     const oat = isaTempK(h) + (dT || 0) - 273.15;
-    // 「外気温」の前で改行できるようにし、「外気温 …℃（ISA±◯）」は途中で改行しない
+    // 「外気温」は必ず次の行（<br>）。「外気温 …℃（ISA±◯）」は途中で改行しない
     const oatTxt = `<span class="tas-nw">外気温 ${oat >= 0 ? '' : '−'}${Math.abs(oat).toFixed(1)}℃（ISA${dT ? sgn(dT) : '+0'}）</span>`;
     if (c.kind === 'ias') {
       const M = iasToMach(c.v, h);
-      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)} ／ ${oatTxt}`;
+      return `${t} ／ IAS ${c.v}kt → M${M.toFixed(3)}<br>${oatTxt}`;
     }
     const ias = machToIas(c.v, h);
-    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt ／ ${oatTxt}`;
+    return `${t} ／ M${c.v.toFixed(2)} → IAS ${ias.toFixed(1)}kt<br>${oatTxt}`;
   }
   // IAS グループと MACH グループの左右の入れ替え（⇄）。選んだ並びは localStorage に保存する
   const SWAP_KEY = 'fb.tasSwapGroups';

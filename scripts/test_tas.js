@@ -88,12 +88,12 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
   // 説明の1行
   const c330 = T.COLS.find((c) => c.label === 'IAS330'), c079 = T.COLS.find((c) => c.label === 'M0.79');
   // 吹き出し：マスに出ている TAS は入れない。「‐」のマスも理由の説明は入れず、対応する速さと外気温を出す。「外気温 …」は改行しない span
-  const plain = (x) => x.replace(/<\/?span[^>]*>/g, '');
-  assert.strictEqual(plain(T.detail(c330, 25000, 0)), 'FL250（25,000 ft） ／ IAS 330kt → M0.783 ／ 外気温 −34.5℃（ISA+0）');
+  const plain = (x) => x.replace(/<\/?span[^>]*>/g, '').replace(/<br>/g, '\n');
+  assert.strictEqual(plain(T.detail(c330, 25000, 0)), 'FL250（25,000 ft） ／ IAS 330kt → M0.783\n外気温 −34.5℃（ISA+0）');
   assert.ok(T.detail(c330, 25000, 0).includes('<span class="tas-nw">外気温 −34.5℃（ISA+0）</span>'), T.detail(c330, 25000, 0));
-  assert.strictEqual(plain(T.detail(c330, 26000, 0)), 'FL260（26,000 ft） ／ IAS 330kt → M' + T.iasToMach(330, 26000).toFixed(3) + ' ／ 外気温 ' + (T.isaTempK(26000) - 273.15).toFixed(1).replace('-', '−') + '℃（ISA+0）');
+  assert.strictEqual(plain(T.detail(c330, 26000, 0)), 'FL260（26,000 ft） ／ IAS 330kt → M' + T.iasToMach(330, 26000).toFixed(3) + '\n外気温 ' + (T.isaTempK(26000) - 273.15).toFixed(1).replace('-', '−') + '℃（ISA+0）');
   assert.ok(T.over(c330, 26000));
-  assert.strictEqual(plain(T.detail(c079, 25000, 0)), 'FL250（25,000 ft） ／ M0.79 → IAS ' + T.machToIas(0.79, 25000).toFixed(1) + 'kt ／ 外気温 −34.5℃（ISA+0）');
+  assert.strictEqual(plain(T.detail(c079, 25000, 0)), 'FL250（25,000 ft） ／ M0.79 → IAS ' + T.machToIas(0.79, 25000).toFixed(1) + 'kt\n外気温 −34.5℃（ISA+0）');
   assert.ok(T.over(c079, 25000));
   for (const [c, h, d] of [[c330, 25000, 0], [c330, 26000, 0], [c079, 25000, 0], [c079, 26000, 10]]) {
     const x = T.detail(c, h, d);
