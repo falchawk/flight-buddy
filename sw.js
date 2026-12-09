@@ -1,11 +1,13 @@
 // Flight Buddy service worker
-// - アプリ本体(シェル)はインストール時に全部キャッシュ（cache-first）
+// - アプリ本体(シェル)はインストール時に全部キャッシュ。HTML・CSS・JS・manifest は network-first（v1.9.111〜：
+//   オンラインなら毎回サーバーに確認して最新を返し、キャッシュも更新。遅い・オフラインのときだけキャッシュを返す）。
+//   アイコン・vendor は cache-first。cache-first だけだと、ホーム画面アプリは起動したとき古い版のままで、新しい版は「次の起動」まで出なかった
 // - data/packs/* は不変URL。保存済みパック(fb-pack-*)から返す（cache-first）
 // - data/blobs/* は内容アドレスの画像。fb-blobs から返す（cache-first・パック間で共有）
 // - 外部（Windy等）は一切キャッシュしない（オンライン専用）
 // - data/latest/*, data/index.json は network-first（オフライン時はキャッシュ）
 // v1.9.19 rev2: PM2.5 予測のクライアント側の過去コマ非表示を廃止（同一版のまま再配布するためこの行でバイト列を変える）
-const VERSION = 'v1.9.110';
+const VERSION = 'v1.9.111';
 const SHELL_CACHE = `fb-shell-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
@@ -23,8 +25,17 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    for (const n of await caches.keys()) if (n.startsWith('fb-shell-') && n !== SHELL_CACHE) await caches.delete(n);
+    let updated = false;
+    for (const n of await caches.keys()) if (n.startsWith('fb-shell-') && n !== SHELL_CACHE) { await caches.delete(n); updated = true; }
     await self.clients.claim();
+    // 新しい版に入れ替わったとき（初回インストールではない）：開いている画面は古い版の JS/CSS のままなので、ここで読み込み直す。
+    // 古い版（v1.9.110 以前）のページは自分では更新を検知できないので、SW 側から読み込み直す
+    if (updated) {
+      for (const cl of await self.clients.matchAll({ type: 'window' })) {
+        // await しない：navigate は SW が active になるまで終わらず、activate はここの終了を待つので、待つとデッドロックする
+        try { cl.navigate(cl.url).catch(() => {}); } catch (err) { /* 読み込み直せなくても次の起動で新しくなる */ }
+      }
+    }
   })());
 });
 
@@ -78,9 +89,32 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
+  // アプリ本体の HTML・CSS・JS・manifest：network-first（3秒で返らなければキャッシュ。取得は続けてキャッシュを更新）
+  const netFirst = req.mode === 'navigate' || path === '' || path === 'index.html' || path === 'manifest.webmanifest' || path.startsWith('css/') || path.startsWith('js/');
+  if (netFirst) {
+    e.respondWith((async () => {
+      const c = await caches.open(SHELL_CACHE);
+      const key = url.origin + url.pathname;
+      const cached = async () => await c.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await c.match('index.html') : null);
+      // HTTP キャッシュ（GitHub Pages は10分）を使わず、毎回サーバーに「変わったか」を確認する（変わっていなければ 304 で軽い）
+      const net = fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
+        if (res && res.ok && res.type !== 'opaque') {
+          try { c.put(key, res.clone()); if (req.mode === 'navigate' || path === '') c.put(new URL('index.html', self.registration.scope).href, res.clone()); } catch (err) { /* ignore */ }
+        }
+        return res;
+      });
+      net.catch(() => {});
+      try {
+        const res = await Promise.race([net, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
+        if (res && res.ok) return res;
+      } catch (err) { /* オフライン・遅い → キャッシュ */ }
+      return (await cached()) || net.catch(() => Response.error());
+    })());
+    return;
+  }
   e.respondWith((async () => {
     const c = await caches.open(SHELL_CACHE);
-    const hit = await c.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' ? await c.match('index.html') : null);
+    const hit = await c.match(req, { ignoreSearch: true });
     if (hit) return hit;
     return fetch(req);
   })());

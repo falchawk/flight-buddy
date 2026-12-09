@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.110';
+  const APP_VERSION = '1.9.111';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1540,7 +1540,16 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderClock(); });
 
     if ('serviceWorker' in navigator) {
-      try { await navigator.serviceWorker.register('sw.js'); } catch (e) { console.warn('SW登録失敗', e); }
+      try {
+        const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+        // ホーム画面アプリは閉じずに待機するだけで起動し直さないので、前面に戻るたびに（5分以上空けて）新しい版があるか確認する。
+        // 新しい版が見つかると SW が入れ替わり、sw.js 側で開いている画面を読み込み直す
+        let lastCheck = Date.now();
+        const checkUpdate = () => { if (Date.now() - lastCheck < 5 * 60 * 1000) return; lastCheck = Date.now(); try { reg.update().catch(() => {}); } catch (e) { /* ignore */ } };
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine) checkUpdate(); });
+        window.addEventListener('online', checkUpdate);
+        try { reg.update().catch(() => {}); } catch (e) { /* ignore */ }
+      } catch (e) { console.warn('SW登録失敗', e); }
     }
     try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
 
