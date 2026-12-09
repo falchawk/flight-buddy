@@ -131,7 +131,7 @@ console.log('test_tas: ALL PASS', changed.length, 'cells newly shown');
   assert.strictEqual(p.side, 'left'); assert.strictEqual(p.left, 1000 - 10 - size.width); assert.ok(p.top >= low.top && p.top + size.height <= low.bottom);
   // 画面のソース：表の上の案内文はそのまま、凡例から薄い線の説明だけ削除
   const html = fs.readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
-  assert.ok(html.includes('<p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・TAS・<span class="tas-nw">外気温</span>を表示します</p>'));
+  assert.ok(html.includes('<p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・<span class="tas-nw">外気温</span>を表示します</p>'));
   assert.ok(html.includes('<p class="hint tas-legend">「‐」＝通常の運航で使う範囲（M0.79・IAS 330kt まで）の外のため表示しません。</p>'));
   assert.ok(!html.includes('薄い線'));
   const css = fs.readFileSync(require('path').join(__dirname, '..', 'css', 'app.css'), 'utf8');
