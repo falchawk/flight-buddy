@@ -75,7 +75,7 @@
   function geoError(err, manual) {
     console.warn('[FBMap] 位置情報を取得できませんでした', err && err.code, err && err.message);
     if (err && err.code === 1) {
-      if (manual || !geoDeniedShown) geoMsg('位置情報が許可されていません。iPhone：設定 > プライバシーとセキュリティ > 位置情報サービス で、Safari（ホーム画面のアプリ）を「使用中のみ」にしてください。', 10000);
+      if (manual || !geoDeniedShown) geoMsg('位置情報が許可されていません。iPhone・iPad：設定 > プライバシーとセキュリティ > 位置情報サービス で、Safari（ホーム画面のアプリ）を「使用中のみ」にしてください。', 10000);
       geoDeniedShown = true;
     } else if (manual) {
       geoMsg(err && err.code === 3 ? '現在地の取得に時間がかかっています。取得でき次第表示します。' : '現在地を取得できません（電波状況など）。取得でき次第表示します。', 6000);

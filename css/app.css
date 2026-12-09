@@ -16,7 +16,12 @@
   --seg-bg:var(--accent);--seg-fg:#fff;
   --radius:14px;--radius-sm:10px;
   --header-h:48px;--tabbar-h:58px;
+  /* 端末の安全領域（ステータスバー・ホームバー）。Safari のタブ表示では 0。ホーム画面アプリでは端末が値を入れるが、
+     iPadOS/iOS 26.1 以降は black-translucent でも 0 を返すことがあるので、その場合だけ <html class="sa-fallback"> で下の最低値を使う */
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
+  --sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);
 }
+:root.sa-fallback{--sat:var(--sat-fb,0px)}
 :root[data-theme="light"]{
   color-scheme:light;
   --bg:#eef1f6;--bg-panel:rgba(248,250,253,.9);--bg-panel-solid:#f8fafd;--bg-card:#ffffff;--bg-elev:#f2f5fa;--bg-inset:#f4f6fa;
@@ -50,7 +55,7 @@
 
 /* ---------- base */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);
+html,body{margin:0;padding:0;height:100%;height:var(--root-h,100%);background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI",system-ui,sans-serif;
   font-size:15px;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
 body{overflow:hidden}
@@ -76,8 +81,8 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 0}
 @keyframes spin{to{transform:rotate(-360deg)}}
 
 /* ---------- shell */
-#app{display:flex;flex-direction:column;height:100%}
-.app-header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:8px;height:calc(var(--header-h) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 14px;
+#app{display:flex;flex-direction:column;height:100%;box-sizing:border-box;padding:var(--sat) var(--sar) 0 var(--sal)}
+.app-header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:8px;height:var(--header-h);padding:0 10px 0 14px;
   background:var(--bg-panel);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);border-bottom:.5px solid var(--line-strong);flex:none;z-index:2}
 .brand{justify-self:start;min-width:0}
 .header-actions{display:flex;align-items:center;justify-self:end;justify-content:flex-end;min-width:0}
@@ -372,7 +377,7 @@ label.block{margin-top:14px}
 
 /* ---------- tab bar */
 .tabbar{flex:none;display:flex;overflow-x:auto;background:var(--bg-panel);-webkit-backdrop-filter:saturate(180%) blur(18px);backdrop-filter:saturate(180%) blur(18px);
-  border-top:.5px solid var(--line-strong);padding-bottom:env(safe-area-inset-bottom);scrollbar-width:none}
+  border-top:.5px solid var(--line-strong);padding-bottom:var(--sab);scrollbar-width:none}
 .tabbar::-webkit-scrollbar{display:none}
 .tab-btn{flex:1 1 0;min-width:44px;padding:0;background:none;border:none;color:var(--text-dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:var(--tabbar-h);font-size:10px;font-weight:600;letter-spacing:.02em}
 .tab-btn svg{width:24px;height:24px}
@@ -381,8 +386,8 @@ label.block{margin-top:14px}
 /* ---------- viewer（常にダーク） */
 .viewer{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column;color-scheme:dark;
   --bg-card:#152033;--bg-elev:#1c2a42;--text:#f1f5fb;--text-dim:#8d9bb3;--line:rgba(160,185,225,.12);--accent:#2d8cff;--accent-soft:rgba(45,140,255,.2);color:var(--text)}
-.viewer-top,.viewer-bottom{flex:none;display:flex;align-items:center;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;background:rgba(12,19,32,.92);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
-.viewer-bottom{padding:8px 10px calc(8px + env(safe-area-inset-bottom));justify-content:space-between}
+.viewer-top,.viewer-bottom{flex:none;display:flex;align-items:center;gap:6px;padding:calc(6px + var(--sat)) calc(8px + var(--sar)) 6px calc(8px + var(--sal));background:rgba(12,19,32,.92);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.viewer-bottom{padding:8px calc(10px + var(--sar)) calc(8px + var(--sab)) calc(10px + var(--sal));justify-content:space-between}
 .viewer-title{flex:1;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .viewer .btn-icon{color:#fff;font-size:18px}
 .viewer-stage{flex:1;overflow:hidden;position:relative;touch-action:none}
@@ -516,7 +521,7 @@ label.block{margin-top:14px}
 .app-header{gap:4px}
 @media (max-width:440px){.app-header{padding-right:4px;padding-left:10px;gap:2px}.header-status{gap:4px;margin-right:2px}.pill{padding:4px 8px;font-size:11.5px}.header-pills .pill{padding:1px 6px;font-size:10px}#clock.clock{padding:2px 6px}#clock .ck-date{font-size:9.5px}#clock .ck-time{font-size:11.5px}#clock .ck-sec{font-size:10.5px}#clock .ck-lab{font-size:8.5px}.app-header .btn-icon{min-width:34px;width:34px}.app-header .btn-icon svg{width:21px;height:21px}#wx-btn svg{width:22px;height:22px}}
 
-.toast{position:fixed;left:50%;top:calc(var(--header-h) + env(safe-area-inset-top) + 8px);transform:translate(-50%,-6px);z-index:3000;max-width:min(92vw,420px);padding:9px 14px;border-radius:12px;background:var(--bg-card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--line-strong);font-size:12.5px;line-height:1.45;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.toast{position:fixed;left:50%;top:calc(var(--header-h) + var(--sat) + 8px);transform:translate(-50%,-6px);z-index:3000;max-width:min(92vw,420px);padding:9px 14px;border-radius:12px;background:var(--bg-card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--line-strong);font-size:12.5px;line-height:1.45;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.bad{color:var(--bad-fg);background:var(--bad-bg)}
 
@@ -1046,7 +1051,7 @@ label.block{margin-top:14px}
   /* MAP 左下の凡例・灰色の説明：レールとの間の 10px のすき間から地図の地名が見えて「文字が隠れている」ように見えるので、横向きのレール時だけ左端まで寄せる（縦向き・スマホは 10px のまま） */
   .map-panel .map-overlay{left:0}
   .map-panel .map-thresh{border-top-left-radius:0;border-bottom-left-radius:0}
-  .tabbar{grid-column:1;grid-row:4;flex-direction:column;overflow-y:auto;overflow-x:hidden;border-top:none;border-right:.5px solid var(--line-strong);padding-bottom:env(safe-area-inset-bottom,0)}
+  .tabbar{grid-column:1;grid-row:4;flex-direction:column;overflow-y:auto;overflow-x:hidden;border-top:none;border-right:.5px solid var(--line-strong);padding-bottom:var(--sab)}
   .tab-btn{flex:0 0 auto;width:100%;height:66px;min-height:66px}
   .tab-btn.active{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
   .tab-panel{padding:18px 28px 40px}
@@ -1168,3 +1173,15 @@ label.block{margin-top:14px}
 .pa-inputs>summary,.pa-toggles>summary{font-size:14px;font-weight:600;margin:0}
 .pa-checks{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:10px}
 .pa-check{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:14px;margin:0}
+
+/* ===================================================================
+   ホーム画面アプリ（standalone）の上下：
+   ・上：ステータスバー（時計・電池）とヘッダーが重ならないよう、#app 全体を安全領域のぶん下げる（ヘッダーの高さ・文字は変えない）。
+        iPadOS/iOS が env(safe-area-inset-top)=0 を返す端末では、<html class="sa-fallback"> で iPad 24px / iPhone 縦 47px を最低値にする（index.html の head のスクリプト）。
+   ・下：iOS のホーム画面アプリは縦で起動すると表示領域が画面より（ステータスバーのぶん）短く、下に html の地の色の帯が残ることがある。
+        ホーム画面アプリのときだけ html/body を 100vh（大きいほうの表示領域）にして画面の下まで届かせる。Safari のタブ表示は 100% のまま。
+   =================================================================== */
+@media (display-mode:standalone), (display-mode:fullscreen){
+  :root{--root-h:100vh}
+}
+:root.fb-standalone{--root-h:100vh}

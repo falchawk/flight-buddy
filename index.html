@@ -8,6 +8,50 @@
   // 表示テーマ（auto=端末設定 / light / dark）。描画前に適用してちらつきを防ぐ。端末内保存のみ・オフライン可
   (function () { try { var t = JSON.parse(localStorage.getItem('fb.theme') || '"auto"'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
 </script>
+<script>
+  // ホーム画面アプリ（standalone）の安全領域。描画前に判定する。
+  // ・fb-standalone：ホーム画面アプリなら <html> に付ける（html/body を 100vh にして、iOS で下に残る帯をなくす）
+  // ・sa-fallback：iPadOS/iOS のホーム画面アプリで env(safe-area-inset-top) が 0 のときだけ、ステータスバーのぶんの最低値を使う
+  //   （iPad 24px、iPhone 縦 47px。iPhone 横はステータスバーが無いので 0）。env が値を返していればそちらを使う
+  (function () {
+    var root = document.documentElement;
+    function standalone() {
+      try { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches; } catch (e) { return false; }
+    }
+    function envTop() {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px)';
+      (document.body || root).appendChild(d);
+      var v = parseFloat(getComputedStyle(d).paddingTop) || 0; d.remove(); return v;
+    }
+    function isIOS() {
+      var ua = navigator.userAgent || '';
+      return /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
+        (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1 && 'ontouchend' in document);
+    }
+    function isIPad() {
+      var ua = navigator.userAgent || '';
+      if (/iPad/.test(ua)) return true;
+      if (/iPhone|iPod/.test(ua)) return false;
+      return navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) >= 744;
+    }
+    function update() {
+      var sa = standalone();
+      root.classList.toggle('fb-standalone', sa);
+      var fb = 0;
+      if (sa && isIOS() && envTop() === 0) {
+        if (isIPad()) fb = 24;
+        else if (matchMedia('(orientation: portrait)').matches) fb = 47;
+      }
+      root.classList.toggle('sa-fallback', fb > 0);
+      if (fb > 0) root.style.setProperty('--sat-fb', fb + 'px'); else root.style.removeProperty('--sat-fb');
+    }
+    update();
+    document.addEventListener('DOMContentLoaded', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+  })();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
