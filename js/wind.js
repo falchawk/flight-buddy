@@ -175,7 +175,7 @@
   // ---------------------------------------------------------------- 状態
   const LSK = 'fb.wind';
   const lsGet = () => { try { return JSON.parse(localStorage.getItem(LSK) || '{}'); } catch { return {}; } };
-  const st = Object.assign({ icao: null, rwy: null, pilot: 'cap', type: 'ceo', phase: 'LDG', rwycc: 6, appr: 'none', autoland: false, wind: null, qrLayout: 'list', qrSpan: 30 }, lsGet());
+  const st = Object.assign({ icao: null, rwy: null, pilot: 'cap', type: 'neo', phase: 'TO', rwycc: 6, appr: 'none', autoland: false, wind: null, qrLayout: 'list', qrSpan: 30 }, lsGet());
   if (!['cap', 'fo'].includes(st.pilot)) st.pilot = 'cap'; // 旧版で保存された選択肢は機長操縦に戻す
   if (!['list', 'grid'].includes(st.qrLayout)) st.qrLayout = 'list';
   if (![20, 30, 40, '20', '30', '40'].includes(st.qrSpan)) st.qrSpan = 30;

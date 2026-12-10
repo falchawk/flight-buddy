@@ -1237,3 +1237,10 @@ label.block{margin-top:14px}
 /* v1.9.113 一番上のバー：高さ 48→46px、右の印3つ（PACK・WX・NET）の間 2→1px（龍斗さん選択「案1」 12/10）。文字・マーク・SYNC ボタンの大きさは変更なし */
 :root{--header-h:46px}
 .header-pills{gap:1px}
+
+/* v1.9.114 ナウキャスト・今後の雨・雷：地域は全部見えるボタン（20地域）。ボタンの文字・高さは今の WX のサブ選択（#chart-variants の .chip：11.5px・縦 5px）と同じ。
+   余白（横）だけ 8→2px に詰めて、5列（縦向き・横向きの右の列）／4列（スマホ）／3列（横向き iPad の左メニューの下）のグリッドに並べる */
+#tab-wx #chart-variants .vchips.rgn-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+#tab-wx #chart-variants .vchips.rgn-grid .chip{padding:5px 2px;min-width:0;white-space:nowrap;letter-spacing:-.02em}
+@media (max-width:600px){ #tab-wx #chart-variants .vchips.rgn-grid{grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media (orientation:landscape) and (min-width:1000px){ #tab-wx.wx-side #chart-variants .vchips.rgn-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }

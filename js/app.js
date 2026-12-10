@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.113';
+  const APP_VERSION = '1.9.114';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -88,7 +88,7 @@
     for (const f of state.duty.flights || []) {
       try {
         const r = window.FBFlights.search(d, f, { exact: true, date }).results.filter((x) => window.FBFlights.operatesOn(x, date));
-        r.slice(0, 2).forEach((x) => { if (x[1] && x[2]) legs.push({ flight: f, dep: x[1], arr: x[2] }); });
+        r.slice(0, 2).forEach((x) => { if (x[1] && x[2]) legs.push({ flight: f, dep: x[1], arr: x[2], std: x[3] || null, sta: x[4] || null }); });
       } catch { /* ignore */ }
     }
     return legs;
@@ -409,6 +409,8 @@
   const radarSelTime = {}; // nowcast/thunder: 地域を切り替えても同じ有効時刻を保つ
   let chartsPackId = null;
   const saveSel = () => lsSet(LS.chartSel, chartSel);
+  // v1.9.114 空港の「前回の選択」は使わなくなった（初期表示は DUTY の最初の出発空港／都心に近い空港）。端末に残っていた古い保存分を片付ける
+  { let dirty = false; for (const k of ['airport/metartafatis', 'airport/apseries', 'airport/inversion']) if (k in chartSel.variant) { delete chartSel.variant[k]; dirty = true; } if (dirty) saveSel(); try { localStorage.removeItem(LS.notamAp); } catch (e) { /* ignore */ } }
   function chip(label, active, onclick, extra = '') {
     const b = document.createElement('button'); b.className = `chip${active ? ' active' : ''}${extra}`; b.textContent = label; b.onclick = onclick; return b;
   }
@@ -421,6 +423,32 @@
     if (leg && list.includes(leg.dep)) return leg.dep;
     return list[0];
   }
+  // v1.9.114 初期表示の空港（METAR TAF ATIS・NOTAM 空港別・飛行場時系列・気温の鉛直分布）。端末には保存しない（起動のたびに下の決め方に戻る）。
+  //   1) DUTY に入力された便のうち、出発が一番早い便の出発空港（候補の中にあるもの）。出発時刻は各空港の現地時刻を UTC に直して比べる。
+  //   2) DUTY に便が無い（または出発空港が候補に無い）ときは、候補のうち都心に最も近い空港（js/city-center.js の基準点までの距離）。基準点が無い空港は最後、同じなら北→南。
+  // 手で選んだ空港は、アプリを開いているあいだだけ覚える。DUTY の「一番早い出発空港」が変わったら（DUTY を入れ替えたとき）初期表示に戻す。
+  const apPicks = {};
+  function dutyFirstDep(list) {
+    const legs = dutyLegs().filter((l) => list.includes(l.dep));
+    if (!legs.length) return null;
+    const date = state.duty.date || todayJst();
+    const ep = (l) => { try { const t = window.FBDutyTime?.localToEpoch(date, l.std, window.FBAirportTz?.tzOf(l.dep)); return Number.isFinite(t) ? t : null; } catch { return null; } };
+    const keyed = legs.map((l, i) => ({ l, i, t: l.std ? ep(l) : null }));
+    keyed.sort((a, b) => (a.t == null) - (b.t == null) || (a.t ?? 0) - (b.t ?? 0) || a.i - b.i);
+    return keyed[0].l.dep;
+  }
+  function nearestCenterAirport(list) {
+    const cc = window.FBCityCenter;
+    const dist = (i) => { const p = apPos(i); return cc ? cc.distToCenter(i, p.lat, p.lon) : null; };
+    return [...list].sort((x, y) => { const a = dist(x), b = dist(y); return (a == null) - (b == null) || (a ?? 0) - (b ?? 0) || airportOrder(x, y); })[0];
+  }
+  function defaultAirport(list) { const d = dutyFirstDep(list); return { id: d || nearestCenterAirport(list), ref: d }; }
+  function initialAirport(name, list) {
+    if (!list.length) return undefined;
+    const def = defaultAirport(list), p = apPicks[name];
+    return p && list.includes(p.id) && p.ref === def.ref ? p.id : def.id;
+  }
+  function setApPick(name, list, id) { apPicks[name] = { id, ref: defaultAirport(list).ref }; }
   function apPicker(box, list, cur, onPick) {
     if (list.length > 10) {
       const s = document.createElement('select');
@@ -607,8 +635,8 @@
       body.appendChild(panel); return;
     }
     if (missing.length) vbox.insertAdjacentHTML('beforeend', `<div class="hint">気温の鉛直分布なし：${esc(missing.join(', '))}</div>`);
-    const cur = have.includes(chartSel.variant[key]) ? chartSel.variant[key] : have[0];
-    const pick = (id) => { chartSel.variant[key] = id; saveSel(); renderCharts(); };
+    const cur = initialAirport('inversion', have);
+    const pick = (id) => { setApPick('inversion', have, id); renderCharts(); };
     if (have.length > 10) {
       const s = document.createElement('select');
       s.innerHTML = have.map((i) => `<option value="${esc(i)}"${i === cur ? ' selected' : ''}>${esc(i)} ${esc(apName(i))}</option>`).join('');
@@ -659,7 +687,8 @@
     if (!variants.length) { panel.innerHTML = head() + '<div class="chart-stage"><p class="hint">今回は取得できませんでした（前回分もありません）。</p></div>'; body.appendChild(panel); return; }
     // グループ（例：断面図（航空路）/ 断面図（経度）/ 平面図）
     const groups = [...new Set(variants.map((v) => v.group).filter(Boolean))];
-    let v = variants.find((x) => x.id === chartSel.variant[key]) || variants.find((x) => x.id === p.defaultVariant) || variants[0];
+    const apIds = item.id === 'apseries' ? variants.map((x) => x.id) : null;   // 飛行場時系列：初期表示は上の決め方（端末には保存しない）
+    let v = apIds ? variants.find((x) => x.id === initialAirport('apseries', apIds)) : (variants.find((x) => x.id === chartSel.variant[key]) || variants.find((x) => x.id === p.defaultVariant) || variants[0]);
     if (groups.length > 1) {
       const gwrap = document.createElement('div'); gwrap.className = 'vchips';
       groups.forEach((g) => gwrap.appendChild(chip(g, g === v.group, () => {
@@ -671,7 +700,7 @@
       vbox.appendChild(gwrap);
     }
     const inGroup = variants.filter((x) => !groups.length || x.group === v.group);
-    const pick = (id) => { chartSel.variant[key] = id; if (v.group) chartSel.group[`${key}:${v.group}`] = id; saveSel(); renderCharts(); };
+    const pick = (id) => { if (apIds) { setApPick('apseries', apIds, id); renderCharts(); return; } chartSel.variant[key] = id; if (v.group) chartSel.group[`${key}:${v.group}`] = id; saveSel(); renderCharts(); };
     // 三十分大気解析：平面図（高度）と断面図（航空路）は、選択部（セレクト／チップ）の左右に「隣へ移動」ボタン（端では押せない）
     const stepWrap = (mid) => {
       if (!(v.group === '平面図' || v.group === '断面図（航空路）')) return mid;
@@ -688,7 +717,12 @@
       wrap.appendChild(mk('▶', next, plan ? '1つ高い高度へ' : '次の断面へ'));
       return wrap;
     };
-    if (inGroup.length > 10 || (inGroup.length > 1 && (v.group === '平面図' || v.group === '断面図（航空路）'))) {
+    if (inGroup.length > 1 && (item.id === 'nowcast' || item.id === 'rainfc' || item.id === 'thunder')) {
+      // v1.9.114 地域は全部見えるボタン（プルダウンだと目当ての地域にすぐ替えられないため）。並びは気象庁の地域の順（全国→北海道→東北→関東・甲信→東海・北陸→近畿・中国・四国→九州→南西諸島）の5列グリッド
+      const w = document.createElement('div'); w.className = 'vchips rgn-grid'; w.setAttribute('role', 'group'); w.setAttribute('aria-label', '地域');
+      inGroup.forEach((x) => w.appendChild(chip(x.label, x === v, () => pick(x.id), x.carriedOver || x.imgState ? ' stale' : '')));
+      vbox.appendChild(w);
+    } else if (inGroup.length > 10 || (inGroup.length > 1 && (v.group === '平面図' || v.group === '断面図（航空路）'))) {
       const s = document.createElement('select');
       s.innerHTML = inGroup.map((x) => `<option value="${esc(x.id)}"${x === v ? ' selected' : ''}>${esc(x.label)}${x.carriedOver ? '（前回分）' : ''}${x.imgState === 'loading' ? '（取得中）' : x.imgState === 'stale' ? '（古いコマ）' : ''}</option>`).join('');
       s.onchange = () => pick(s.value);
@@ -817,8 +851,8 @@
     panel.appendChild(box);
     // v1.9.94 全空港を縦に並べず、選んだ1空港だけ（選び方は飛行場時系列と同じ）
     const list = displayAirports();
-    const cur = pickAirport(list, chartSel.variant[key]);
-    if (vbox && key) apPicker(vbox, list, cur, (id) => { chartSel.variant[key] = id; saveSel(); renderCharts(); });
+    const cur = initialAirport('metartafatis', list);
+    if (vbox && key) apPicker(vbox, list, cur, (id) => { setApPick('metartafatis', list, id); renderCharts(); });
     if (cur) box.classList.add('wx-one');
     renderWxCards(box, cur ? [cur] : []);
   }
@@ -875,7 +909,7 @@
 
 
   // ---------------------------------------------------------------- FLIGHTS（パックの時刻表から便名検索。通信しない）
-  const fl = { carrier: lsGet('fb.flCarrier', 'ALL'), date: null, manual: false };
+  const fl = { carrier: 'ALL', date: null, manual: false };   // v1.9.114 会社の選択は保存しない。日付と同じ条件（起動・タブを開く・アプリに戻る・日付が変わる。ただし手で別の日を選んでいる間は除く）で ALL に戻す
   const apShort = (code) => { const p = state.pack?.airports?.airports?.[code]; const a = airportInfo(code); const nm = a?.name || state.pack?.flights?.airportNames?.[code] || p?.name || ''; const iata = a?.iata || p?.iata || (code.length === 3 ? code : ''); return { iata: iata || code, name: nm }; };
   const SRC_JA = { odpt: 'ODPT', 'ana-pdf': 'ANA公式PDF', 'official-pdf': '公式PDF', live: '公式サイト', official: '公式', toki: 'トキエア公式', board: '空港の発着案内', rararakt: 'rararakt' };
   // MAP の判定基準：初期は非表示。凡例（VFR/MVFR/IFR/LIFR）を押すとそのカテゴリの基準を表示（もう一度押すと閉じる）。航空法（国内）と FAA基準（海外）を分けて書く
@@ -917,7 +951,9 @@
     const prev = fl.date;
     fl.manual = false;
     const need = prev !== today || (el && el.value !== today);
-    applyFlightsDate(today, need && prev != null && prev !== today);
+    const carrierReset = fl.carrier !== 'ALL';
+    fl.carrier = 'ALL';
+    applyFlightsDate(today, (need && prev != null && prev !== today) || (carrierReset && prev != null));
   }
   function scheduleFlightsDateRollover() {
     if (scheduleFlightsDateRollover.t) clearTimeout(scheduleFlightsDateRollover.t);
@@ -927,6 +963,8 @@
     scheduleFlightsDateRollover.t = setTimeout(() => { syncFlightsDate(); scheduleFlightsDateRollover(); }, ms);
   }
   function setupFlights() {
+    try { localStorage.removeItem('fb.flCarrier'); } catch (e) { /* 旧版が保存していた会社の選択を片付ける */ }
+    fl.carrier = 'ALL';
     fl.manual = false;
     applyFlightsDate(todayJst(), false);
     $('fl-date').onchange = (e) => {
@@ -946,8 +984,8 @@
     if (!d || !d.rows) { res.innerHTML = '<p class="hint">パックに時刻表がありません（次回の自動更新で入ります）。</p>'; cbar.innerHTML = ''; $('fl-status').innerHTML = ''; return; }
     const have = (d.carriers || []).filter((c) => c.count > 0);
     cbar.innerHTML = '';
-    { const a = chip('ALL', fl.carrier === 'ALL', () => { fl.carrier = 'ALL'; lsSet('fb.flCarrier', 'ALL'); renderFlights(); }); a.classList.add('al-all'); cbar.appendChild(a); }
-    have.forEach((c) => { const b = chip(c.code, fl.carrier === c.iata2, () => { fl.carrier = c.iata2; lsSet('fb.flCarrier', c.iata2); renderFlights(); }); b.dataset.c = c.code; b.innerHTML = `<span class="al-t">${[...c.code].map((ch) => `<i>${esc(ch)}</i>`).join('')}</span>`; b.setAttribute('aria-label', c.name || c.code); cbar.appendChild(b); });
+    { const a = chip('ALL', fl.carrier === 'ALL', () => { fl.carrier = 'ALL'; renderFlights(); }); a.classList.add('al-all'); cbar.appendChild(a); }
+    have.forEach((c) => { const b = chip(c.code, fl.carrier === c.iata2, () => { fl.carrier = c.iata2; renderFlights(); }); b.dataset.c = c.code; b.innerHTML = `<span class="al-t">${[...c.code].map((ch) => `<i>${esc(ch)}</i>`).join('')}</span>`; b.setAttribute('aria-label', c.name || c.code); cbar.appendChild(b); });
     if (fl.carrier !== 'ALL' && !have.some((c) => c.iata2 === fl.carrier)) fl.carrier = 'ALL';
     const q = $('fl-search').value;
     // 収録状況
@@ -1065,9 +1103,9 @@
     const inPeriod = (it) => !state.notamHours || (it.issued && ref - new Date(it.issued).getTime() <= state.notamHours * 3600000);
     // v1.9.94 全空港を縦に並べず、選んだ1空港だけ（選び方は WX の飛行場時系列と同じ。候補は今までの一覧と同じ全空港）
     const apList = displayAirports();
-    const apCur = pickAirport(apList, lsGet(LS.notamAp, null));
+    const apCur = initialAirport('notam', apList);
     const pickBox = document.createElement('div'); pickBox.className = 'notam-ap-pick';
-    apPicker(pickBox, apList, apCur, (id) => { lsSet(LS.notamAp, id); renderNotam(); });
+    apPicker(pickBox, apList, apCur, (id) => { setApPick('notam', apList, id); renderNotam(); });
     if (pickBox.childElementCount) list.appendChild(pickBox);
     for (const icao of (apCur ? [apCur] : [])) {
       const box = document.createElement('div'); box.className = 'card';
