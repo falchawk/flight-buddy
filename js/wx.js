@@ -171,6 +171,14 @@
   function metarState(e, ix, icao, now) {
     const t = now == null ? Date.now() : now;
     const old = (iso) => { const v = iso ? Date.parse(iso) : NaN; return Number.isFinite(v) && t - v > METAR_MAX_AGE_MS; };
+    // v1.9.115 選んでいない空港に LIVE（リレー）の報だけがあると e が作られ、index.json の新しい天候区分が無視されていた。
+    // リレーが止まると古い LIVE の METAR（12時間超）で STALE、METAR の無い LIVE の空港は「なし」になり、MAP がグレーだらけになった（2026-12-11）。
+    // index.json の METAR の観測の方が新しい（または e に METAR が無い）ときは index.json で判定する。同じ観測（選んだ空港のパック）なら今まで通り e。
+    if (e && ix && ix.metarObs && !ix.wxStale) {
+      const mt0 = e.metar && e.metar[0];
+      const eT = mt0 && mt0.obsTime ? Date.parse(mt0.obsTime) : NaN, iT = ix.metarObs ? Date.parse(ix.metarObs) : NaN;
+      if (Number.isFinite(iT) && (!Number.isFinite(eT) || iT > eT)) e = null;
+    }
     if (e) {
       const mt = e.metar && e.metar[0];
       if (!mt) return { state: 'none', cat: null, lastObs: e.lastMetarObs || null };
@@ -180,7 +188,8 @@
     }
     if (ix) {
       if (ix.wxStale || old(ix.metarObs)) return { state: 'stale', cat: null, lastObs: ix.metarObs || null };
-      if (ix.fltCat) return { state: 'ok', cat: ix.fltCat, lastObs: ix.metarObs || null };
+      if (ix.fltCat) return { state: 'ok', cat: ix.fltCat, lastObs: ix.metarObs || null, fromIndex: true };
+      if (ix.metarObs) return { state: 'undetermined', cat: null, lastObs: ix.metarObs, fromIndex: true };   // METAR はあるが本文から判定できない（build_pack の classify_metar が None）
     }
     return { state: 'none', cat: null, lastObs: null };
   }

@@ -29,3 +29,20 @@ assert.strictEqual(und.state, 'undetermined'); assert.strictEqual(und.cat, null)
 assert.strictEqual(W.flightCategory('RJXX 061200Z 270105G130KT 3000 RA FEW020 10/05 Q0990', 'RJXX'), 'IFR');   // 3桁の風速でも視程を読む
 assert.strictEqual(W.flightCategory('RJTA 240319Z 20016G26KT 9999 SCT030 BKN/// 18/10 Q1007', 'RJTA'), 'VFR');  // BKN/// は雲高を無視
 console.log('metar_state undetermined OK');
+// v1.9.115 選んでいない空港に古い LIVE（リレー）の報だけがあるとき、index.json の新しい天候区分で判定する（MAP のグレーだらけ対策 2026-12-11）
+const ix1 = { fltCat: 'MVFR', metarObs: ago(0.5) };
+const liveOld = { metar: [m(16)], live: { metar: true } };
+const r1 = W.metarState(liveOld, ix1, 'RJAA', NOW);
+assert.strictEqual(r1.state, 'ok'); assert.strictEqual(r1.cat, 'MVFR'); assert.strictEqual(r1.fromIndex, true);
+const r2 = W.metarState({ metar: [], ok: false }, ix1, 'RJAA', NOW);                        // METAR の無い LIVE の空港
+assert.strictEqual(r2.state, 'ok'); assert.strictEqual(r2.cat, 'MVFR');
+assert.strictEqual(W.metarState({ metar: [m(0.2, 'RJAA 061148Z 18010KT 1200 BR OVC003 10/09 Q1010')] }, ix1, 'RJAA', NOW).cat, 'LIFR');   // LIVE の方が新しければ LIVE
+assert.strictEqual(W.metarState({ metar: [m(0.5)] }, { fltCat: 'IFR', metarObs: ago(0.5) }, 'RJAA', NOW).fromIndex, undefined);           // 同じ観測（パック）は e のまま
+assert.strictEqual(W.metarState({ metar: [m(16)] }, { wxStale: true, metarObs: ago(0.5) }, 'RJAA', NOW).state, 'stale');                 // index も STALE なら STALE のまま
+assert.strictEqual(W.metarState({ metar: [m(16)] }, {}, 'RJEB', NOW).state, 'stale');                                                     // index に METAR が無ければ LIVE の古い報で STALE
+assert.strictEqual(W.metarState({ metar: [], ok: false }, {}, 'RJTA', NOW).state, 'none');
+assert.strictEqual(W.metarState({ carriedOver: true, metar: [m(1)] }, { wxStale: true, metarObs: ago(1) }, 'RJTT', NOW).state, 'stale');
+console.log('metar_state live-vs-index OK');
+assert.strictEqual(W.metarState(null, { metarObs: ago(1) }, 'ROTM', NOW).state, 'undetermined');                 // index に観測はあるが天候区分なし＝判定不可
+assert.strictEqual(W.metarState({ metar: [m(16)] }, { metarObs: ago(1) }, 'ROTM', NOW).state, 'undetermined');
+console.log('metar_state index undetermined OK');

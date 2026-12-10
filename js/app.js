@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.114';
+  const APP_VERSION = '1.9.115';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -875,10 +875,12 @@
       const a = airportInfo(icao), p = prof[icao] || idx[icao];
       const lat = p?.lat ?? a?.lat, lon = p?.lon ?? a?.lon;
       if (lat == null || lon == null) continue;
-      const e = liveOn() ? window.FBWxLive.mergedWx(state.pack, icao) : wx[icao], mt = e?.metar?.[0];
+      const e0 = liveOn() ? window.FBWxLive.mergedWx(state.pack, icao) : wx[icao];
       // 選んでいない空港は一覧（index.json）の天候区分だけ（METAR 本文などは選んだ空港の分だけダウンロード）
       // 取得失敗で前回の値（STALE）・観測から12時間超・METAR なしは、古い天候区分の色を付けずグレー
-      const ms = window.FBWx.metarState(e, idx[icao], icao);
+      const ms = window.FBWx.metarState(e0, idx[icao], icao);
+      // v1.9.115 index.json の方が新しくてそちらで判定したときは、古い LIVE の METAR 本文は出さない（色と本文を食い違わせない）
+      const e = ms.fromIndex ? null : e0, mt = e?.metar?.[0];
       const cat = ms.state === 'ok' ? ms.cat : null;
       list.push({ icao, lat, lon, cat, wxState: ms.state, sel: sel.includes(icao), duty: dutyIcaos.has(icao), name: apName(icao), codes: apCodes(icao),
         popupHtml: () => {
