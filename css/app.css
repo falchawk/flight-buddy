@@ -1217,3 +1217,23 @@ label.block{margin-top:14px}
 
 /* BRIEF：縦向き・スマホでは段の包みは見た目に影響しない */
 .brief-text>.brief-col,.brief-text .brief-sec{display:contents}
+
+/* v1.9.113 各タブの見出し：文字の大きさ 30px はそのまま、上下の余白だけを詰める（龍斗さん選択「案2」 12/10）。
+   ・見出しの上マージン 6→2px、見出しの下マージン 10→4px
+   ・見出しのすぐ下の中身（WX はサブタブ、DUTY は日付の入力欄など）の上マージンも 4px に。縦向きでは上下の余白が重なって大きい方が使われるので、ここも詰めないと下の余白が縮まない
+   ・本文の上の余白：iPad 縦 20→16px、横向き iPad 18→14px。スマホ（760px 未満）は今の 14px のまま
+   WX は見出しと #chart-cats の間に隠れた #charts-meta があることがあるので、#chart-cats は id で直接指定する */
+.tab-panel{--h2-below:4px}
+@media (min-width:760px){.tab-panel{padding-top:16px}}
+.tab-panel>h2{margin-top:2px;margin-bottom:var(--h2-below)}
+.tab-panel>h2+*:not([hidden]),.tab-panel>h2+[hidden]+*{margin-top:var(--h2-below)}
+#chart-cats.chips-wrap{margin-top:var(--h2-below)}
+@media (orientation:landscape) and (min-width:1000px){
+  .tab-panel{padding-top:14px}
+  #tab-wx.wx-side>h2{margin-bottom:var(--h2-below)}
+  #tab-wx.wx-side>#chart-cats{margin-top:0}
+}
+
+/* v1.9.113 一番上のバー：高さ 48→46px、右の印3つ（PACK・WX・NET）の間 2→1px（龍斗さん選択「案1」 12/10）。文字・マーク・SYNC ボタンの大きさは変更なし */
+:root{--header-h:46px}
+.header-pills{gap:1px}
