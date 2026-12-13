@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.118';
+  const APP_VERSION = '1.9.119';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -986,13 +986,17 @@
       applyFlightsDate(v, true);
     };
     $('fl-search').oninput = () => renderFlights();
+    window.matchMedia('(orientation:landscape) and (min-width:1000px)').addEventListener('change', () => renderFlights());   // v1.9.119 横向き iPad と縦向きで説明の置き場所が違うため
     scheduleFlightsDateRollover();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncFlightsDate(); });
     window.addEventListener('pageshow', () => syncFlightsDate());
   }
   function renderFlights() {
     const d = state.pack?.flights, res = $('fl-results'), cbar = $('fl-carriers');
-    if (!d || !d.rows) { res.innerHTML = '<p class="hint">パックに時刻表がありません（次回の自動更新で入ります）。</p>'; cbar.innerHTML = ''; $('fl-status').innerHTML = ''; return; }
+    // v1.9.119 件数・「見つかりません」などの説明と Google で検索は #fl-meta（横向き iPad では左の列。右の列は検索結果の一覧だけ）。縦向き・スマホでは今までと同じ位置に見える
+    const meta = $('fl-meta'), notes = $('fl-notes'), landFl = window.matchMedia('(orientation:landscape) and (min-width:1000px)').matches;
+    meta.innerHTML = ''; notes.innerHTML = '';
+    if (!d || !d.rows) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">パックに時刻表がありません（次回の自動更新で入ります）。</p>'; cbar.innerHTML = ''; $('fl-status').innerHTML = ''; return; }
     const have = (d.carriers || []).filter((c) => c.count > 0);
     cbar.innerHTML = '';
     { const a = chip('ALL', fl.carrier === 'ALL', () => { fl.carrier = 'ALL'; renderFlights(); }); a.classList.add('al-all'); cbar.appendChild(a); }
@@ -1002,9 +1006,9 @@
     // 収録状況
     $('fl-status').innerHTML = `<p class="hint">時刻表の取得 ${esc(fmtJst(d.fetchedAt))}（${esc(ageText(d.fetchedAt))}。1日1回・4時台 JST に全ソースを取得）・ ${d.rows.length}行。${esc(d.note || '')}</p><table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし（今後対応）') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>
       ${d.operators ? `<p class="hint">ODPTで運航会社が分かる便：${Object.entries(d.operators).map(([k, v]) => `${esc(k)} ${v}`).join(' ・ ')}</p>` : ''}`;
-    if (!q.trim()) { res.innerHTML = `<p class="hint">便名を入力してください。収録 ${have.map((c) => c.code).join(' ')}</p>`; return; }
+    if (!q.trim()) { res.innerHTML = ''; meta.innerHTML = `<p class="hint">便名を入力してください。収録 ${have.map((c) => c.code).join(' ')}</p>`; return; }
     const r = window.FBFlights.search(d, q, { carrier: fl.carrier, date: fl.date });
-    if (r.query?.bad) { res.innerHTML = '<p class="hint">便名の形が読み取れません（例：NH774 / 774）。</p>'; return; }
+    if (r.query?.bad) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">便名の形が読み取れません（例：NH774 / 774）。</p>'; return; }
     const MAX = 80;
     const rows = r.results.slice(0, MAX).map((x) => {
       const [num, dep, arr, std, sta, type, days, from, to, src, op, cs, note] = x;
@@ -1015,18 +1019,23 @@
         ${on ? '' : `<span class="badge na">${src === 'board' ? '発着案内に無い日' : 'この日は運航なし'}</span>`}${src === 'rararakt' ? '<span class="badge stale">rararakt</span>' : ''}</div>
         <div class="hint">${esc(A.name)} → ${esc(B.name)}${type ? ` ・ 機材 ${esc(type)}` : ''} ・ ${esc(window.FBFlights.daysText(days))}${from || to ? ` ・ ${esc((from || '').slice(5))}〜${esc((to || '').slice(5))}` : ''}${op && op !== 'JAL' && op !== 'ANA' ? ` ・ 運航 ${esc(op)}` : ''}${cs ? ` ・ 共同 ${esc(cs.split(' ').slice(0, 4).join(' '))}${cs.split(' ').length > 4 ? '…' : ''}` : ''}${note ? ` ・ ${esc(note)}` : ''} ・ ${esc(SRC_JA[src] || src)}</div></li>`;
     });
-    let html = rows.length ? `<p class="hint">${r.results.length}件${r.results.length > MAX ? `（先頭${MAX}件）` : ''} ・ 時刻は現地時刻（時刻表）</p><ul class="flight-list">${rows.join('')}</ul>` : '<p class="hint">パックの時刻表に見つかりません。</p>';
+    let html = rows.length ? `<ul class="flight-list">${rows.join('')}</ul>` : '';
+    meta.innerHTML = rows.length ? `<p class="hint">${r.results.length}件${r.results.length > MAX ? `（先頭${MAX}件）` : ''} ・ 時刻は現地時刻（時刻表）</p>` : '<p class="hint">パックの時刻表に見つかりません。</p>';
+    let noteHtml = '';
     if (!rows.length || r.query?.carrier || r.results.every((x) => x[9] === 'rararakt')) {
       const code = r.query?.carrier ? r.query.carrier + r.query.number : (r.results[0] ? r.results[0][0] : null);
       if (!rows.length) {
         const cinfo = (d.carriers || []).find((c) => c.iata2 === r.query?.carrier);
-        if (cinfo && !cinfo.count) html += `<p class="hint"><span class="badge na">未収録</span> ${esc(cinfo.name)} の時刻表はまだパックに入っていません。</p>`;
+        if (cinfo && !cinfo.count) noteHtml += `<p class="hint"><span class="badge na">未収録</span> ${esc(cinfo.name)} の時刻表はまだパックに入っていません。</p>`;
       }
       const onlyRara = rows.length && r.results.every((x) => x[9] === 'rararakt');
-      if (code && (!rows.length || onlyRara)) html += (onlyRara ? '<p class="hint">この便は rararakt にしかありません。Google でも確認できます。</p>' : '') + (navigator.onLine
+      if (code && (!rows.length || onlyRara)) noteHtml += (onlyRara ? '<p class="hint">この便は rararakt にしかありません。Google でも確認できます。</p>' : '') + (navigator.onLine
         ? `<p><a class="btn" href="https://www.google.com/search?q=${encodeURIComponent(code + ' フライト 運航状況')}" target="_blank" rel="noopener">Google で検索</a></p><p class="hint">外部サイト（オンライン時のみ）。</p>`
         : '<p class="hint">オフラインのため外部サイトでの確認はできません。</p>');
     }
+    // 一覧があるときは、一覧のあとの説明は縦向き・スマホでは今までどおり一覧の下、横向き iPad では左の列（#fl-notes）。一覧が無いときは説明だけなので #fl-meta に入れる
+    if (rows.length && !landFl) html += noteHtml; else meta.innerHTML += noteHtml;
+    if (rows.length && landFl) notes.innerHTML = noteHtml;
     res.innerHTML = html;
   }
 
@@ -1264,6 +1273,7 @@
     $('duty-add').onclick = add;
     $('duty-flight').onkeydown = (e) => { if (e.key === 'Enter') add(); };
     renderDuty();
+    window.matchMedia(DUTY_LAND_MQ).addEventListener('change', () => renderDuty());   // v1.9.119 回転で左右の分け方が変わるため
   }
   // anchor＝その時刻の UTC epoch（js/duty-time.js で各空港の現地時刻から換算。夏時間も考慮）。換算できない空港は強調なし
   function tafWindow(icao, anchor, hhmm, label) {
@@ -1276,12 +1286,19 @@
     const wi = Number.isFinite(anchor) ? { startEpoch: anchor - buf * 3600000, endEpoch: anchor + buf * 3600000, anchorEpoch: anchor } : null;
     return head + (e.taf ? `<div class="raw">${window.FBWx.tafLinesWithWindow(e.taf.raw, wi, icao)}</div>` : naBox('TAF なし')) + (e.metar?.[0] ? `<div class="raw">${window.FBWx.highlight(e.metar[0].raw, icao)}</div>` : '');
   }
-  function dutyLeg(f) {
+  const DUTY_LAND_MQ = '(orientation:landscape) and (min-width:1000px)';
+  // split＝true（横向き iPad v1.9.119）：一覧には区間だけ、出発・到着の TAF・METAR は right に分けて返す
+  function dutyLeg(f, split, right) {
     const d = state.pack?.flights;
     if (!d?.rows) return '<span class="duty-leg hint">パックに時刻表がありません</span>';
     const r = window.FBFlights.search(d, f, { exact: true, date: state.duty.date || todayJst() }).results.filter((x) => window.FBFlights.operatesOn(x, state.duty.date || todayJst()));
     if (!r.length) return '<span class="duty-leg hint">この日の時刻表に見つかりません（FLIGHTS で確認）</span>';
-    return r.slice(0, 2).map((x) => `<span class="duty-leg">${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${((ep) => tafWindow(x[1], ep.dep, x[3], '出発') + tafWindow(x[2], ep.arr, x[4], '到着'))(window.FBDutyTime.legEpochs(state.duty.date || todayJst(), x[1], x[2], x[3], x[4], window.FBAirportTz.tzOf))}</span>`).join('');
+    return r.slice(0, 2).map((x) => {
+      const route = `${esc(apShort(x[1]).iata)} ${esc(x[3] || '--:--')} → ${esc(apShort(x[2]).iata)} ${esc(x[4] || '--:--')}`;
+      const wx = ((ep) => tafWindow(x[1], ep.dep, x[3], '出発') + tafWindow(x[2], ep.arr, x[4], '到着'))(window.FBDutyTime.legEpochs(state.duty.date || todayJst(), x[1], x[2], x[3], x[4], window.FBAirportTz.tzOf));
+      if (split) right.push(`<section class="duty-wx"><div class="duty-wx-h"><b>${esc(f)}</b><span>${route}</span></div>${wx}</section>`);
+      return `<span class="duty-leg">${route}${x[5] ? ` ・ ${esc(x[5])}` : ''} <span class="hint">${esc(SRC_JA[x[9]] || x[9])}</span>${split ? '' : wx}</span>`;
+    }).join('');
   }
   function renderDuty() {
     const srcEl = $('duty-src');
@@ -1292,14 +1309,17 @@
       srcEl.title = dd ? `自動入力用の便：${dd.date}（${dd.flights?.length || 0}便）` : '';
     }
     const ul = $('duty-list'); ul.innerHTML = '';
+    // v1.9.119 横向き iPad：左の列は一覧（区間まで）、右の列は便ごとの出発・到着の TAF・METAR（一覧と同じ順）
+    const split = window.matchMedia(DUTY_LAND_MQ).matches, right = [], wxEl = $('duty-wx');
     if (!state.duty.flights.length) ul.innerHTML = '<li class="hint">便が登録されていません</li>';
     state.duty.flights.forEach((f, i) => {
       const li = document.createElement('li');
-      li.innerHTML = `<span><strong>${esc(f)}</strong>${dutyLeg(f)}</span><button class="btn btn-danger">削除</button>`;
+      li.innerHTML = `<span><strong>${esc(f)}</strong>${dutyLeg(f, split, right)}</span><button class="btn btn-danger">削除</button>`;
       li.querySelector('button').onclick = () => { state.duty.flights.splice(i, 1); markDutyManual(); saveDuty(); renderDuty(); renderMap(); };
       ul.appendChild(li);
     });
     const pd = state.pack?.manifest?.duty;
+    if (wxEl) wxEl.innerHTML = split ? right.join('') : '';
     $('duty-pack').innerHTML = pd ? `ボットのパックのDUTY：${esc(pd.date || '')} ${esc((pd.flights || []).join(', '))}${pd.note ? ` ／ ${esc(pd.note)}` : ''}` : '';
   }
 

@@ -459,6 +459,24 @@ label.block{margin-top:14px}
 .fl-route{font-variant-numeric:tabular-nums}
 .fl-off{opacity:.55}
 #fl-search{width:100%;margin:8px 0}
+/* v1.9.119 FLIGHTS：便名の入力を一番上（会社の選択より上）にして一番大きく。DATE は会社の選択より下にして小さく（龍斗さん依頼 12/10・12/13） */
+#tab-flights #fl-search{font-size:22px;font-weight:600;padding:14px 16px;border:2px solid var(--accent);margin:8px 0 4px;box-shadow:0 0 0 3px var(--accent-soft)}
+#tab-flights .row label{font-size:11px}
+#tab-flights #fl-date{font-size:13px;padding:5px 8px}
+#fl-meta:empty,#fl-notes:empty{display:none}
+/* v1.9.119 DUTY：縦向き・スマホは左の列の入れ物を無くして今までどおり。右の列用の #duty-wx は横向き iPad だけ */
+#tab-duty>.duty-left{display:contents}
+#duty-wx{display:none}
+.duty-wx{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 16px 14px;margin:0 0 14px}
+.duty-wx:first-child{margin-top:8px}
+.duty-wx-h{font-size:15px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.duty-wx-h b{font-family:ui-monospace,"SF Mono",Menlo,monospace;color:var(--accent)}
+.duty-wx>.sub-label{margin-top:8px}
+/* 縦向き・スマホ：左の列の入れ物は無くしたものとして並べ、収録状況だけ検索結果の後ろ（今までと同じ位置）へ */
+#tab-flights.active{display:flex;flex-direction:column}
+#tab-flights>.fl-left{display:contents}
+#tab-flights #fl-status-box{order:1}
+#fl-meta>.hint:first-child{margin-top:8px}
 #fl-status-box{margin-top:14px;padding:12px 14px}
 #fl-status-box summary{cursor:pointer;font-weight:600}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;margin-top:8px;border:.5px solid var(--line);border-radius:var(--radius-sm);overflow:hidden}
@@ -1123,27 +1141,17 @@ label.block{margin-top:14px}
   .l2-airport #airport-list>.card>*{break-inside:avoid}
   .l2-airport #airport-list>.card>.card-title,.l2-airport #airport-list>.card>.lost-comm-details{column-span:all}
   .l2-airport #airport-list>.card>.ap-col-start{break-before:column}
-  .l2-duty #tab-duty>#duty-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;background:none;border:none;box-shadow:none;overflow:visible;align-items:start}
-  .l2-duty #tab-duty>#duty-list>li{background:var(--bg-card);border:.5px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
-  .l2-duty #tab-duty>#duty-list>li+li::before{display:none}
-  /* DUTY：試作と同じく入力欄は上のまま（日付・BUFFER｜便の追加 を横に2つ）、その下に便の一覧を2列 */
-  .l2-duty #tab-duty.active{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px;align-content:start;align-items:end;
-    grid-template-areas:"h h" "r1 r2" "hint hint" "list list" "pack pack" "p2 p2"}
-  .l2-duty #tab-duty>h2{grid-area:h}
-  .l2-duty #tab-duty>.row:nth-of-type(1){grid-area:r1}
-  .l2-duty #tab-duty>.row:nth-of-type(2){grid-area:r2}
-  .l2-duty #tab-duty>p.hint:nth-of-type(1){grid-area:hint}
-  .l2-duty #tab-duty>#duty-list{grid-area:list}
-  .l2-duty #tab-duty>#duty-pack{grid-area:pack}
-  .l2-duty #tab-duty>p.hint:last-child{grid-area:p2}
-  .l2-flights #tab-flights.active{display:grid;grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start;grid-template-areas:"h results" "hint results" "row results" "car results" "search results" "status results";grid-template-rows:auto auto auto auto auto 1fr}
-  .l2-flights #tab-flights>h2{grid-area:h}
-  .l2-flights #tab-flights>p.hint{grid-area:hint}
-  .l2-flights #tab-flights>.row{grid-area:row}
-  .l2-flights #tab-flights>#fl-carriers{grid-area:car}
-  .l2-flights #tab-flights>#fl-search{grid-area:search;width:100%}
+  /* v1.9.119 DUTY 横向き：左の列（.duty-left、400px、スクロールしても残る）に見出し・DATE・BUFFER・便の追加・登録した便の一覧・説明。右の列は便ごとの出発・到着の TAF・METAR だけ（龍斗さん承認 12/13） */
+  .l2-duty #tab-duty.active{display:grid;grid-template-columns:400px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start}
+  .l2-duty #tab-duty>.duty-left{display:block;grid-column:1;min-width:0;position:sticky;top:0}
+  .l2-duty #tab-duty>#duty-wx{display:block;grid-column:2;min-width:0}
+  .l2-duty #tab-duty .duty-left>#duty-list>li{align-items:flex-start}
+  /* v1.9.119 FLIGHTS 横向き：左の列（.fl-left）に見出し・説明・便名の入力・会社・DATE・件数などの説明・収録状況。右の列は検索結果の一覧だけ。左の列はスクロールしても残る */
+  .l2-flights #tab-flights.active{display:grid;grid-template-columns:340px minmax(0,1fr);column-gap:24px;align-content:start;align-items:start;grid-template-areas:"left results"}
+  .l2-flights #tab-flights>.fl-left{display:block;grid-area:left;min-width:0;position:sticky;top:0}
+  .l2-flights #tab-flights #fl-status-box{order:0}
   .l2-flights #tab-flights>#fl-results{grid-area:results;min-width:0}
-  .l2-flights #tab-flights>#fl-status-box{grid-area:status}
+  .l2-flights #tab-flights>#fl-results>.flight-list:first-child{margin-top:4px}
   /* NOTAM 空域：左に地図、右に一覧 */
   #notam-area:not([hidden]){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:20px;align-items:start;grid-template-areas:"meta meta" "cats cats" "map list" "legend list";grid-template-rows:auto auto auto 1fr}
   #area-meta{grid-area:meta}

@@ -131,15 +131,19 @@
     </section>
 
     <section id="tab-flights" class="tab-panel">
+      <div class="fl-left">
       <h2>FLIGHTS</h2>
       <p class="hint">便名を検索できます。</p>
+      <input id="fl-search" type="search" inputmode="text" placeholder="便名または数字" autocomplete="off" />
+      <nav id="fl-carriers" class="chips chips-sub"></nav>
       <div class="row">
         <label>DATE <input type="date" id="fl-date" autocomplete="off" /></label>
       </div>
-      <nav id="fl-carriers" class="chips chips-sub"></nav>
-      <input id="fl-search" type="search" inputmode="text" placeholder="便名または数字" autocomplete="off" />
-      <div id="fl-results"></div>
+      <div id="fl-meta"></div>
+      <div id="fl-notes"></div>
       <details id="fl-status-box" class="card"><summary>収録状況（会社別）</summary><div id="fl-status"></div></details>
+      </div>
+      <div id="fl-results"></div>
     </section>
 
     <section id="tab-notam" class="tab-panel">
@@ -179,6 +183,7 @@
     </section>
 
     <section id="tab-duty" class="tab-panel">
+      <div class="duty-left">
       <h2>DUTY <span id="duty-src" class="duty-src"></span></h2>
       <div class="row">
         <label>DATE <input type="date" id="duty-date" /></label>
@@ -195,6 +200,8 @@
       <ul id="duty-list" class="duty-list"></ul>
       <div id="duty-pack" class="hint"></div>
       <p class="hint">DUTYはこの端末内にだけ保存されます。ボットに渡したい時はチャットで伝えてください。</p>
+      </div>
+      <div id="duty-wx"></div>
     </section>
 
     <section id="tab-tas" class="tab-panel">
