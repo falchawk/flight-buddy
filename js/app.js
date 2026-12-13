@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.119';
+  const APP_VERSION = '1.9.120';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1446,10 +1446,11 @@
       if (state.pack === p && p.imageState.sig !== before) { renderCharts(); renderStatus(); }
     } catch (err) { console.warn(err); } finally { chartRedrawing = false; }
   }
+  // v1.9.120 戻り値はこの画像取得が終わる（成功・失敗・中断）まで待つ Promise。SYNC ボタンの回転を画像の終わりまで続けるのに使う
   function startImages(m) {
-    if (!window.FBPack.downloadImages) return;
+    if (!window.FBPack.downloadImages) return Promise.resolve();
     const cur = state.imgJob;
-    if (cur && cur.running) { if (cur.packId === m.packId) return; cur.abort(); }
+    if (cur && cur.running) { if (cur.packId === m.packId) return cur.settled || Promise.resolve(); cur.abort(); }
     const job = { packId: m.packId, running: true, text: '', error: null, abort: () => {} };
     state.imgJob = job;
     const h = window.FBPack.downloadImages(m, wantedAirports(), {
@@ -1458,7 +1459,7 @@
     });
     job.abort = h.abort;
     renderStatus();
-    h.promise.then(async (r) => {
+    job.settled = h.promise.then(async (r) => {
       job.running = false;
       await redrawCharts(m.packId);
       renderStatus(); renderPackInfo();
@@ -1471,6 +1472,26 @@
       await redrawCharts(m.packId);
       renderStatus(); renderPackInfo();
       autoSync.noteFailure();
+    });
+    return job.settled;
+  }
+  // v1.9.120 SYNC ボタンの回転：図の画像の取得が終わるまで待つ。失敗・中断でも終わる。
+  // 進み具合（取得できた数）が IMG_SPIN_STALL_MS のあいだ一度も変わらなければ待ちをやめる（取得そのものは続く）。全体でも IMG_SPIN_MAX_MS で打ち切る
+  const IMG_SPIN_STALL_MS = 3 * 60 * 1000;
+  const IMG_SPIN_MAX_MS = 30 * 60 * 1000;
+  function waitImagesForSpin(job, p) {
+    if (!p) return Promise.resolve();
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      let lastText = job ? job.text : '', lastMove = t0, timer = null, done = false;
+      const finish = () => { if (done) return; done = true; clearInterval(timer); resolve(); };
+      Promise.resolve(p).then(finish, finish);
+      timer = setInterval(() => {
+        const now = Date.now();
+        if (!job || !job.running) return finish();
+        if (job.text !== lastText) { lastText = job.text; lastMove = now; }
+        if (now - lastMove >= IMG_SPIN_STALL_MS || now - t0 >= IMG_SPIN_MAX_MS) finish();
+      }, 1000);
     });
   }
   // 空港の選択・DUTY を変えた時：今のパックに足りない空港の分だけ取る（オフラインなら次にオンラインになった時）
@@ -1519,7 +1540,12 @@
       if (!v2.coreOk) { await window.FBPack.downloadCore(m, prog, wantedAirports()); state.downloading = null; await showPack(m.packId); }
       state.packSource = 'latest';
       renderStatus();
-      if (!v2.ok || force) startImages(m);
+      if (!v2.ok || force) {
+        const ip = startImages(m);
+        const job = state.imgJob;
+        // v1.9.120 テキスト（コア）が終わっても、図の画像の取得が終わるまでは回転を止めない
+        if (job && job.running && job.packId === m.packId) await waitImagesForSpin(job, ip);
+      }
     } catch (e) {
       state.downloading = null;
       state.remoteError = navigator.onLine ? (e.name === 'AbortError' ? 'タイムアウト' : e.message) : 'オフライン';
