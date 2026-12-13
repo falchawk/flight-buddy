@@ -1,12 +1,12 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.117';
+  const APP_VERSION = '1.9.118';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
   const LS = { areaHide: 'fb.areaHide', notamMode: 'fb.notamMode', airports: 'fb.airports', duty: 'fb.duty', tab: 'fb.tab', notamH: 'fb.notamHours', viewPack: 'fb.viewPack', chartSel: 'fb.chartSel', theme: 'fb.theme', notamAp: 'fb.notamAp', airportAp: 'fb.airportAp' };
-  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
-  const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const lsGet = (k, d) => { try { if (window.FBSel?.has(k)) { const v = window.FBSel.get(k); return v === undefined ? d : v; } const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const lsSet = (k, v) => { if (window.FBSel?.has(k)) return window.FBSel.set(k, v); return localStorage.setItem(k, JSON.stringify(v)); };
   // v1.9.94 横向きの iPad で左右2列にする画面（WX の図・WIND・NOTAM 空域・WX AIRPORT は常に2列）。
   // 以下はまだ決めていないので false（レールだけ）。true にすると css の .l2-<名前> の2列が効く
   const LAND_2COL = { airport: true, alttrend: false, duty: true, flights: true };
@@ -218,6 +218,15 @@
   })();
 
   // ---------------------------------------------------------------- tabs
+  // v1.9.117 選択の保存が 12 時間を過ぎていたら、読み込み直して各画面の初期値に戻す（DUTY・SETTINGS の空港などは保存されたまま）。
+  // 確認するのは、アプリを前面に戻したとき・タブを切り替えたとき・NOTAM の表示を切り替えたとき。入力中の画面を途中で読み込み直さないよう、それ以外では確認しない。
+  function checkSelExpiry() {
+    try { if (window.FBSel?.purgeExpired()) { location.reload(); return true; } } catch (e) { /* ignore */ }
+    return false;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSelExpiry(); });
+  window.addEventListener('pageshow', () => checkSelExpiry());
+
   function setupTabs() {
     const btns = document.querySelectorAll('.tab-btn');
     const go = (tab) => {
@@ -232,7 +241,7 @@
       if (tab === 'wx') setTimeout(() => { try { layoutBriefCols(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'airport') setTimeout(() => { try { const c = document.querySelector('#airport-list > .card'); if (c) splitAirportCard(c); } catch (e) { console.warn(e); } }, 0);
     };
-    btns.forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
+    btns.forEach((b) => b.addEventListener('click', () => { if (!checkSelExpiry()) go(b.dataset.tab); }));
     let t0 = lsGet(LS.tab, 'map');
     if (t0 === 'charts') t0 = 'wx'; // 旧版（v1.2）のCHARTSタブは WX に統合
     if (t0 === 'brief') { t0 = 'wx'; chartSel.cat = 'brief'; saveSel(); } // BRIEF は WX の最初のサブタブに移動（保存済みのタブが BRIEF なら WX → BRIEF を開く）
@@ -404,7 +413,7 @@
   }
 
   // ---------------------------------------------------------------- CHARTS（旧 Flight Buddy の8分類）
-  const chartSel = lsGet(LS.chartSel, { cat: null, item: {}, variant: {}, group: {} });
+  let chartSel = lsGet(LS.chartSel, { cat: null, item: {}, variant: {}, group: {} });
   const frameIdx = {}; // `${cat}/${item}/${variant}` -> index（パック切替でリセット）
   const radarSelTime = {}; // nowcast/thunder: 地域を切り替えても同じ有効時刻を保つ
   let chartsPackId = null;

@@ -8,8 +8,8 @@
     { id: 'japan-sea', label: 'JAPAN SEA', note: 'domestic flights cruising over the Sea of Japan' },
   ];
   const WINDOWS = ['1h', '2h', '3h'];
-  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
-  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
+  const lsGet = (k, d) => { try { if (global.FBSel?.has(k)) { const v = global.FBSel.get(k); return v === undefined ? d : v; } const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const lsSet = (k, v) => { try { if (global.FBSel?.has(k)) global.FBSel.set(k, v); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
   const jst = (iso) => {
     if (!iso) return '--';
     const d = new Date(new Date(iso).getTime() + 9 * 3600000).toISOString();

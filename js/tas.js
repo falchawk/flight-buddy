@@ -51,10 +51,10 @@
   // IAS グループと MACH グループの左右の入れ替え（⇄）。選んだ並びは localStorage に保存する
   const SWAP_KEY = 'fb.tasSwapGroups';
   function readSwap() {
-    try { return typeof localStorage !== 'undefined' && localStorage.getItem(SWAP_KEY) === '1'; } catch (e) { return false; }
+    try { if (typeof window !== 'undefined' && window.FBSel) return window.FBSel.get(SWAP_KEY) === '1'; return typeof localStorage !== 'undefined' && localStorage.getItem(SWAP_KEY) === '1'; } catch (e) { return false; }
   }
   function saveSwap(v) {
-    try { if (typeof localStorage !== 'undefined') localStorage.setItem(SWAP_KEY, v ? '1' : '0'); } catch (e) { /* 保存できない環境では今回だけ */ }
+    try { if (typeof window !== 'undefined' && window.FBSel) window.FBSel.set(SWAP_KEY, v ? '1' : '0'); else if (typeof localStorage !== 'undefined') localStorage.setItem(SWAP_KEY, v ? '1' : '0'); } catch (e) { /* 保存できない環境では今回だけ */ }
   }
   const state = { dT: 0, sel: null, swap: readSwap() };
   const NOTE_ISA = '気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）';

@@ -174,12 +174,25 @@
 
   // ---------------------------------------------------------------- 状態
   const LSK = 'fb.wind';
-  const lsGet = () => { try { return JSON.parse(localStorage.getItem(LSK) || '{}'); } catch { return {}; } };
+  // v1.9.117 選択の保存は 12 時間で期限切れ（js/sel-store.js）。期限切れなら {} ＝ 既定（NEO・離陸）
+  let windExpired = false;
+  const lsGet = () => {
+    try {
+      if (!window.FBSel) return JSON.parse(localStorage.getItem(LSK) || '{}');
+      const v = window.FBSel.get(LSK);
+      if (v && typeof v === 'object') return v;
+      // 期限切れ（保存はあるのに読めない）：手で入れた風（入力したデータ）だけは 12 時間の期限の対象外として残す
+      const m = JSON.parse(localStorage.getItem('fb.windManual') || 'null');
+      if (m?.src === 'manual') windExpired = m;
+      return {};
+    } catch { return {}; }
+  };
   const st = Object.assign({ icao: null, rwy: null, pilot: 'cap', type: 'neo', phase: 'TO', rwycc: 6, appr: 'none', autoland: false, wind: null, qrLayout: 'list', qrSpan: 30 }, lsGet());
+  if (windExpired) st.wind = windExpired;
   if (!['cap', 'fo'].includes(st.pilot)) st.pilot = 'cap'; // 旧版で保存された選択肢は機長操縦に戻す
   if (!['list', 'grid'].includes(st.qrLayout)) st.qrLayout = 'list';
   if (![20, 30, 40, '20', '30', '40'].includes(st.qrSpan)) st.qrSpan = 30;
-  const save = () => { try { localStorage.setItem(LSK, JSON.stringify(st)); } catch { /* ignore */ } };
+  const save = () => { try { if (window.FBSel) window.FBSel.set(LSK, st); else localStorage.setItem(LSK, JSON.stringify(st)); } catch { /* ignore */ } };
   let ctxFn = () => ({ airports: [] });
 
   // ---------------------------------------------------------------- 評価

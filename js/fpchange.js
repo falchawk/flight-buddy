@@ -259,11 +259,11 @@
       if (!panes[k]) k = 'list';
       nav.querySelectorAll('.chip').forEach((b) => b.classList.toggle('active', b.dataset.sub === k));
       Object.entries(panes).forEach(([key, el]) => { if (el) el.hidden = key !== k; });
-      try { global.localStorage.setItem(LS_SUB, k); } catch (e) { /* ignore */ }
+      try { if (global.FBSel) global.FBSel.set(LS_SUB, k); else global.localStorage.setItem(LS_SUB, k); } catch (e) { /* ignore */ }
     };
     nav.addEventListener('click', (ev) => { const b = ev.target.closest('.chip'); if (b) go(b.dataset.sub); });
     let k0 = 'list';
-    try { k0 = global.localStorage.getItem(LS_SUB) || 'list'; } catch (e) { /* ignore */ }
+    try { k0 = (global.FBSel ? global.FBSel.get(LS_SUB) : global.localStorage.getItem(LS_SUB)) || 'list'; } catch (e) { /* ignore */ }
     go(k0);
   }
 

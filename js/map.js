@@ -113,8 +113,8 @@
     apLayer = L.layerGroup().addTo(map);
     L.marker(KASHIMA, { icon: L.divIcon({ className: 'fb-kashima', html: EMBLEM, iconSize: [14, 14], iconAnchor: [7, 7] }) }).addTo(map).bindPopup('KASHIMA');
     control('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>', '現在地', 'fb-locate', () => locate(true)).addTo(map);
-    control('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>', '背景タイル（オンライン）', 'fb-tiles-btn', () => { tilesWanted = !tilesWanted; try { localStorage.setItem('fb.mapTiles', JSON.stringify(tilesWanted)); } catch (e) { /* */ } syncTiles(); }).addTo(map);
-    try { const v = JSON.parse(localStorage.getItem('fb.mapTiles')); if (v === false) tilesWanted = false; } catch (e) { /* */ }
+    control('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>', '背景タイル（オンライン）', 'fb-tiles-btn', () => { tilesWanted = !tilesWanted; try { if (window.FBSel) window.FBSel.set('fb.mapTiles', tilesWanted); else localStorage.setItem('fb.mapTiles', JSON.stringify(tilesWanted)); } catch (e) { /* */ } syncTiles(); }).addTo(map);
+    try { const v = window.FBSel ? window.FBSel.get('fb.mapTiles') : JSON.parse(localStorage.getItem('fb.mapTiles')); if (v === false) tilesWanted = false; } catch (e) { /* */ }
     map.on('moveend zoomend', updateGraticule);
     window.addEventListener('resize', () => { map.invalidateSize(); updateGraticule(); });
     window.addEventListener('online', syncTiles); window.addEventListener('offline', syncTiles);
