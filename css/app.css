@@ -1244,3 +1244,14 @@ label.block{margin-top:14px}
 #tab-wx #chart-variants .vchips.rgn-grid .chip{padding:5px 2px;min-width:0;white-space:nowrap;letter-spacing:-.02em}
 @media (max-width:600px){ #tab-wx #chart-variants .vchips.rgn-grid{grid-template-columns:repeat(4,minmax(0,1fr))} }
 @media (orientation:landscape) and (min-width:1000px){ #tab-wx.wx-side #chart-variants .vchips.rgn-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+
+/* v1.9.116 パックの行（「パック 12/13 … 最新・保存済み」）：試作「案3」を元に文字だけ 1px 小さくし、全機種でほぼ同じ比率にする（龍斗さん 12/13）。
+   iPad（760px 以上）：案3＝文字 14→11px・行の高さ 1.5→1.2・上下の余白 8→3px。ここでは文字だけ 11→10px（行の高さ 38→19px）
+   スマホ（760px 未満）：今は文字 12px・上下の余白 6px・行の高さ 30px。iPad と同じ比率で 文字 12→8.5px・行の高さ 1.2・上下の余白 6→2px（行の高さ 30→約15px）
+   左右の余白と文言は変えない */
+.status-bar{font-size:8.5px;padding-top:2px;padding-bottom:2px}
+#status-text{line-height:1.2}
+@media (min-width:760px){
+  .status-bar{font-size:10px;padding-top:3px;padding-bottom:3px}
+  #status-text{line-height:1.2}
+}
