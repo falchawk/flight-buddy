@@ -79,8 +79,8 @@
   // 選択：出発/到着の定刻・遅れ、遅れた理由、英語で言う理由、言語、時間帯、定刻到着の言い方（①/①'）、富士山の今/もう少し、速く飛ぶ文、入れる部分、場面、入力欄の開閉。
   // 入力：航空会社・副操縦士の名前・到着空港・巡航高度・上空・時刻・遅れ（分）・富士山までの分は残す。
   const PA_KEY = 'fb.pa', PA_T = 'fb.paSelT';
-  const PA_SEL = ['dep', 'arr', 'depReason', 'arrReason', 'enReasonFrom', 'lang', 'scene', 'greet', 'arrStyle', 'fujiMode', 'fast', 'parts', 'open'];
-  const PA_TEXT = ['airline', 'fo', 'dest', 'alt', 'pos1', 'pos2', 'descIn1', 'descH1', 'descM1', 'descIn2', 'descH2', 'descM2', 'arrH', 'arrM', 'lateMin', 'fujiMin'];
+  const PA_SEL = ['dep', 'arr', 'depReason', 'arrReason', 'enReasonFrom', 'lang', 'scene', 'greet', 'arrStyle', 'fujiMode', 'fast', 'parts', 'open', 'wxIcao', 'wxGust'];
+  const PA_TEXT = ['airline', 'fo', 'dest', 'alt', 'pos1', 'pos2', 'descIn1', 'descH1', 'descM1', 'descIn2', 'descH2', 'descM2', 'arrH', 'arrM', 'lateMin', 'fujiMin', 'wxDir', 'wxMph', 'wxC', 'wxShift'];
   const readJson = (k) => { const s = ls(); try { const r = s && s.getItem(k); return r == null ? undefined : JSON.parse(r); } catch (e) { return undefined; } };
   const selOf = (o) => { const r = {}; for (const k of PA_SEL) if (o && k in o) r[k] = o[k]; return r; };
   // 保存されている PA の状態を返す（期限切れなら選択だけ外して入力だけ残す）。保存が無ければ undefined

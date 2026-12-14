@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.126';
+  const APP_VERSION = '1.9.127';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -238,6 +238,7 @@
       if (tab === 'notam') setTimeout(() => { try { applyNotamMode(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'map') setTimeout(() => { try { renderMap(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'flights') setTimeout(() => { try { syncFlightsDate(); } catch (e) { console.warn(e); } }, 0);
+      if (tab === 'pa') setTimeout(() => { try { renderPa(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'wx') setTimeout(() => { try { layoutBriefCols(); } catch (e) { console.warn(e); } }, 0);
       if (tab === 'airport') setTimeout(() => { try { const c = document.querySelector('#airport-list > .card'); if (c) splitAirportCard(c); } catch (e) { console.warn(e); } }, 0);
     };
@@ -1337,6 +1338,15 @@
     }));
   }
   function renderWind() { try { window.FBWind?.render(); } catch (e) { console.warn(e); } }
+  // PA タブ（英語の目的地の天気）：選んだ空港の METAR／ATIS／TAF を渡す。更新のたびに台本だけ描き直す
+  function setupPa() {
+    if (!window.FBPA || !window.FBPA.setup) return;
+    window.FBPA.setup(() => wantedAirports().map((icao) => {
+      const w = wxOf(icao);
+      return { icao, label: `${icao} ${apName(icao)}`, metar: (w?.metar && w.metar[0]) || null, taf: w?.taf || null, atis: state.pack?.atis?.airports?.[icao] || null };
+    }));
+  }
+  function renderPa() { try { window.FBPA?.refresh?.(); } catch (e) { console.warn(e); } }
   function setupTas() {
     window.FBTas.setup();
     $('tas-kt').oninput = (e) => { const v = parseFloat(e.target.value); $('tas-kmh').value = Number.isFinite(v) ? (v * 1.852).toFixed(1) : ''; };
@@ -1414,12 +1424,12 @@
   let pendingLiveRender = false;
   const applyLiveRender = () => {
     pendingLiveRender = false;
-    try { renderStatus(); renderCharts(); renderMap(); renderDuty(); renderWind(); } catch (err) { console.warn(err); }
+    try { renderStatus(); renderCharts(); renderMap(); renderDuty(); renderWind(); renderPa(); } catch (err) { console.warn(err); }
   };
   function renderAll() {
     const dutyChanged = applyDutyDefault();
     pendingLiveRender = false;
-    renderStatus(); renderMap(); renderCharts(); renderNotam(); renderAirport(); renderDuty(); renderFlights(); renderWind(); renderSwimStatus();
+    renderStatus(); renderMap(); renderCharts(); renderNotam(); renderAirport(); renderDuty(); renderFlights(); renderWind(); renderPa(); renderSwimStatus();
     setupAirportPicker.renderSel && setupAirportPicker.renderSel();
     renderPackInfo();
     if (dutyChanged) ensureAirports();   // 自動入力した便の空港をこの端末にもダウンロード
@@ -1642,7 +1652,7 @@
   async function start() {
     $('app-version').textContent = `App v${APP_VERSION}`;
     try { renderDiag(); window.addEventListener('resize', renderDiag); document.addEventListener('visibilitychange', renderDiag); setTimeout(renderDiag, 1500); setTimeout(renderDiag, 4000); } catch (e) { console.warn(e); }
-    setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { if (window.FBPA) window.FBPA.init(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
+    setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { setupPa(); if (window.FBPA) window.FBPA.init(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
     window.FBViewer.setup();
     $('airport-date').value = state.duty.date || todayJst();
     $('airport-date').onchange = renderAirport;

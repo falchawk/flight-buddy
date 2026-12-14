@@ -43,7 +43,7 @@ assert.strictEqual(S.get('fb.theme', t1 + 12 * H + 1), undefined);
 assert.strictEqual(S.has('fb.theme'), true);
 // PA：選択と入力
 const pa0 = { dep: 'delayed', arr: 'delayed', depReason: 'deice', arrReason: 'atc', enReasonFrom: 'arr', lang: 'en', scene: 'cruise', greet: 'evening', arrStyle: 'near', fujiMode: 'soon', fast: false,
-  parts: { greeting: false }, open: { input: true, parts: true }, airline: 'スターフライヤー', fo: 'Ohashi', dest: 'Fukuoka', alt: '39000', pos1: '富士山', arrH: '12', arrM: '30', lateMin: '20', fujiMin: '5' };
+  parts: { greeting: false }, open: { input: true, parts: true }, airline: 'スターフライヤー', fo: 'Ohashi', dest: 'Fukuoka', alt: '39000', pos1: '富士山', arrH: '12', arrM: '30', lateMin: '20', fujiMin: '5', wxIcao: 'RJTT', wxGust: 'yes', wxDir: 'west', wxMph: '14', wxC: '12', wxShift: 'east' };
 S.paSave(pa0, t1);
 assert.strictEqual(JSON.parse(store['fb.paSelT']), t1);
 // 文章の入力だけでは時刻が延びない
@@ -56,6 +56,8 @@ assert.strictEqual(r.lang, 'en'); assert.strictEqual(r.dep, 'delayed');
 r = S.paLoad(t1 + 12 * H + 1);
 assert.strictEqual(r.lang, undefined); assert.strictEqual(r.dep, undefined); assert.strictEqual(r.parts, undefined); assert.strictEqual(r.open, undefined);
 assert.strictEqual(r.fo, 'Suzuki'); assert.strictEqual(r.dest, 'Fukuoka'); assert.strictEqual(r.pos1, '富士山'); assert.strictEqual(r.lateMin, '20'); assert.strictEqual(r.alt, '39000'); assert.strictEqual(r.fujiMin, '5'); assert.strictEqual(r.arrStyle, undefined); assert.strictEqual(r.fujiMode, undefined);
+// v1.9.127 目的地の天気：空港・ガストは選択（期限あり）、風向・風速・気温・変化後の風向は入力（残る）
+assert.strictEqual(r.wxIcao, undefined); assert.strictEqual(r.wxGust, undefined); assert.strictEqual(r.wxDir, 'west'); assert.strictEqual(r.wxMph, '14'); assert.strictEqual(r.wxC, '12'); assert.strictEqual(r.wxShift, 'east');
 // 選択を変えたら、そのときから 12 時間
 S.paSave({ ...JSON.parse(store['fb.pa']), lang: 'en' }, t1 + 13 * H);
 assert.strictEqual(JSON.parse(store['fb.paSelT']), t1 + 13 * H);

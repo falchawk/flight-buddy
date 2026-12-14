@@ -12,12 +12,17 @@
     { id: 'acft', jp: '使用機到着遅れ', en: 'the late arrival of our aircraft' },
     { id: 'depcong', jp: '出発空港の混雑', en: 'congestion at our departure airport' },
     { id: 'arrcong', jp: '到着空港の混雑', en: 'congestion at our arrival airport' },
-    { id: 'head', jp: '強い西風（向かい風）', en: 'strong headwinds' },
-    { id: 'detour', jp: '天候回避の迂回', en: 'a weather detour' },
-    { id: 'deice', jp: '除氷', en: 'deicing' },
-    { id: 'atc', jp: '管制による待機', en: 'an air traffic control hold' },
-    { id: 'board', jp: '搭乗に時間がかかったこと', en: 'a longer-than-expected boarding process' },
+    { id: 'head', jp: '上空の強い向かい風', en: 'strong headwinds' },
+    { id: 'detour', jp: '悪天候を避けるための迂回', en: 'a weather detour' },
+    { id: 'deice', jp: '機体の除氷作業', en: 'deicing' },
+    { id: 'atc', jp: '航空管制上の理由', en: 'an air traffic control hold' },
+    { id: 'board', jp: 'ご搭乗に時間を要したこと', en: 'a longer-than-expected boarding process' },
   ];
+  // v1.9.127 出発側・到着側で選べる理由を分ける（12/15 00:58「おけ！」＝12/14 の 7「分けます」）。並びは決めた順
+  const DEP_IDS = ['acft', 'depcong', 'arrcong', 'deice', 'atc', 'board'];
+  const ARR_IDS = ['arrcong', 'head', 'detour', 'atc'];
+  // 出発側の「到着空港の混雑」は選ぶときだけ補足を添える（台本の文は「到着空港の混雑」のまま）
+  const DEP_NOTE = { arrcong: '（到着地の混雑で地上で待つとき）' };
   const BAD_WX_REASONS = new Set(['head', 'detour']); // 英語の「Weather looks good…」の文を外す理由
 
   const DEFAULTS = {
@@ -27,7 +32,9 @@
     arrH: '', arrM: '', lateMin: '',
     arrStyle: 'normal', fujiMode: 'now', fujiMin: '',
     fast: true,
-    parts: { greeting: true, altitude: true, position: true, wx: true, descent: true, scenery: true, arrival: true, closing: true },
+    // 英語の目的地の天気（v1.9.127）：空港を選ぶと METAR から自動、選ばないときは手入力
+    wxIcao: '', wxDir: '', wxMph: '', wxC: '', wxGust: 'no', wxShift: '',
+    parts: { greeting: true, altitude: true, position: true, wx: true, destwx: false, descent: true, scenery: true, arrival: true, closing: true },
     open: { input: false, parts: false },
   };
 
@@ -40,6 +47,9 @@
     delete s.season;   // v1.9.126：季節のひとこと（12/6 に消すと決定）を削除。旧保存の値も捨てる
     s.parts = Object.assign({}, DEFAULTS.parts, saved.parts || {});
     s.open = Object.assign({}, DEFAULTS.open, saved.open || {});
+    // v1.9.127 理由を出発側・到着側で分けたので、その側で選べなくなった保存済みの理由は捨てる（空に戻す）
+    if (!DEP_IDS.includes(s.depReason)) s.depReason = '';
+    if (!ARR_IDS.includes(s.arrReason)) s.arrReason = '';
     return s;
   }
   // v1.9.123 選択の部分は 12 時間で期限切れ（入力した文章は残す）。js/sel-store.js
@@ -95,6 +105,93 @@
     return `${blank(h, '〔◯〕')}<span class="pa-fix">時</span>${blank(m, '〔◯〕')}<span class="pa-fix">分</span>`;
   }
 
+  // ---------------- 英語：目的地の天気（v1.9.127。12/15 00:56「4. それでお願いします！」）
+  // 空港を選ぶと、その空港の最新 METAR（なければ ATIS）から風向・風速・ガスト・気温を自動で入れる。TAF で2時間以内に風向が大きく変わるなら変化の文も足す。
+  let ctxFn = null;
+  function setup(fn) { ctxFn = fn; }
+  const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+  const compass = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+  const MPH = 1.15; // kt → mph（12/8 に決めた換算。四捨五入）
+  const SHIFT_DEG = 135; // 「クルッと反対方向に回る」とみなす風向の差（仮の基準）
+  function parseWindTxt(raw) {
+    const m = String(raw || '').match(/\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)\b/);
+    if (!m) return null;
+    const k = m[4] === 'MPS' ? 1.94384 : 1;
+    return { dir: m[1] === 'VRB' ? null : parseInt(m[1], 10), kt: Math.round(parseInt(m[2], 10) * k), gust: m[3] != null };
+  }
+  function parseTempTxt(raw) {
+    const m = String(raw || '').match(/\s(M?\d{2})\/(?:M?\d{2})?(?=\s|$)/);
+    if (!m) return null;
+    return (m[1][0] === 'M' ? -1 : 1) * parseInt(m[1].replace('M', ''), 10);
+  }
+  // TAF：いまから2時間以内に始まる BECMG／TEMPO／FM の風向が、いまの風向と 135° 以上違うとき、その方角（英語）を返す
+  function tafShift(raw, curDir, now) {
+    if (!raw || curDir == null) return null;
+    const txt = String(raw).replace(/\s+/g, ' ');
+    const d0 = new Date(now);
+    const at = (dd, hh, mm) => {
+      let best = null;
+      for (let dm = -1; dm <= 1; dm++) {
+        const t = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + dm, dd, hh, mm || 0);
+        if (best == null || Math.abs(t - now) < Math.abs(best - now)) best = t;
+      }
+      return best;
+    };
+    const re = /(PROB\d{2} )?(?:(BECMG|TEMPO) (\d{2})(\d{2})\/(\d{2})(\d{2})|FM(\d{2})(\d{2})(\d{2}))((?: (?!PROB\d{2}|BECMG|TEMPO|FM\d{6})[^ ]+)*)/g;
+    let m;
+    const found = [];
+    while ((m = re.exec(txt))) {
+      if (m[1]) continue; // PROB30/40 は「予報」として言い切れないので見ない
+      const start = m[2] ? at(+m[3], +m[4]) : at(+m[7], +m[8], +m[9]);
+      const end = m[2] ? at(+m[5], +m[6]) : Infinity;
+      if (start > now + 2 * 3600e3 || end <= now) continue;
+      const w = parseWindTxt(m[10]);
+      if (!w || w.dir == null) continue;
+      const diff = Math.abs(((w.dir - curDir + 540) % 360) - 180);
+      if (diff >= SHIFT_DEG) found.push({ start, dir: w.dir });
+    }
+    found.sort((a, b) => a.start - b.start);
+    return found.length ? compass(found[0].dir) : null;
+  }
+  function airportList() { try { return (ctxFn && ctxFn()) || []; } catch (e) { return []; } }
+  // 選んだ空港から自動で取れる値。空港を選んでいなければ null
+  function destWxAuto(now) {
+    if (!st.wxIcao) return null;
+    const ap = airportList().find((a) => a.icao === st.wxIcao);
+    if (!ap) return { icao: st.wxIcao, none: true };
+    const mRaw = ap.metar && ap.metar.raw || '', aTxt = ap.atis && ap.atis.text || '';
+    let src = 'METAR', w = parseWindTxt(mRaw);
+    if (!w && aTxt) { w = parseWindTxt(aTxt); if (w) src = 'ATIS'; }
+    let c = parseTempTxt(mRaw);
+    if (c == null && aTxt) c = parseTempTxt(aTxt);
+    const shift = w ? tafShift(ap.taf && ap.taf.raw, w.dir, now == null ? Date.now() : now) : null;
+    return { icao: ap.icao, none: !w, src, dir: w && w.dir != null ? compass(w.dir) : '', deg: w ? w.dir : null, kt: w ? w.kt : null, mph: w ? String(Math.round(w.kt * MPH)) : '', gust: !!(w && w.gust), c, shift: shift || '' };
+  }
+  function destWxValues(now) {
+    const a = destWxAuto(now);
+    if (a) return { dir: a.dir, mph: a.mph, c: a.c, gust: a.gust, shift: a.shift, auto: a };
+    const cv = parseFloat(String(st.wxC).replace('−', '-'));
+    return { dir: st.wxDir, mph: st.wxMph, c: isFinite(cv) ? cv : null, gust: st.wxGust === 'yes', shift: st.wxShift, auto: null };
+  }
+  // マイナスは「minus ◯」と読む
+  const spoken = (n) => (n < 0 ? 'minus ' + Math.abs(n) : String(n));
+  function destWxHtml() {
+    const v = destWxValues();
+    const f = v.c == null ? null : Math.round(v.c * 9 / 5 + 32);
+    const num = (n) => (n == null ? blank('') : blank(spoken(n)));
+    let h = `The weather in ${blank(st.dest)} right now ${v.gust ? 'is a little bit gusty, with' : 'has'} winds coming from the ${blank(v.dir, '〔west〕')} at ${blank(v.mph)} miles per hour and a few clouds. The temperature is ${num(v.c)} degrees Celsius, or about ${num(f)} degrees Fahrenheit.`;
+    if (v.shift) h += ` The wind's expected to shift around to the ${blank(v.shift, '〔east〕')} by the time we get there.`;
+    return h;
+  }
+  // 自動で入れた値の説明（空欄の入力に出す）
+  function destWxInfo() {
+    const a = destWxAuto();
+    if (!a) return '';
+    if (a.none) return a.icao + '：この端末にデータがありません（手入力に切り替えるときは空港を「手入力」にしてください）';
+    const gust = a.gust ? 'ガストあり' : 'ガストなし';
+    return `${a.src}：風 ${a.deg == null ? '不定' : String(a.deg).padStart(3, '0') + '°'} ${a.kt}kt（約 ${a.mph} mph）・${a.c == null ? '気温なし' : '気温 ' + a.c + '℃'}・${gust}・TAF 2時間以内の風向変化：${a.shift ? '→ ' + a.shift : 'なし'}`;
+  }
+
   // ---------------- 日本語
   function jpParts() {
     const c = combo();
@@ -109,8 +206,10 @@
     P.push({ id: 'position', label: '現在位置', html:
       `先ほど${blank(st.pos1)}の上空を抜けまして、まもなく${blank(st.pos2)}の上空に差し掛かるところでございます。` });
 
+    // v1.9.127 F8（12/15 00:58「おけ！」）：到着の理由が向かい風・迂回のときは、天候が良い前提の文（と「しかしながら、」）を外す
+    const jpBadWx = (c === 2 || c === 4) && BAD_WX_REASONS.has(st.arrReason);
     P.push({ id: 'wx', label: '天候・シートベルト', html:
-      `この先は天候に恵まれ、おおむね安定した飛行が続く見込みでございます。しかしながら、予期せぬ揺れが突然発生することもございます。席にお座りの際は、シートベルトサインが消えておりましても、シートベルトを腰の低い位置で、緩みやねじれのないよう、しっかりとお締めいただきますよう重ねてお願い申し上げます。また、万が一大きく揺れましても、飛行の安全性には全く影響ございませんので、どうぞご安心ください。` });
+      `${jpBadWx ? '' : 'この先は天候に恵まれ、おおむね安定した飛行が続く見込みでございます。しかしながら、'}予期せぬ揺れが突然発生することもございます。席にお座りの際は、シートベルトサインが消えておりましても、シートベルトを腰の低い位置で、緩みやねじれのないよう、しっかりとお締めいただきますよう重ねてお願い申し上げます。また、万が一大きく揺れましても、飛行の安全性には全く影響ございませんので、どうぞご安心ください。` });
 
     P.push({ id: 'descent', label: '降下・シートベルトサイン点灯の予定', html:
       `この飛行機は、今から約${blank(st.descIn1, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH1, st.descM1)}頃になりますと、${blank(st.dest)}空港へ向けて徐々に高度を下げて参ります。その後、今から約${blank(st.descIn2, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH2, st.descM2)}頃になりますと、着陸に備えまして再度シートベルトサインを点灯させていただく予定でございます。なお、このお時間はあくまで目安でございます。空港周辺の状況によりましては早めに点灯することもございますので、化粧室をご利用予定のお客様はどうぞお早めにご利用ください。` });
@@ -169,6 +268,8 @@
     if (!dropWxSentence) wx += lateArr ? `Weather looks good for most of the route.` : `Weather looks good for most of the route, and we're expected to land right on schedule.`;
     wx += `${wx ? ' ' : ''}We might have a couple of bumps along the way, so please keep your seat belt fastened anytime you're seated.`;
     P.push({ id: 'wx', label: 'Weather & seat belt', html: wx });
+    // v1.9.127 目的地の天気（12/15 00:56「4. それでお願いします！」）。初期はオフ
+    P.push({ id: 'destwx', label: 'Destination weather', html: destWxHtml() });
 
     const r = reasonById(rid);
     const rE = r ? `<span class="pa-fill">${esc(r.en)}</span>` : '<span class="pa-ph">〔理由〕</span>';
@@ -212,11 +313,24 @@
   function seg(name, value, opts) {
     return `<div class="chips-sub pa-seg" data-seg="${name}">${opts.map((o) => `<button type="button" class="chip${o[0] === value ? ' active' : ''}" data-v="${o[0]}">${esc(o[1])}</button>`).join('')}</div>`;
   }
-  function reasonSelect(name, value, label) {
-    return `<label class="pa-field"><span>${esc(label)}</span><select data-k="${name}"><option value="">（選ぶ）</option>${REASONS.map((r) => `<option value="${r.id}"${r.id === value ? ' selected' : ''}>${esc(r.jp)}</option>`).join('')}</select></label>`;
+
+  function reasonSelect(name, value, label, ids, notes) {
+    notes = notes || {};
+    return `<label class="pa-field"><span>${esc(label)}</span><select data-k="${name}"><option value="">（選ぶ）</option>${ids.map((id) => { const r = reasonById(id); return `<option value="${r.id}"${r.id === value ? ' selected' : ''}>${esc(r.jp + (notes[id] || ''))}</option>`; }).join('')}</select></label>`;
   }
   function textField(k, label, ph, mode) {
     return `<label class="pa-field"><span>${esc(label)}</span><input type="text" data-k="${k}" value="${esc(st[k])}" placeholder="${esc(ph || '')}"${mode ? ` inputmode="${mode}"` : ''} autocomplete="off" /></label>`;
+  }
+
+  // 英語の目的地の天気の入力（「入れる部分」で Destination weather がオンのときだけ）
+  function destWxFields() {
+    if (st.lang !== 'en' || st.parts.destwx === false) return '';
+    const aps = airportList();
+    const sel = `<label class="pa-field"><span>目的地の天気（空港）</span><select data-k="wxIcao"><option value="">手入力</option>${aps.map((a) => `<option value="${esc(a.icao)}"${a.icao === st.wxIcao ? ' selected' : ''}>${esc(a.label || a.icao)}</option>`).join('')}${st.wxIcao && !aps.some((a) => a.icao === st.wxIcao) ? `<option value="${esc(st.wxIcao)}" selected>${esc(st.wxIcao)}</option>` : ''}</select></label>`;
+    if (st.wxIcao) return sel + `<div class="pa-combo pa-wxauto">${esc(destWxInfo())}</div>`;
+    return sel + textField('wxDir', 'Wind from (e.g. west)', 'west') + textField('wxMph', 'Wind speed (mph)', '', 'numeric') + textField('wxC', 'Temperature (℃)', '', 'numeric')
+      + `<div class="pa-row"><span class="pa-lab">Gusty</span>${seg('wxGust', st.wxGust, [['no', 'なし'], ['yes', 'あり']])}</div>`
+      + textField('wxShift', 'Wind shift to (e.g. east)', 'なければ空欄');
   }
 
   function render(root) {
@@ -229,8 +343,8 @@
     let controls = `<div class="card pa-ctrl">
       <div class="pa-row"><span class="pa-lab">出発</span>${seg('dep', st.dep, [['ontime', '定刻'], ['delayed', '遅れ']])}</div>
       <div class="pa-row"><span class="pa-lab">到着</span>${seg('arr', st.arr, [['ontime', '定刻'], ['delayed', '遅れ']])}</div>`;
-    if (depD) controls += reasonSelect('depReason', st.depReason, '出発が遅れた理由');
-    if (arrD) controls += reasonSelect('arrReason', st.arrReason, '到着が遅れる理由');
+    if (depD) controls += reasonSelect('depReason', st.depReason, '出発が遅れた理由', DEP_IDS, DEP_NOTE);
+    if (arrD) controls += reasonSelect('arrReason', st.arrReason, '到着が遅れる理由', ARR_IDS);
     if (bothDiff && st.lang === 'en') {
       controls += `<div class="pa-row"><span class="pa-lab">英語で言う理由</span>${seg('enReasonFrom', st.enReasonFrom, [['dep', '出発側'], ['arr', '到着側']])}</div>`;
     }
@@ -262,6 +376,7 @@
         ${st.lang === 'jp' ? `<div class="pa-row"><span class="pa-lab">富士山</span>${seg('fujiMode', st.fujiMode, [['now', '今見える'], ['soon', 'もう少しで見える']])}</div>` : ''}
         ${st.lang === 'jp' && st.fujiMode === 'soon' ? textField('fujiMin', 'もうあと約（分）', '', 'numeric') : ''}
         <div class="pa-row pa-times"><span class="pa-lab">到着予定</span>${textField('arrH', '時', '', 'numeric')}${textField('arrM', '分', '', 'numeric')}</div>
+        ${destWxFields()}
         ${c === 2 ? textField('lateMin', st.lang === 'en' ? 'Minutes behind' : '遅れ（分）', '', 'numeric') : ''}
       </div>
     </details>`;
@@ -308,7 +423,7 @@
     root.addEventListener('change', (e) => {
       const el = e.target;
       if (el.matches('select[data-k]')) { st[el.dataset.k] = el.value; save(); render(root); return; }
-      if (el.matches('[data-part-toggle]')) { st.parts[el.dataset.partToggle] = el.checked; save(); refreshScript(root); return; }
+      if (el.matches('[data-part-toggle]')) { st.parts[el.dataset.partToggle] = el.checked; save(); if (el.dataset.partToggle === 'destwx') render(root); else refreshScript(root); return; }
       if (el.matches('[data-k-check]')) { st[el.dataset.kCheck] = el.checked; save(); refreshScript(root); }
     });
     root.addEventListener('toggle', (e) => {
@@ -329,6 +444,15 @@
     sc.innerHTML = shownParts().map((p) => `<p class="pa-part" data-part="${p.id}">${p.html.replace(/\n/g, '<br>')}</p>`).join('');
   }
 
+  // データ更新やタブ表示のとき：台本と自動入力の説明だけ描き直す（入力欄は触らない）
+  function refresh() {
+    const root = document.getElementById('pa-root');
+    if (!root) return;
+    refreshScript(root);
+    const info = root.querySelector('.pa-wxauto');
+    if (info) info.textContent = destWxInfo();
+  }
+
   function init() {
     const root = document.getElementById('pa-root');
     if (!root) return;
@@ -336,5 +460,5 @@
     bind(root);
   }
 
-  window.FBPA = { init, _state: () => st, _jp: jpParts, _en: enParts, _shown: shownParts, _combo: combo, _enReasonId: enReasonId, _altInfo: altInfo, REASONS };
+  window.FBPA = { init, setup, refresh, _destWx: destWxValues, _tafShift: tafShift, _state: () => st, _jp: jpParts, _en: enParts, _shown: shownParts, _combo: combo, _enReasonId: enReasonId, _altInfo: altInfo, REASONS, DEP_IDS, ARR_IDS, DEP_NOTE };
 })();
