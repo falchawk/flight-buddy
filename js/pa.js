@@ -34,13 +34,14 @@
 
   function load() {
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+    try { const v = window.FBSel?.paLoad ? window.FBSel.paLoad() : JSON.parse(localStorage.getItem(LS_KEY) || '{}'); saved = v || {}; } catch (e) { saved = {}; }
     const s = Object.assign({}, DEFAULTS, saved);
     s.parts = Object.assign({}, DEFAULTS.parts, saved.parts || {});
     s.open = Object.assign({}, DEFAULTS.open, saved.open || {});
     return s;
   }
-  function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }
+  // v1.9.123 選択の部分は 12 時間で期限切れ（入力した文章は残す）。js/sel-store.js
+  function save() { try { if (window.FBSel?.paSave) window.FBSel.paSave(st); else localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ } }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reasonById = (id) => REASONS.find((r) => r.id === id) || null;

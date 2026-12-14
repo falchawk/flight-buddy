@@ -29,5 +29,45 @@ assert.strictEqual(S.get('fb.altWin', t0), undefined);
 // anyExpired
 assert.strictEqual(S.anyExpired(t0 + 44 * H), true);
 // 対象外のキーは has=false
-assert.strictEqual(S.has('fb.duty'), false); assert.strictEqual(S.has('fb.theme'), false); assert.strictEqual(S.has('fb.wind'), true);
+assert.strictEqual(S.has('fb.duty'), false); assert.strictEqual(S.has('fb.theme'), true); assert.strictEqual(S.has('fb.wind'), true);
 console.log('test_sel_store: OK');
+
+// ---- v1.9.123 テーマと PA
+for (const k of Object.keys(store)) delete store[k];
+const t1 = 1_800_000_000_000;
+// テーマ：旧版の時刻なし "dark" → いまから 12 時間、その後は undefined（＝AUTO）
+store['fb.theme'] = '"dark"';
+assert.strictEqual(S.get('fb.theme', t1), 'dark');
+assert.strictEqual(S.get('fb.theme', t1 + 11 * H), 'dark');
+assert.strictEqual(S.get('fb.theme', t1 + 12 * H + 1), undefined);
+assert.strictEqual(S.has('fb.theme'), true);
+// PA：選択と入力
+const pa0 = { dep: 'delayed', arr: 'delayed', depReason: 'deice', arrReason: 'atc', enReasonFrom: 'arr', lang: 'en', scene: 'cruise', greet: 'evening', season: true, fast: false,
+  parts: { greeting: false }, open: { input: true, parts: true }, airline: 'スターフライヤー', fo: 'Ohashi', dest: 'Fukuoka', alt: '39000', pos1: '富士山', arrH: '12', arrM: '30', lateMin: '20' };
+S.paSave(pa0, t1);
+assert.strictEqual(JSON.parse(store['fb.paSelT']), t1);
+// 文章の入力だけでは時刻が延びない
+S.paSave({ ...pa0, fo: 'Suzuki' }, t1 + 6 * H);
+assert.strictEqual(JSON.parse(store['fb.paSelT']), t1);
+// 11 時間後は選択も残る
+let r = S.paLoad(t1 + 11 * H);
+assert.strictEqual(r.lang, 'en'); assert.strictEqual(r.dep, 'delayed');
+// 12 時間後は選択が消え、入力だけ残る
+r = S.paLoad(t1 + 12 * H + 1);
+assert.strictEqual(r.lang, undefined); assert.strictEqual(r.dep, undefined); assert.strictEqual(r.parts, undefined); assert.strictEqual(r.open, undefined);
+assert.strictEqual(r.fo, 'Suzuki'); assert.strictEqual(r.dest, 'Fukuoka'); assert.strictEqual(r.pos1, '富士山'); assert.strictEqual(r.lateMin, '20'); assert.strictEqual(r.alt, '39000');
+// 選択を変えたら、そのときから 12 時間
+S.paSave({ ...JSON.parse(store['fb.pa']), lang: 'en' }, t1 + 13 * H);
+assert.strictEqual(JSON.parse(store['fb.paSelT']), t1 + 13 * H);
+assert.strictEqual(S.paLoad(t1 + 20 * H).lang, 'en');
+// 開いたまま期限切れ：purgeExpired が PA の選択を片付ける
+assert.strictEqual(S.purgeExpired(t1 + 26 * H) >= 1, true);
+assert.strictEqual(JSON.parse(store['fb.pa']).lang, undefined);
+assert.strictEqual(JSON.parse(store['fb.pa']).fo, 'Suzuki');
+assert.strictEqual(S.purgeExpired(t1 + 26 * H), 0);   // 2回目は何もしない（読み込み直しの繰り返しを防ぐ）
+// 旧版の時刻なし PA
+for (const k of Object.keys(store)) delete store[k];
+store['fb.pa'] = JSON.stringify(pa0);
+assert.strictEqual(S.paLoad(t1).lang, 'en');
+assert.strictEqual(S.paLoad(t1 + 12 * H + 1).lang, undefined);
+console.log('test_sel_store (theme/PA): OK');
