@@ -57,7 +57,10 @@ assert.ok(get(F._en(), 'wx').startsWith("Weather looks good for most of the rout
 // ④ 出発遅れ・到着遅れ：日本語は両方の理由、挿入「〔到着が遅れる理由〕により、」
 set({ dep: 'delayed', arr: 'delayed', depReason: 'acft', arrReason: 'detour', fast: true });
 assert.strictEqual(F._combo(), 4);
-assert.strictEqual(get(F._jp(), 'arrival'), 'また当機は使用機到着遅れによりまして出発が遅れたため、〔◯◯〕空港への着陸は〔◯〕時〔◯〕分頃を予定しております。お急ぎのところ皆さまへご不便ご迷惑おかけいたしますことをお詫び申し上げます。\n\n現在当機は少しでも早く飛行することができる高度を選定し、安全の範囲内における最大限のスピードをもちまして飛行を続けておりますが、天候回避の迂回により、現在のところ〔◯◯〕空港への着陸は\n重ねてお詫び申し上げます。');
+assert.strictEqual(get(F._jp(), 'arrival'), '本日は使用機到着遅れにより出発が遅れましたことを、お詫び申し上げます。当機は少しでも速く飛ぶことのできる高度を選定し、安全の範囲内で最大限の速度にて飛行を続けておりますが、天候回避の迂回により、現在のところ〔◯◯〕空港への到着は〔◯〕時〔◯〕分頃を予定しております。お急ぎのところ、皆さまにはご不便、ご迷惑をおかけいたしますことを、重ねてお詫び申し上げます。');
+set({ fast: false });
+assert.strictEqual(get(F._jp(), 'arrival'), '本日は使用機到着遅れにより出発が遅れましたことを、お詫び申し上げます。天候回避の迂回により、現在のところ〔◯◯〕空港への到着は〔◯〕時〔◯〕分頃を予定しております。お急ぎのところ、皆さまにはご不便、ご迷惑をおかけいたしますことを、重ねてお詫び申し上げます。');
+set({ fast: true });
 // 英語は1つの理由（既定は出発側）
 assert.strictEqual(get(F._en(), 'arrival'), "We got off to a late start today because of late arrival of our aircraft, and as of right now, we're looking at getting into 〔◯◯〕 around 〔◯〕:〔◯〕. Sorry for the delay, and thanks for your patience.");
 // 英語で到着側の理由（天候回避の迂回）を選ぶと、天候の文は外れる。②④なので定刻の句も外れる
