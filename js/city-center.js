@@ -1,4 +1,7 @@
-// 「最も都心に近い空港」を決めるための基準点（空港が属する都市の中心。主要駅・市役所・中心街など。誤差 1〜2km 程度の目安）。
+// 「最も都心に近い空港」を決めるための基準点。
+// v1.9.129（龍斗さん 2026-12-15 01:00「東京の都心って意味！それぞれの街の中心じゃない！」）：「都心」は東京の都心（東京駅）を意味する。
+//   空港の初期表示（DUTY に便が無いとき）は、表示中の空港のうち東京駅までの距離が最も短い空港（TOKYO を使う）。
+// 下の CENTERS（空港が属する都市の中心。主要駅・市役所・中心街など。誤差 1〜2km 程度の目安）は v1.9.114 からの旧基準で、初期表示にはもう使わない。
 // 使い道：DUTY に便が無いとき、METAR/TAF/ATIS・NOTAM 空港別・飛行場時系列・気温の鉛直分布の最初に出す空港
 //   ＝ 表示中の空港のうち、空港（パックの ARP 座標）から基準点までの距離が最も短い空港。
 // 基準点：東京・成田＝東京駅、関西・伊丹＝大阪駅、神戸＝三ノ宮、中部＝名古屋駅、新千歳・丘珠＝札幌駅、小松＝金沢駅 など、
@@ -77,7 +80,14 @@
     if (!c || !Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lon < -180) return null;
     return distKm(lat, lon, c[0], c[1]);
   }
-  const api = { CENTERS: C, distKm, distToCenter };
+  // 東京の都心（東京駅）
+  const TOKYO = [35.6812, 139.7671, '東京駅'];
+  // 空港（座標 lat/lon）から東京の都心（東京駅）までの km。座標が無い空港は null
+  function distToTokyo(lat, lon) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+    return distKm(lat, lon, TOKYO[0], TOKYO[1]);
+  }
+  const api = { CENTERS: C, TOKYO, distKm, distToCenter, distToTokyo };
   root.FBCityCenter = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

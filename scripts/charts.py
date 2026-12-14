@@ -796,7 +796,7 @@ def analysis30(F, errors):
     note = (f"ANALYSIS＝気象庁 airinfo（毎時、直近6時刻）、FORECAST＝MetAir（初期 {init:%d日%H}Z、解析最新時刻から+{FCST_MAX_H}hまで）。"
             "平面図は FL410・FL390〜FL110・FL090（ソースに FL400・FL100 は無い。奇数 FL のみ）。" if init else "")
     p = product("三十分大気解析", f"{SRC_JMA} / MetAir", variants, "cs205", note)
-    p["groupDefaults"] = {"平面図": "plan39", "断面図（航空路）": "cs205", "断面図（経度）": "cs250"}  # 平面図の既定は FL390
+    p["groupDefaults"] = {"平面図": "plan39", "断面図（航空路）": "cs205", "断面図（経度）": "cs252"}  # 平面図の既定は FL390、経度の断面図の既定は 140E（cs252。v1.9.129）
     return p
 
 

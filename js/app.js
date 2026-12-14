@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.128';
+  const APP_VERSION = '1.9.129';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -435,7 +435,7 @@
   }
   // v1.9.114 初期表示の空港（METAR TAF ATIS・NOTAM 空港別・飛行場時系列・気温の鉛直分布）。端末には保存しない（起動のたびに下の決め方に戻る）。
   //   1) DUTY に入力された便のうち、出発が一番早い便の出発空港（候補の中にあるもの）。出発時刻は各空港の現地時刻を UTC に直して比べる。
-  //   2) DUTY に便が無い（または出発空港が候補に無い）ときは、候補のうち都心に最も近い空港（js/city-center.js の基準点までの距離）。基準点が無い空港は最後、同じなら北→南。
+  //   2) DUTY に便が無い（または出発空港が候補に無い）ときは、候補のうち都心に最も近い空港（v1.9.129〜：東京の都心＝東京駅までの距離）。座標が無い空港は最後、同じなら北→南。
   // 手で選んだ空港は、アプリを開いているあいだだけ覚える。DUTY の「一番早い出発空港」が変わったら（DUTY を入れ替えたとき）初期表示に戻す。
   const apPicks = {};
   function dutyFirstDep(list) {
@@ -449,7 +449,8 @@
   }
   function nearestCenterAirport(list) {
     const cc = window.FBCityCenter;
-    const dist = (i) => { const p = apPos(i); return cc ? cc.distToCenter(i, p.lat, p.lon) : null; };
+    // v1.9.129 「都心」は東京の都心（東京駅）。旧：各空港が属する都市の中心までの距離（龍斗さん 2026-12-15 01:00「東京の都心って意味！それぞれの街の中心じゃない！」）
+    const dist = (i) => { const p = apPos(i); return cc?.distToTokyo ? cc.distToTokyo(p.lat, p.lon) : null; };
     return [...list].sort((x, y) => { const a = dist(x), b = dist(y); return (a == null) - (b == null) || (a ?? 0) - (b ?? 0) || airportOrder(x, y); })[0];
   }
   function defaultAirport(list) { const d = dutyFirstDep(list); return { id: d || nearestCenterAirport(list), ref: d }; }
@@ -704,7 +705,9 @@
       groups.forEach((g) => gwrap.appendChild(chip(g, g === v.group, () => {
         chartSel.group[key] = g;
         const remembered = variants.find((x) => x.group === g && x.id === (chartSel.group[`${key}:${g}`]));
-        const def = variants.find((x) => x.group === g && x.id === (p.groupDefaults?.[g] || p.defaultVariant));
+        // v1.9.129 三十分大気解析の断面図（経度）の既定は 140E（cs252）。すでに端末にあるパックの groupDefaults は 145E（cs250）のままなので、アプリ側で決める（龍斗さん 2026-12-15「三十分大気解析の経度は140Eにして。」）
+        const gd = g === '断面図（経度）' && item.id === 'a30' && variants.some((x) => x.id === 'cs252') ? 'cs252' : (p.groupDefaults?.[g] || p.defaultVariant);
+        const def = variants.find((x) => x.group === g && x.id === gd);
         chartSel.variant[key] = (remembered || def || variants.find((x) => x.group === g)).id; saveSel(); renderCharts();
       })));
       vbox.appendChild(gwrap);
@@ -1165,9 +1168,11 @@
     // v1.9.110 AIRPORT タブ：空港を1つ選んで表示（WX > AIRPORT・NOTAM 空港別と同じ選び方）。候補は今まで並んでいた空港すべて（絞らない）。
     // 初期値：前回選んだ空港（この画面用に別に保存）→ 今日の DUTY の最初の便の出発空港 → 一覧の先頭
     const apAll = displayAirports();
-    const apCur = pickAirport(apAll, lsGet(LS.airportAp, null));
+    // v1.9.129 AIRPORT タブも他の空港画面（METAR TAF ATIS・NOTAM 空港別・飛行場時系列・気温の鉛直分布）と同じ決め方（initialAirport）：DUTY の一番早い出発空港、なければ都心に近い空港。
+    // 手で選んだ空港はアプリを開いている間だけ覚える（端末には保存しない）。旧：前回選んだ空港（fb.airportAp）→ DUTY の最初の便の出発空港 → 一覧の先頭
+    const apCur = initialAirport('airportTab', apAll);
     const pickBox = document.createElement('div'); pickBox.className = 'airport-ap-pick';
-    apPicker(pickBox, apAll, apCur, (id) => { lsSet(LS.airportAp, id); renderAirport(); });
+    apPicker(pickBox, apAll, apCur, (id) => { setApPick('airportTab', apAll, id); renderAirport(); });
     if (pickBox.childElementCount) list.appendChild(pickBox);
     for (const icao of apAll.filter((i) => i === apCur)) {
       const p = state.pack?.airports?.airports?.[icao] || {};
