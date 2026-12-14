@@ -1,5 +1,5 @@
 // PA タブ（巡航のアナウンス）。日本語／英語の台本を、出発・到着の遅れの組み合わせで切り替える。
-// 文面は龍斗さんと決めたもの（12/4〜12/8）。ここに無い文は足さない。
+// 文面は龍斗さんと決めたもの。日本語の巡航 PA は 12/6 22:00「おけ！」の確定版、遅れの文は 12/4・12/6・12/8 に確定したもの。ここに無い文は足さない。
 (function () {
   'use strict';
 
@@ -9,7 +9,7 @@
 
   // 遅れの理由（出発・到着で別々に選ぶ。「その他（自由入力）」は 12/8 に削除）
   const REASONS = [
-    { id: 'acft', jp: '使用機到着遅れ', en: 'late arrival of our aircraft' },
+    { id: 'acft', jp: '使用機到着遅れ', en: 'the late arrival of our aircraft' },
     { id: 'depcong', jp: '出発空港の混雑', en: 'congestion at our departure airport' },
     { id: 'arrcong', jp: '到着空港の混雑', en: 'congestion at our arrival airport' },
     { id: 'head', jp: '強い西風（向かい風）', en: 'strong headwinds' },
@@ -25,7 +25,8 @@
     greet: 'afternoon', airline: 'スターフライヤー', fo: '', dest: '', alt: '', pos1: '', pos2: '',
     descIn1: '', descH1: '', descM1: '', descIn2: '', descH2: '', descM2: '',
     arrH: '', arrM: '', lateMin: '',
-    season: false, fast: true,
+    arrStyle: 'normal', fujiMode: 'now', fujiMin: '',
+    fast: true,
     parts: { greeting: true, altitude: true, position: true, wx: true, descent: true, scenery: true, arrival: true, closing: true },
     open: { input: false, parts: false },
   };
@@ -36,6 +37,7 @@
     let saved = {};
     try { const v = window.FBSel?.paLoad ? window.FBSel.paLoad() : JSON.parse(localStorage.getItem(LS_KEY) || '{}'); saved = v || {}; } catch (e) { saved = {}; }
     const s = Object.assign({}, DEFAULTS, saved);
+    delete s.season;   // v1.9.126：季節のひとこと（12/6 に消すと決定）を削除。旧保存の値も捨てる
     s.parts = Object.assign({}, DEFAULTS.parts, saved.parts || {});
     s.open = Object.assign({}, DEFAULTS.open, saved.open || {});
     return s;
@@ -108,13 +110,15 @@
       `先ほど${blank(st.pos1)}の上空を抜けまして、まもなく${blank(st.pos2)}の上空に差し掛かるところでございます。` });
 
     P.push({ id: 'wx', label: '天候・シートベルト', html:
-      `本日天候には恵まれまして、この先も概ね安定した飛行を続けられる見込みでございます。しかしながら予期せぬ突然の揺れが発生することもございますので、席にお座りの際はシートベルトサイン消灯中でありましてもシートベルトを腰の低い位置で緩みやねじれのないようしっかりとおしめいただきますように重ねてお願い申し上げます。また万が一大きく揺れましても飛行の安全性には全く影響ございませんのでどうぞご安心ください。` });
+      `この先は天候に恵まれ、おおむね安定した飛行が続く見込みでございます。しかしながら、予期せぬ揺れが突然発生することもございます。席にお座りの際は、シートベルトサインが消えておりましても、シートベルトを腰の低い位置で、緩みやねじれのないよう、しっかりとお締めいただきますよう重ねてお願い申し上げます。また、万が一大きく揺れましても、飛行の安全性には全く影響ございませんので、どうぞご安心ください。` });
 
     P.push({ id: 'descent', label: '降下・シートベルトサイン点灯の予定', html:
-      `この飛行機は、今から約${blank(st.descIn1, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH1, st.descM1)}頃になりますと、${blank(st.dest)}空港へ向けて徐々に高度を下げて参ります。その後、今から約${blank(st.descIn2, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH2, st.descM2)}頃になりますと、着陸に備えまして再びシートベルトサインを点灯させていただく予定でございます。なお、このお時間はあくまで目安でございます。空港周辺の状況によりましては早めに点灯することもございますので、化粧室をご利用予定のお客様はどうぞお早めにご利用ください。` });
+      `この飛行機は、今から約${blank(st.descIn1, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH1, st.descM1)}頃になりますと、${blank(st.dest)}空港へ向けて徐々に高度を下げて参ります。その後、今から約${blank(st.descIn2, '〔◯〕')}<span class="pa-fix">分後</span>の${hm(st.descH2, st.descM2)}頃になりますと、着陸に備えまして再度シートベルトサインを点灯させていただく予定でございます。なお、このお時間はあくまで目安でございます。空港周辺の状況によりましては早めに点灯することもございますので、化粧室をご利用予定のお客様はどうぞお早めにご利用ください。` });
 
     P.push({ id: 'scenery', label: '景色', html:
-      `また現在皆さまの右手には冠雪した富士山がご覧いただけます。どうぞご覧ください。` });
+      st.fujiMode === 'soon'
+        ? `もうあと約${blank(st.fujiMin, '〔◯〕')}<span class="pa-fix">分</span>ほどいたしますと、皆さまの<span class="pa-ph">〔右手／左手〕</span>に冠雪した富士山が見えて参ります。空から眺める富士山を、ぜひお楽しみください。`
+        : `現在、皆さまの<span class="pa-ph">〔右手／左手〕</span>には冠雪した富士山がご覧いただけます。空から眺める富士山を、ぜひお楽しみください。` });
 
     const dest = `${blank(st.dest)}<span class="pa-fix">空港</span>`;
     const arrT = `${hm(st.arrH, st.arrM)}<span class="pa-fix">頃</span>`;
@@ -123,13 +127,16 @@
     const arrRJ = arrR ? `<span class="pa-fill">${esc(arrR.jp)}</span>` : '<span class="pa-ph">〔到着が遅れる理由〕</span>';
     let arr = '';
     if (c === 1) {
-      arr = `現在のところ${dest}への着陸は${arrT}を予定しており、皆さまを定刻にて駐機場へご案内できる見込みでございます。`;
+      arr = st.arrStyle === 'near'
+        ? `また、皆さまの${dest}へのご案内予定ですが、現在のところ、定刻の${arrT}の着陸を予定しております。`
+        : `また、皆さまの${dest}へのご案内予定ですが、現在のところ${arrT}の着陸を予定しており、定刻にて駐機場へご案内できる見込みでございます。`;
     } else if (c === 2) {
       arr = `また、皆さまの${dest}へのご案内予定ですが、本日は${arrRJ}により、現在のところ定刻より約${blank(st.lateMin, '〔◯〕')}<span class="pa-fix">分</span>遅れの、${arrT}の到着を予定しております。お急ぎのところ、皆さまにはご不便、ご迷惑をおかけいたしますことをお詫び申し上げます。`;
     } else if (c === 3) {
       arr = `本日は${depRJ}により出発が遅れましたことを、お詫び申し上げます。`
-        + (st.fast ? `当機は少しでも速く飛ぶことのできる高度を選定し、安全の範囲内で最大限の速度にて飛行を続けております。` : '')
-        + `現在のところ${dest}へは${arrT}の到着を予定しており、定刻にて駐機場へご案内できる見込みでございます。`;
+        + (st.fast
+          ? `当機は少しでも速く飛ぶことのできる高度を選定し、安全の範囲内で最大限の速度にて飛行を続けております。その結果、空港周辺の混雑状況にもよりますが、現在のところ${dest}へは${arrT}の到着を予定しており、定刻どおり駐機場へご案内できる見込みでございます。`
+          : `しかしながら、現在のところ${dest}へは${arrT}の到着を予定しており、空港周辺の混雑状況にもよりますが、定刻どおり駐機場へご案内できる見込みでございます。`);
     } else {
       // v1.9.121 日本語④：12/8 に確定した文（v1.9.108 では 12/1 の原文を入れてしまっていた）
       arr = `本日は${depRJ}により出発が遅れましたことを、お詫び申し上げます。`
@@ -138,8 +145,7 @@
     }
     P.push({ id: 'arrival', label: '到着予定', html: arr });
 
-    let close = `それでは到着までどうぞごゆっくりお過ごしください。\n重ねまして本日は${blank(st.airline)}をご利用いただきまして誠にありがとうございます。`;
-    if (st.season) close += `\n\n大変暑い日が続いておりますので到着後もどうぞお身体に気をつけてお過ごしください。`;
+    let close = `それでは到着までどうぞごゆっくりお過ごしください。\n重ねまして本日は${blank(st.airline)}をご利用いただきまして、誠にありがとうございます。`;
     close += `\n\n失礼いたします。`;
     P.push({ id: 'closing', label: '結び', html: close });
     return P;
@@ -187,10 +193,16 @@
   }
 
   function parts() { return st.lang === 'en' ? enParts() : jpParts(); }
+  // 入れる部分だけを並べる。つなぎ言葉の自動調整（12/4 t326u）：先頭に来た部品が「また、」で始まるときは「また、」を外す
+  function shownParts() {
+    const L = parts().filter((p) => st.parts[p.id] !== false).map((p) => Object.assign({}, p));
+    if (L.length && L[0].html.startsWith('また、')) L[0].html = L[0].html.slice('また、'.length);
+    return L;
+  }
 
   function plainText() {
     const box = document.createElement('div');
-    return parts().filter((p) => st.parts[p.id] !== false).map((p) => {
+    return shownParts().map((p) => {
       box.innerHTML = p.html.replace(/<br\s*\/?>/g, '\n');
       return box.textContent;
     }).join('\n\n');
@@ -212,7 +224,7 @@
     const depD = st.dep === 'delayed', arrD = st.arr === 'delayed';
     const bothDiff = c === 4 && st.depReason && st.arrReason && st.depReason !== st.arrReason;
     const P = parts();
-    const comboLabel = { 1: '① 定刻出発・定刻到着', 2: '② 定刻出発・到着遅れ', 3: '③ 出発遅れ・定刻到着', 4: '④ 出発遅れ・到着遅れ' }[c];
+    const comboLabel = { 1: (st.lang === 'jp' && st.arrStyle === 'near') ? "①' 定刻出発・着陸がほぼ定刻" : '① 定刻出発・定刻到着', 2: '② 定刻出発・到着遅れ', 3: '③ 出発遅れ・定刻到着', 4: '④ 出発遅れ・到着遅れ' }[c];
 
     let controls = `<div class="card pa-ctrl">
       <div class="pa-row"><span class="pa-lab">出発</span>${seg('dep', st.dep, [['ontime', '定刻'], ['delayed', '遅れ']])}</div>
@@ -222,6 +234,9 @@
     if (bothDiff && st.lang === 'en') {
       controls += `<div class="pa-row"><span class="pa-lab">英語で言う理由</span>${seg('enReasonFrom', st.enReasonFrom, [['dep', '出発側'], ['arr', '到着側']])}</div>`;
     }
+    if (c === 1 && st.lang === 'jp') {
+      controls += `<div class="pa-row"><span class="pa-lab">言い方</span>${seg('arrStyle', st.arrStyle, [['normal', '定刻にて駐機場へ'], ['near', '着陸がほぼ定刻']])}</div>`;
+    }
     controls += `<div class="pa-row"><span class="pa-lab">言語</span>${seg('lang', st.lang, [['jp', '日本語'], ['en', 'English']])}</div>
       <div class="pa-combo">${esc(comboLabel)}</div>
     </div>`;
@@ -229,7 +244,7 @@
     const scenes = `<div class="pa-scenes">
       <details class="card pa-scene" open>
         <summary>巡航のアナウンス</summary>
-        <div class="pa-script" lang="${st.lang === 'en' ? 'en' : 'ja'}">${P.filter((p) => st.parts[p.id] !== false).map((p) => `<p class="pa-part" data-part="${p.id}">${p.html.replace(/\n/g, '<br>')}</p>`).join('')}</div>
+        <div class="pa-script" lang="${st.lang === 'en' ? 'en' : 'ja'}">${shownParts().map((p) => `<p class="pa-part" data-part="${p.id}">${p.html.replace(/\n/g, '<br>')}</p>`).join('')}</div>
         <div class="pa-actions"><button type="button" class="btn" data-act="copy">コピー</button><button type="button" class="btn" data-act="reset">リセット</button><span class="pa-copied" hidden>コピーしました</span></div>
       </details>
     </div>`;
@@ -244,6 +259,8 @@
         ${st.lang === 'jp' ? textField('pos1', '先ほど抜けた上空') + textField('pos2', 'まもなく差し掛かる上空') : ''}
         ${st.lang === 'jp' ? `<div class="pa-row pa-times"><span class="pa-lab">降下開始</span><span class="pa-grp">${textField('descIn1', '今から（分後）', '', 'numeric')}</span><span class="pa-grp">${textField('descH1', '時', '', 'numeric')}${textField('descM1', '分', '', 'numeric')}</span></div>
         <div class="pa-row pa-times"><span class="pa-lab">サイン点灯</span><span class="pa-grp">${textField('descIn2', '今から（分後）', '', 'numeric')}</span><span class="pa-grp">${textField('descH2', '時', '', 'numeric')}${textField('descM2', '分', '', 'numeric')}</span></div>` : ''}
+        ${st.lang === 'jp' ? `<div class="pa-row"><span class="pa-lab">富士山</span>${seg('fujiMode', st.fujiMode, [['now', '今見える'], ['soon', 'もう少しで見える']])}</div>` : ''}
+        ${st.lang === 'jp' && st.fujiMode === 'soon' ? textField('fujiMin', 'もうあと約（分）', '', 'numeric') : ''}
         <div class="pa-row pa-times"><span class="pa-lab">到着予定</span>${textField('arrH', '時', '', 'numeric')}${textField('arrM', '分', '', 'numeric')}</div>
         ${c === 2 ? textField('lateMin', st.lang === 'en' ? 'Minutes behind' : '遅れ（分）', '', 'numeric') : ''}
       </div>
@@ -251,7 +268,6 @@
 
     const toggles = `<details class="card pa-toggles"${st.open.parts ? ' open' : ''} data-det="parts"><summary>入れる部分</summary>
       <div class="pa-checks">${P.map((p) => `<label class="pa-check"><input type="checkbox" data-part-toggle="${p.id}"${st.parts[p.id] !== false ? ' checked' : ''} /> ${esc(p.label)}</label>`).join('')}
-      ${st.lang === 'jp' ? `<label class="pa-check"><input type="checkbox" data-k-check="season"${st.season ? ' checked' : ''} /> 季節のひとこと（暑い日）</label>` : ''}
       ${st.lang === 'jp' && (c === 3 || c === 4) ? `<label class="pa-check"><input type="checkbox" data-k-check="fast"${st.fast ? ' checked' : ''} /> 速く飛ぶ文</label>` : ''}
       </div>
     </details>`;
@@ -310,7 +326,7 @@
   function refreshScript(root) {
     const sc = root.querySelector('.pa-script');
     if (!sc) return;
-    sc.innerHTML = parts().filter((p) => st.parts[p.id] !== false).map((p) => `<p class="pa-part" data-part="${p.id}">${p.html.replace(/\n/g, '<br>')}</p>`).join('');
+    sc.innerHTML = shownParts().map((p) => `<p class="pa-part" data-part="${p.id}">${p.html.replace(/\n/g, '<br>')}</p>`).join('');
   }
 
   function init() {
@@ -320,5 +336,5 @@
     bind(root);
   }
 
-  window.FBPA = { init, _state: () => st, _jp: jpParts, _en: enParts, _combo: combo, _enReasonId: enReasonId, _altInfo: altInfo, REASONS };
+  window.FBPA = { init, _state: () => st, _jp: jpParts, _en: enParts, _shown: shownParts, _combo: combo, _enReasonId: enReasonId, _altInfo: altInfo, REASONS };
 })();
