@@ -69,13 +69,16 @@
   function geoMsg(text, ms) {
     if (!map) return;
     if (!geoMsgEl) { geoMsgEl = document.createElement('div'); geoMsgEl.className = 'fb-geo-msg'; map.getContainer().appendChild(geoMsgEl); }
-    geoMsgEl.textContent = text; geoMsgEl.style.display = 'block';
+    // v1.9.124 文中の改行（\n）は <br> として表示する（文字列は textContent で入れるので HTML としては解釈されない）
+    geoMsgEl.textContent = '';
+    String(text).split('\n').forEach((part, i) => { if (i) geoMsgEl.appendChild(document.createElement('br')); geoMsgEl.appendChild(document.createTextNode(part)); });
+    geoMsgEl.style.display = 'block';
     clearTimeout(geoMsgTimer); geoMsgTimer = setTimeout(() => { geoMsgEl.style.display = 'none'; }, ms || 7000);
   }
   function geoError(err, manual) {
     console.warn('[FBMap] 位置情報を取得できませんでした', err && err.code, err && err.message);
     if (err && err.code === 1) {
-      if (manual || !geoDeniedShown) geoMsg('位置情報が許可されていません。端末の設定で、位置情報を許可してください。', 10000);
+      if (manual || !geoDeniedShown) geoMsg('位置情報が許可されていません。\n端末の設定で、位置情報を許可してください。', 10000);
       geoDeniedShown = true;
     } else if (manual) {
       geoMsg(err && err.code === 3 ? '現在地の取得に時間がかかっています。取得でき次第表示します。' : '現在地を取得できません（電波状況など）。取得でき次第表示します。', 6000);
