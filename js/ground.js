@@ -1028,7 +1028,7 @@
   function render(el, pack, ctx) {
     lastPack = pack; lastEl = el; lastCtx = ctx;
     // 地上図から外した空港（OSM に誘導路名が無く、ユーザーが削除を指定）。SETTINGS / WX には残す。
-    const GROUND_SKIP = new Set(['RJDC', 'RJOA']);
+    const GROUND_SKIP = new Set(['RJOA']);
     const airports = ((ctx && ctx.airports) || []).filter((i) => !GROUND_SKIP.has(i));
     const names = (ctx && ctx.names) || {};
     if (!ui.icao || !airports.includes(ui.icao)) ui.icao = airports[0] || ui.icao;
@@ -1039,7 +1039,7 @@
       `<button type="button" class="gc-chip${ui.filter[k] ? ' on' : ''}" data-f="${k}"><b style="background:${color}"></b>${label} ${n}</button>`;
 
     if (!g) {
-      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
+      el.innerHTML = head(chips) + `<div class="gc-msg">この空港の地上図は、このパックに入っていません。対応空港は主要国内空港（羽田・成田・福岡・北九州・関西・伊丹・中部・新千歳・那覇・山口宇部・仙台など）と台北桃園・台北松山・高雄です。次のパック更新後に表示されます。</div>`;
       bindChrome(el);
       return;
     }

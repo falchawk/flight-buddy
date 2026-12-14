@@ -157,11 +157,8 @@ label.block{margin-top:14px}
 .badge.carried{background:var(--warn-bg);color:var(--warn-fg)}
 .badge.pending{background:var(--warn-bg);color:var(--warn-fg)}   /* 図の画像が取得中・古いコマ */
 .img-note{margin-top:6px}
-/* iPad（本文幅が広がる 760px〜）：取得中・古いコマの印は指でも読める大きさに */
+/* iPad（本文幅が広がる 760px〜）：取得中・古いコマの印（.badge.pending/.carried）・.img-note・チャート見出しの印の iPad だけの拡大は取り消し（他の端末と同じ大きさ） */
 @media (min-width:760px){
-  .badge.pending,.badge.carried{font-size:13.5px;padding:5px 12px}
-  .img-note{font-size:15px;line-height:1.55}
-  #tab-wx .chart-head .badge{font-size:13.5px}
   .status-bar{font-size:14px;padding:8px 20px}
   #status-text{line-height:1.5}
 }
@@ -969,24 +966,11 @@ label.block{margin-top:14px}
 .fpc-fin{margin-top:10px;font-size:12px;color:var(--text-dim);text-align:center}
 
 .fpc[hidden],#manuals-list[hidden]{display:none!important}
+/* iPad（760px〜）：FP変更・MANUALS サブタブの iPad だけの文字・ボタンの拡大は取り消し（他の端末と同じ大きさ）。2列の並び（.fpc-calc の grid）だけ残す */
 @media (min-width:760px){
-  .manual-sub .chip{font-size:16px;padding:11px 12px}
-  .fpc-title{font-size:20px}.fpc-reset{font-size:15px;padding:10px 18px}
-  .fpc-head .hint{font-size:14px}
-  .fpc-step{padding:16px 18px}
-  .fpc-lines{font-size:16.5px;line-height:1.7}
-  .fpc-q{font-size:19px;margin:10px 0 10px}
-  .fpc-opt{font-size:17px;padding:14px 16px;min-height:50px;line-height:1.5}
-  .fpc-block{padding:14px 16px 10px}.fpc-block h4{font-size:16px}
-  .fpc-orig summary{font-size:15px;padding:8px 0}.fpc-orig p{font-size:15px;line-height:1.7}
-  .fpc-cite{font-size:13.5px}
-  .fpc-calc{padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+  .fpc-calc{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
   .fpc-calc>.fpc-calc-t,.fpc-calc>.fpc-res,.fpc-calc>.fpc-mode{grid-column:1/-1}
   .fpc-calc>.fpc-in{justify-content:flex-end} /* ラベルの行数が違う隣どうしでも入力欄の高さをそろえる */
-  .fpc-calc-t{font-size:14px}.fpc-in{font-size:15px}
-  .fpc-in input{font-size:19px;padding:11px 12px}.fpc-in em{font-size:15px}
-  .fpc-res{font-size:16.5px}.fpc-note{font-size:14px}.fpc-fin{font-size:14px}
-  .fpc-mode .chip{font-size:15.5px;padding:10px 16px}
 }
 /* ---------- ALT TREND（WX・人気巡航高度）*/
 .alttrend .at-chips{display:flex;gap:2px;background:var(--bg-elev);border-radius:12px;padding:3px;margin:8px 0}
