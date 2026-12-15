@@ -43,6 +43,12 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     console.log('SWIM SKIP env-missing');
     return;
   }
+  // SWIM のメンテナンス時間帯（lib/swimMaintenance.js）：時間帯の中では SWIM へ一切問い合わせず、前回の取得分（swim.json）をそのまま残す
+  const maint = require('./lib/swimMaintenance').activeWindow();
+  if (maint) {
+    console.log(maint.invalid ? 'SWIM SKIP maintenance-file-invalid' : `SWIM SKIP maintenance ${maint.start_utc}/${maint.end_utc}`);
+    return;
+  }
   const session = require('./lib/swimSession');
   const swim = require('./swim');
   const { fetchLostCommProceduresByIcao } = require('./swimAip');
@@ -198,6 +204,12 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
     // 失敗時は前回の成功分を残す（fetchedAt は前回のまま＝古さが画面に出る）
     if (r && (r.ok || r.merged)) out[p] = r; // merged＝止めた空港の前回分・エラー時の前回分を空港ごとに引き継ぎ済み
     else out[p] = prev[p] && prev[p].ok ? { ...prev[p], lastError: (r && (r.error || r.note)) || '取得失敗', lastTriedAt: r && r.fetchedAt } : r;
+  }
+  // 取得の途中でメンテナンス時間帯に入った場合も、前回の取得分と安全装置の状態はそのまま残す（失敗として記録しない）
+  const maintLate = require('./lib/swimMaintenance').activeWindow();
+  if (maintLate) {
+    console.log(maintLate.invalid ? 'SWIM SKIP maintenance-file-invalid' : `SWIM SKIP maintenance ${maintLate.start_utc}/${maintLate.end_utc}`);
+    return;
   }
   session.persistSession();
   // 401/403 を受けたサービスは、全体を BACKOFF_H 止める（空港のせいではないので空港ごとの backoff・除外には入れない）

@@ -52,6 +52,12 @@ const FETCH_TIMEOUT_MS = 10000;
 const OVERALL_LOGIN_TIMEOUT_MS = 20000;
 
 function fetchWithTimeout(url, options = {}) {
+  // 最後の関門：SWIM のメンテナンス時間帯の中では、ログインを含めて SWIM へ何も送らない（lib/swimMaintenance.js）
+  if (require('./swimMaintenance').activeWindow()) {
+    const e = new Error('SWIM のメンテナンス時間帯のため問い合わせません。');
+    e.code = 'SWIM_MAINTENANCE';
+    return Promise.reject(e);
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
@@ -246,6 +252,7 @@ async function performLogin() {
   try {
     loginPageRes = await fetchWithTimeout(LOGIN_PAGE_URL, { headers: { 'User-Agent': USER_AGENT } });
   } catch (e) {
+    if (e && e.code === 'SWIM_MAINTENANCE') throw e;
     logError('ログインページ取得の通信エラー:', e.message);
     throw makeError('LOGIN_PAGE_FETCH_FAILED', `SWIMログイン画面の取得に失敗しました（${e.message}）。`);
   }
@@ -337,7 +344,7 @@ async function ensureLoggedIn() {
       }, OVERALL_LOGIN_TIMEOUT_MS);
     });
     loginPromise = Promise.race([performLogin(), timeoutPromise]).finally(() => clearTimeout(loginTimer)).then((v) => { guard.clearLoginBlock(); return v; }, (e) => {
-      if (!(e && e.code === 'ENV_MISSING')) {   // 認証情報が無いだけの時は SWIM に何も送っていないので止めない
+      if (!(e && (e.code === 'ENV_MISSING' || e.code === 'SWIM_MAINTENANCE'))) {   // メンテナンス中は SWIM に何も送っていないので止めない
         loginBlockMem = guard.tripLoginBlock(e && e.code);
         logError('ログインに失敗したため、', guard.BACKOFF_H, '時間はログインしません。');
       }
