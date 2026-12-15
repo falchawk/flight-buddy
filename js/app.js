@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.133';
+  const APP_VERSION = '1.9.134';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1624,7 +1624,7 @@
     const ft = sm.fetched || {}, age = (t) => (t ? `${esc(fmtJst(t))}（${esc(ageText(t))}）` : '時刻不明');
     el.innerHTML = `ボットが取得：国内 ${sm.targets}空港（パックの国内空港すべて）。取得元ごとの頻度と最終取得：<br>`
       + `ATIS（15分ごと）：${at?.ok ? `${sm.atis}空港（SWIM ATIS の対象は${sm.atisSupported}空港） ・ ${age(at.fetchedAt)}` : esc(at?.note || '未取得')}<br>`
-      + `空港プロファイル＝SWIM の METAR/TAF（15分ごと）：${sm.profile}/${sm.targets}空港 ・ ${age(ft.profile)}<br>`
+      + `空港プロファイル（停止中）：${sm.profile}/${sm.targets}空港 ・ ${age(ft.profile)}<br>`
       + `NOTAM（6時間ごと＝00/06/12/18時 JST）：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc(n?.note || '未取得')}<br>`
       + `AIP（AD 2・Lost Communication。1日1回＝4時台 JST）：Lost Comm ${sm.lostComm}/${sm.targets}空港（AIP に該当項目がある空港のみ） ・ ${age(ft.aip)}<br>`
       + `NOAA 空港情報・国内（参考値。1日1回＝4時台 JST）：${age(ft.noaa)}<br>`
