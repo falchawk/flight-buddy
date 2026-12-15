@@ -599,8 +599,7 @@ def sat_note(band, frames):
     except Exception:  # noqa: BLE001
         when = ""
     if SAT_SRC.get(band) == "tiles":
-        return (f"出典: 気象庁 ひまわり配信タイル（bosai・フルディスク 10分間隔、観測の約5分後に公開）を日本域に切り出して合成、海岸線・県境は気象庁地図。"
-                f"{when}。画像の右下にも JST 時刻を入れています。")
+        return (f"出典: 気象庁 ひまわり配信タイル、海岸線・県境は気象庁地図。{when}。")
     return f"出典: 気象庁 ひまわり日本域画像（旧配信。タイル配信が取れなかったため代替）。{when}。"
 
 
@@ -793,8 +792,7 @@ def analysis30(F, errors):
         di = max([i for i, fr in enumerate(frames) if fr["kind"] == "ANALYSIS"] or [0])
         vid = f"plan{code}" if kind == "plan" else f"cs{code}"
         variants.append(variant(vid, name, frames, di, group))
-    note = (f"ANALYSIS＝気象庁 airinfo（毎時、直近6時刻）、FORECAST＝MetAir（初期 {init:%d日%H}Z、解析最新時刻から+{FCST_MAX_H}hまで）。"
-            "平面図は FL410・FL390〜FL110・FL090（ソースに FL400・FL100 は無い。奇数 FL のみ）。" if init else "")
+    note = ""
     p = product("三十分大気解析", f"{SRC_JMA} / MetAir", variants, "cs205", note)
     p["groupDefaults"] = {"平面図": "plan39", "断面図（航空路）": "cs205", "断面図（経度）": "cs252"}  # 平面図の既定は FL390、経度の断面図の既定は 140E（cs252。v1.9.129）
     return p
@@ -1025,11 +1023,11 @@ def build_charts(data_dir, airports, workers=16):
             {"id": "a30", "label": "三十分大気解析", "product": parts.get("a30") or product("三十分大気解析", SRC_METAIR, [])},
         ]},
         {"id": "fxfe", "label": "高層天気図", "defaultItem": 1, "items": [
-            {"id": "aupq", "label": "AUPQ", "product": single("AUPQ35 / AUPQ78", "気象庁 数値予報天気図（PDF）／取得失敗時は n-kishou.com", up.get("aupq"), note="オレンジ線＝日本の海岸線、赤い L＝低気圧中心、青い H＝高気圧中心（PDF のベクターから自動で重ね描き。付けられなかった時は原図のまま）")},
+            {"id": "aupq", "label": "AUPQ", "product": single("AUPQ35 / AUPQ78", "気象庁 数値予報天気図（PDF）", up.get("aupq"), note="オレンジ線＝日本の海岸線、赤い L＝低気圧中心、青い H＝高気圧中心（PDF のベクターから自動で重ね描き。付けられなかった時は原図のまま）")},
             {"id": "fxjp106", "label": "FXJP106", "product": single("FXJP106 国内航空路6・12時間予想断面図", SRC_JMA, up.get("fxjp106"))},
             {"id": "fxfe502", "label": "FXFE502", "product": single("FXFE502", SRC_JMA, up.get("fxfe502"))},
             {"id": "fxfe5782", "label": "FXFE5782", "product": single("FXFE5782", SRC_JMA, up.get("fxfe5782"))},
-            {"id": "fxjp854", "label": "FXJP854", "product": single("FXJP854", "気象庁 数値予報天気図（PDF）／取得失敗時は n-kishou.com", up.get("fxjp854"))},
+            {"id": "fxjp854", "label": "FXJP854", "product": single("FXJP854", "気象庁 数値予報天気図（PDF）", up.get("fxjp854"))},
         ]},
         {"id": "lowLevel", "label": "悪天予想", "defaultItem": 0, "items": [
             {"id": "fbjp", "label": "FBJP", "product": single("FBJP 国内悪天予想図", SRC_JMA, up.get("fbjp"))},

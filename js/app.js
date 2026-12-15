@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.140';
+  const APP_VERSION = '1.9.141';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -311,7 +311,7 @@
     if (!m) { $('brief-meta').textContent = ''; $('brief-body').innerHTML = '<p class="hint">まだパックがありません。オンラインで一度開くと自動で保存されます。</p>'; return; }
     $('brief-meta').innerHTML = b?.ok && b?.writtenAt ? `${esc(fmtJst(b.writtenAt))}（${esc(briefKindLabel(b))}）` : '';
     const carried = b?.ok && b.carriedOver ? `<p class="hint"><span class="badge stale">前回のブリーフ</span> 本文は ${esc(fmtJst(b.writtenAt))} 作成（${esc(ageText(b.writtenAt))}）。METAR/TAF・図は最新パックの内容です。</p>` : '';
-    $('brief-body').innerHTML = carried + `<div class="brief-text">${b?.ok && b.text ? mdToHtml(b.text) : '<p class="hint">いまのブリーフ本文はまだありません。自動作成は、その日の初便の3時間前（便が無い日・午後便の日は 08:30）までに行います。</p>'}</div>`;
+    $('brief-body').innerHTML = carried + `<div class="brief-text">${b?.ok && b.text ? mdToHtml(b.text) : '<p class="hint">いまのブリーフ本文はまだありません。</p>'}</div>`;
     hydrateBriefImages($('brief-body'), b);
     layoutBriefCols();
   }
@@ -378,7 +378,7 @@
         const rec = window.FBWxLive.receivedAt;
         liveHint = ` ／ LIVE ${navigator.onLine ? '更新' : '受信'} ${esc(fmtJst(rec))}（${esc(ageText(rec))}）`;
       }
-      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))} ／ 出所 ${esc(wx.source)}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>（旧版と同じ色。ライトモードは見やすいよう同じ色相で濃いめ）。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">天候区分：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
+      list.insertAdjacentHTML('beforeend', `<p class="hint" style="margin:0 14px">取得 ${esc(fmtJst(wx.fetchedAt))}${liveHint}</p><div class="legend" style="margin:4px 14px"><div class="wx-legend-main">TAF：<span class="taf-token-becmg">BECMG</span> <span class="taf-token-tempo">TEMPO</span> <span class="taf-token-fm">FM</span> <span class="taf-token-prob">PROB30/40</span>。METAR の TEMPO/BECMG も同じ色。<span class="hl-ifr">赤</span>＝IFR/LIFR の要因（視程 5000m 未満・シーリング 1000ft 未満）。MVFR は強調しません。<button type="button" class="badge wx-crit-btn" data-wx-crit aria-expanded="false" aria-controls="wx-crit">天候区分：</button></div><div id="wx-crit" class="wx-crit hidden">IFR/VFR の境界は日本の航空法（施行規則第5条第4号）＝視程 5000m・雲高 300m(1000ft)。国土交通大臣が告示で指定した空港（管制圏内で 8km/450m。<b>告示空港: 8km/1500ft</b>）だけは 視程 8000m・雲高 1500ft(450m) が境界で、MVFR は 8000m〜5SM・1500〜3000ft（<b>現在、指定されている空港は 0 件</b>。AIP Japan ENR 1.2 で確認。指定されると各空港のカードに「告示空港: 8km/1500ft」と出ます）。日本に無い MVFR/LIFR は FAA 基準。VFR 視程 &gt;5SM かつ シーリング &gt;3000ft ／ MVFR 視程 5000m〜5SM または 1000〜3000ft ／ IFR 視程 &lt;5000m または &lt;1000ft ／ LIFR 視程 &lt;1SM または &lt;500ft。</div></div>`); setupWxCritToggle(); if (wxCritOpen) { list.querySelectorAll('[data-wx-crit]').forEach((x) => x.setAttribute('aria-expanded', 'true')); list.querySelectorAll('.wx-crit').forEach((x) => x.classList.remove('hidden')); } }
     for (const icao of icaos) {
       const e = wxOf(icao);
       const card = document.createElement('div'); card.className = 'card';
@@ -390,7 +390,7 @@
         const cat = latest ? window.FBWx.flightCategory(latest.raw, icao) : null;
         const speci = !!(e.speci || (latest && window.FBWxLive && window.FBWxLive.isSpeci(latest)));
         const ms = window.FBWx.metarState(e, null, icao);
-        body = `<div class="wxc-m">${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）・海外空港は1時間ごとに更新</p>` : '')}
+        body = `<div class="wxc-m">${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）</p>` : '')}
           <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA" title="METAR から視程・雲高を読み取れないため天候区分を判定できません">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '天候区分の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '天候区分の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
           ${latest ? `<div class="raw${speci ? ' speci-now' : ''}">${window.FBWx.highlight(latest.raw, icao)}</div>` : naBox('METAR 未取得')}
           ${srcNotes(e, 'metar')}
@@ -621,11 +621,11 @@
     // ALT TREND（人気巡航高度）：画面は英語のみ。データはパックの altTrend
     if (cat.id === 'alttrend') { meta.innerHTML = ''; meta.hidden = true; if (window.FBAltTrend) window.FBAltTrend.render(body, state.pack?.altTrend); return; }
     if (!ch) { meta.textContent = 'パックがありません。'; return; }
-    if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません（旧形式のパック）。更新をお待ちください。</span>'; return; }
+    if (cats.length < 2) { meta.innerHTML = '<span class="hint">このパックには図がありません。更新をお待ちください。</span>'; return; }
     const errs = ch.errors || [];
     const imS = state.pack?.imageState;
     const imMeta = imS && !imS.complete ? ` <span class="badge pending">${[imS.loading ? `取得中 ${imS.loading}` : '', imS.stale ? `古いコマ ${imS.stale}` : ''].filter(Boolean).join('・')}/${imS.variants}</span>` : '';
-    meta.innerHTML = `取得 ${esc(fmtJst(ch.fetchedAt))}（${esc(ageText(ch.fetchedAt))}）・ 端末に保存済み（Windy 以外はオフライン表示可）${imMeta}${errs.length ? ` <details class="chart-errors"><summary>今回取得できなかった図 ${errs.length}件</summary><div class="hint">${errs.map(esc).join('<br>')}</div></details>` : ''}`;
+    meta.innerHTML = `取得 ${esc(fmtJst(ch.fetchedAt))}（${esc(ageText(ch.fetchedAt))}）${imMeta}${errs.length ? ` <details class="chart-errors"><summary>今回取得できなかった図 ${errs.length}件</summary><div class="hint">${errs.map(esc).join('<br>')}</div></details>` : ''}`;
     // AIRPORT の「飛行場時系列」の隣に「気温の鉛直分布」（逆転層。パックの inv から端末内で描く）
     const items = (cat.id === 'airport' && window.FBInversion && !(cat.items || []).some((it) => it.id === 'inversion'))
       ? (() => { const l = (cat.items || []).slice(); const i = l.findIndex((it) => it.id === 'apseries'); l.splice(i < 0 ? l.length : i + 1, 0, { id: 'inversion', label: '気温の鉛直分布', product: { type: 'inversion', title: '気温の鉛直分布（逆転層）' } }); return l; })()
@@ -669,7 +669,7 @@
     const running = !!(state.imgJob && state.imgJob.running);
     const got = `新しいコマ ${v.imgHave}/${v.imgTotal}`;
     if (v.imgState === 'loading') return `<div class="chart-note hint img-note">${running ? '取得中。' : '未取得（オンラインで続き）。'}届いたコマから表示（${esc(got)}）。</div>`;
-    return `<div class="chart-note hint img-note">前のパックのコマ（古いコマ）を表示中${running ? '・新しい図は取得中' : '・新しい図は未取得'}（${esc(got)}）。そろえば切り替わります。</div>`;
+    return `<div class="chart-note hint img-note">前のパックのコマ（古いコマ）を表示中${running ? '' : '・新しい図は未取得'}（${esc(got)}）。</div>`;
   }
   function renderProduct(cat, item, vbox, body) {
     const p = item.product || {};
@@ -1000,7 +1000,7 @@
     // v1.9.119 件数・「見つかりません」などの説明と Google で検索は #fl-meta（横向き iPad では左の列。右の列は検索結果の一覧だけ）。縦向き・スマホでは今までと同じ位置に見える
     const meta = $('fl-meta'), notes = $('fl-notes'), landFl = window.matchMedia('(orientation:landscape) and (min-width:1000px)').matches;
     meta.innerHTML = ''; notes.innerHTML = '';
-    if (!d || !d.rows) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">パックに時刻表がありません（次回の自動更新で入ります）。</p>'; cbar.innerHTML = ''; $('fl-status').innerHTML = ''; return; }
+    if (!d || !d.rows) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">パックに時刻表がありません。</p>'; cbar.innerHTML = ''; $('fl-status').innerHTML = ''; return; }
     const have = (d.carriers || []).filter((c) => c.count > 0);
     cbar.innerHTML = '';
     { const a = chip('ALL', fl.carrier === 'ALL', () => { fl.carrier = 'ALL'; renderFlights(); }); a.classList.add('al-all'); cbar.appendChild(a); }
@@ -1008,8 +1008,7 @@
     if (fl.carrier !== 'ALL' && !have.some((c) => c.iata2 === fl.carrier)) fl.carrier = 'ALL';
     const q = $('fl-search').value;
     // 収録状況
-    $('fl-status').innerHTML = `<p class="hint">時刻表の取得 ${esc(fmtJst(d.fetchedAt))}（${esc(ageText(d.fetchedAt))}。1日1回・4時台 JST に全ソースを取得）・ ${d.rows.length}行。${esc(d.note || '')}</p><table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし（今後対応）') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>
-      ${d.operators ? `<p class="hint">ODPTで運航会社が分かる便：${Object.entries(d.operators).map(([k, v]) => `${esc(k)} ${v}`).join(' ・ ')}</p>` : ''}`;
+    $('fl-status').innerHTML = `<p class="hint">時刻表の取得 ${esc(fmtJst(d.fetchedAt))}（${esc(ageText(d.fetchedAt))}。1日1回・4時台 JST に全ソースを取得）・ ${d.rows.length}行。${esc(d.note || '')}</p><table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし（今後対応）') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>`;
     if (!q.trim()) { res.innerHTML = ''; meta.innerHTML = `<p class="hint">便名を入力してください。収録 ${have.map((c) => c.code).join(' ')}</p>`; return; }
     const r = window.FBFlights.search(d, q, { carrier: fl.carrier, date: fl.date });
     if (r.query?.bad) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">便名の形が読み取れません（例：NH774 / 774）。</p>'; return; }
@@ -1067,7 +1066,7 @@
     const na = state.pack?.notamArea, meta = $('area-meta'), catsNav = $('area-cats'), list = $('area-list'), legend = $('area-legend'), mapEl = $('area-map');
     catsNav.innerHTML = ''; list.innerHTML = ''; legend.innerHTML = '';
     if (!state.pack) { meta.textContent = 'パックがありません。'; return; }
-    if (!na) { meta.innerHTML = '<span class="hint">このパックに空域NOTAMがありません。次の更新（6時間ごと）をお待ちください。</span>'; return; }
+    if (!na) { meta.innerHTML = '<span class="hint">このパックに空域NOTAMがありません。次の更新をお待ちください。</span>'; return; }
     const now = Date.now();
     const defHide = Object.entries(na.cats).filter(([, v]) => !v.default).map(([k]) => k);
     const hide = new Set(lsGet(LS.areaHide, defHide));
@@ -1157,7 +1156,7 @@
       box.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${badge}</div>${src}${body}`;
       list.appendChild(box);
     }
-    if (n?.source) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = `出所：${n.source}${n.fetchedAt ? `（${fmtJst(n.fetchedAt)}取得・${ageText(n.fetchedAt)}）` : ''} ／ 6時間ごとに更新（00/06/12/18時 JST）`; list.appendChild(p); }
+    if (n?.source) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = `出所：${n.source}${n.fetchedAt ? `（${fmtJst(n.fetchedAt)}取得・${ageText(n.fetchedAt)}）` : ''}`; list.appendChild(p); }
     if (navigator.onLine) { const p = document.createElement('p'); p.innerHTML = '<a href="https://top.swim.mlit.go.jp" target="_blank" rel="noopener">SWIM portal（公式）を開く ▶</a>'; list.appendChild(p); }
   }
 
@@ -1369,7 +1368,7 @@
       const m = state.pack?.manifest;
       const bytes = m && window.FBPack.deviceBytes ? window.FBPack.deviceBytes(m, wantedAirports()) : 0;
       // SETTINGS の取得範囲の説明（以前の静的文と実行時の文を1つにまとめたもの）
-      $('ap-sync').innerHTML = `<p class="hint">ボットはパックの全${m ? ` ${m.airports.length} ` : ''}空港（METAR/TAF のある国内空港すべて＋日本の航空会社が過去・現在に使った海外空港）を取得しています（国内：METAR/TAF・ATIS・図は15分ごと、NOTAM は6時間ごと＝00/06/12/18時、空港情報と時刻表は1日1回＝4時台。海外：METAR/TAF は1時間ごと、空港情報は週1回＝月曜4時台）。この端末にダウンロード・表示するのは、ここで選んだ空港${dutyAirports().some((i) => !mainAirports().includes(i)) ? '（＋DUTY の区間の空港）' : ''}と共通の図だけです（端末内の設定${m && m.airportFiles ? `。今の選択で約 ${fmtBytes(bytes)}` : ''}）。選択を増やした空港は、オンライン時にその空港の分だけ自動で取得します。オフラインでは保存済みの空港だけ表示します。国別の一覧「パック収録空港」は SETTINGS の一番下にあり、そこからも追加できます。</p>`;
+      $('ap-sync').innerHTML = '<p class="hint">国別の一覧「パック収録空港」は SETTINGS の一番下にあり、そこからも追加できます。</p>';
       mainAirports().forEach((icao, i) => {
         const li = document.createElement('li');
         li.innerHTML = `<span>${esc(apName(icao))} <span class="codes">${esc(apCodes(icao))}</span>${!packHas(icao) ? ' <span class="badge na">パック未収録</span>' : (state.pack && !loaded(icao) ? ' <span class="badge na">未ダウンロード</span>' : '')}</span><span><button class="btn btn-danger" data-a="rm">削除</button></span>`;
@@ -1414,16 +1413,14 @@
     const cur = state.pack?.manifest;
     let est = '';
     try { const e = await navigator.storage?.estimate?.(); if (e) est = `端末保存 ${fmtBytes(e.usage)} 使用`; } catch { /* ignore */ }
-    let persisted = '';
-    try { persisted = (await navigator.storage?.persisted?.()) ? '（永続保存：有効）' : '（永続保存：未許可）'; } catch { /* ignore */ }
     const rows = [];
     for (const p of packs) {
       const v = await window.FBPack.verify(p.packId, wantedAirports());
       rows.push(`<li><span>${p.packId === cur?.packId ? '▶ ' : ''}${esc(fmtJst(p.generatedAt))} <span class="hint">${esc(p.packId)} ・ ${v.have}/${v.total}ファイル ・ ${fmtBytes(p.totalBytes)}</span>${v.ok ? '' : v.coreOk ? ' <span class="badge pending">図 取得中</span>' : ' <span class="badge pending">データ 取得中</span>'}</span><button class="btn" data-id="${esc(p.packId)}">表示</button></li>`);
     }
-    box.innerHTML = `${cur ? `<div>表示中：<strong>${esc(fmtJst(cur.generatedAt))}</strong>（${esc(ageText(cur.generatedAt))}）</div><div class="hint">packId ${esc(cur.packId)} ・ パックの空港 ${cur.airports.length}（この端末に保存：${esc([...(state.pack.loadedAirports || [])].join(', ') || 'なし')}）</div>${cur.airportFiles ? `<div class="hint">この端末のダウンロード量：約 ${fmtBytes(window.FBPack.deviceBytes(cur, [...(state.pack.loadedAirports || [])]))}（共通 ${fmtBytes(cur.sharedBytes)}＋選んだ空港。全空港なら ${fmtBytes(cur.totalBytes)}）</div>` : ''}` : '<div>パック未保存</div>'}
-      <div class="hint">${esc(est)} ${esc(persisted)} ${state.remoteError ? `／ 最新確認エラー：${esc(state.remoteError)}` : ''}</div>
-      <h3>保存済みパック（最新＋画像までそろった1つ前）</h3><ul class="airport-list">${rows.join('') || '<li class="hint">なし</li>'}</ul>`;
+    box.innerHTML = `${cur ? `<div>表示中：<strong>${esc(fmtJst(cur.generatedAt))}</strong>（${esc(ageText(cur.generatedAt))}）</div><div class="hint">packId ${esc(cur.packId)} ・ パックの空港 ${cur.airports.length}（この端末に保存：${esc([...(state.pack.loadedAirports || [])].join(', ') || 'なし')}）</div>` : '<div>パック未保存</div>'}
+      <div class="hint">${esc(est)}${state.remoteError ? ' ' : ''}${state.remoteError ? `／ 最新確認エラー：${esc(state.remoteError)}` : ''}</div>
+      <h3>保存済みパック</h3><ul class="airport-list">${rows.join('') || '<li class="hint">なし</li>'}</ul>`;
     box.querySelectorAll('button[data-id]').forEach((b) => { b.onclick = () => showPack(b.dataset.id); });
   }
 
@@ -1625,41 +1622,16 @@
     const targets = p.airports?.swimTargets || [];
     if (!sm) { el.textContent = 'このパックには SWIM の集計がありません。'; return; }
     const ft = sm.fetched || {}, age = (t) => (t ? `${esc(fmtJst(t))}（${esc(ageText(t))}）` : '時刻不明');
-    el.innerHTML = `ボットが取得：国内 ${sm.targets}空港（パックの国内空港すべて）。取得元ごとの頻度と最終取得：<br>`
-      + `ATIS（15分ごと）：${at?.ok ? `${sm.atis}空港（SWIM ATIS の対象は${sm.atisSupported}空港） ・ ${age(at.fetchedAt)}` : esc(at?.note || '未取得')}<br>`
+    el.innerHTML = `ATIS：${at?.ok ? `${sm.atis}空港（SWIM ATIS の対象は${sm.atisSupported}空港） ・ ${age(at.fetchedAt)}` : esc(at?.note || '未取得')}<br>`
       + `空港プロファイル（停止中）：${sm.profile}/${sm.targets}空港 ・ ${age(ft.profile)}<br>`
-      + `NOTAM（6時間ごと＝00/06/12/18時 JST）：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc(n?.note || '未取得')}<br>`
-      + `AIP（AD 2・Lost Communication。1日1回＝4時台 JST）：Lost Comm ${sm.lostComm}/${sm.targets}空港（AIP に該当項目がある空港のみ） ・ ${age(ft.aip)}<br>`
-      + `NOAA 空港情報・国内（参考値。1日1回＝4時台 JST）：${age(ft.noaa)}<br>`
-      + `海外空港：METAR/TAF は1時間ごと（直近の取得 ${age(ft.wxForeign)}）、空港情報（NOAA）は週1回＝月曜4時台 JST（${age(ft.noaaForeign)}）。海外の ATIS・NOTAM は対象外<br>`
+      + `NOTAM：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc(n?.note || '未取得')}<br>`
+      + `AIP（AD 2・Lost Communication）：Lost Comm ${sm.lostComm}/${sm.targets}空港（AIP に該当項目がある空港のみ） ・ ${age(ft.aip)}<br>`
+      + `NOAA 空港情報・国内（参考値）：${age(ft.noaa)}<br>`
+      + `海外空港：METAR/TAF（直近の取得 ${age(ft.wxForeign)}）、空港情報（NOAA）（${age(ft.noaaForeign)}）。海外の ATIS・NOTAM は対象外<br>`
       + `<span class="hint">この端末には SETTINGS で選んだ空港の分だけ保存されます（${targets.length ? `国内の選択 ${mainAirports().filter((i) => targets.includes(i)).length}空港` : ''}）。</span>`;
-  }
-  // SETTINGS > ABOUT の版表示の下に、ホーム画面アプリの表示の診断（小さい文字・既存の hint のまま）。スクリーンショットで状態がわかるようにする
-  let swRunning = '…';
-  function renderDiag() {
-    const el = $('app-version'); if (!el) return;
-    const d = window.__fbSA || {};
-    const px = (v) => `${Math.round(v)}px`;
-    const probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
-    document.body.appendChild(probe);
-    const cs = getComputedStyle(probe); const eTop = parseFloat(cs.paddingTop) || 0; const eBot = parseFloat(cs.paddingBottom) || 0; probe.remove();
-    const rc = (sel) => { const e = document.querySelector(sel); return e && e.getClientRects().length ? e.getBoundingClientRect() : null; };
-    const hd = rc('.app-header'); const tb = rc('.tabbar'); const ap = rc('#app');
-    const vv = window.visualViewport;
-    const yn = (v) => (v ? 'はい' : 'いいえ');
-    const lines = [
-      `App v${APP_VERSION}　SW（動いている版）：${swRunning}`,
-      `ホーム画面アプリ：${yn(d.standalone)}（navigator.standalone=${yn(d.navStandalone)}／display-mode=${yn(d.dmStandalone)}／iOS=${yn(d.ios)}／iPad=${yn(d.ipad)}）`,
-      `上の安全領域：env ${px(eTop)}／最低値（sa-fallback）：${d.fb ? `オン ${d.fb}px` : 'オフ'}／下の安全領域：env ${px(eBot)}`,
-      `高さ：inner ${px(window.innerHeight)}／screen ${px(screen.height)}（幅 ${px(screen.width)}）／visualViewport ${vv ? px(vv.height) : '-'}／#app ${ap ? `${px(ap.top)}〜${px(ap.bottom)}` : '-'}`,
-      `ヘッダー上端 ${hd ? px(hd.top) : '-'}／下のタブ下端 ${tb ? px(tb.bottom) : '-'}（タブ上端 ${tb ? px(tb.top) : '-'}）`,
-    ];
-    el.innerHTML = lines.map((l) => esc(l)).join('<br>');
   }
   async function start() {
     $('app-version').textContent = `App v${APP_VERSION}`;
-    try { renderDiag(); window.addEventListener('resize', renderDiag); document.addEventListener('visibilitychange', renderDiag); setTimeout(renderDiag, 1500); setTimeout(renderDiag, 4000); } catch (e) { console.warn(e); }
     setupTheme(); setupTabs(); setupTas(); setupWind(); setupDuty(); setupFlights(); setupMapLegend(); setupAirportPicker(); try { setupManuals(); } catch (e) { console.warn(e); } try { if (typeof setupFpc === 'function') setupFpc(); } catch (e) { console.warn(e); } try { setupPa(); if (window.FBPA) window.FBPA.init(); } catch (e) { console.warn(e); } try { localStorage.removeItem('fb.feedback'); } catch (e) { /* 旧 FEEDBACK 欄の保存分を片付け */ }
     window.FBViewer.setup();
     $('airport-date').value = state.duty.date || todayJst();
@@ -1687,8 +1659,8 @@
         window.addEventListener('online', checkUpdate);
         try { reg.update().catch(() => {}); } catch (e) { /* ignore */ }
         // 動いている SW の版を表示用に聞く
-        const askSw = () => { try { const c = navigator.serviceWorker.controller; if (c) c.postMessage('version'); else swRunning = 'なし（まだ制御されていない）'; } catch (e) { /* ignore */ } };
-        navigator.serviceWorker.addEventListener('message', (ev) => { if (ev.data && ev.data.type === 'version') { swRunning = ev.data.version; renderDiag(); } });
+        const askSw = () => { try { const c = navigator.serviceWorker.controller; if (c) c.postMessage('version'); else { /* まだ制御されていない */ } } catch (e) { /* ignore */ } };
+        navigator.serviceWorker.addEventListener('message', (ev) => { if (ev.data && ev.data.type === 'version') { /* 版を受け取るだけ */ } });
         navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(askSw, 300));
         askSw(); setTimeout(askSw, 2000);
         // 最後の砦：サーバー上の sw.js の版（キャッシュを使わず取得）が、このページの版と違うのに入れ替わらないときは、

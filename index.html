@@ -182,7 +182,7 @@
     <section id="tab-airport" class="tab-panel">
       <h2>AIRPORT</h2>
       <div id="airport-info">
-        <p class="hint">選んだ空港の運用プロファイル。取得できなかった項目は「未取得」と表示します。日の出・日没は端末内で計算（オフライン可）。</p>
+        <p class="hint">選んだ空港の運用プロファイル。取得できなかった項目は「未取得」と表示します。</p>
         <label class="inline">日付 <input type="date" id="airport-date" /></label>
         <div id="airport-list"></div>
       </div>
@@ -259,7 +259,6 @@
       <ul id="ap-selected" class="airport-list selected"></ul>
       <div id="ap-sync"></div>
       <h3>SWIM（ATIS・NOTAM・空港情報）</h3>
-      <p class="hint">SWIM は box 上で国内の全空港を取得（空港詳細＝空港プロファイルは停止中。METAR/TAF は AWC）：ATIS は15分ごと（エラーを返した空港は6時間、データを返せない空港はずっと問い合わせず、前回の取得分を取得時刻つきで表示）、NOTAM は6時間ごと（00/06/12/18時 JST）、AIP（AD 2・Lost Comm）は1日1回（4時台 JST。AIRAC の版が変わった空港だけ PDF を取り直し）。取りこぼした時は次の回で追いつきます。ID・パスワードは box の環境変数だけにあり、この端末とパックには入りません。下は最新パックの取得状況です。</p>
       <div id="swim-status" class="hint"></div>
       <h3>PACK（オフライン保存）</h3>
       <div id="pack-info" class="card"></div>
@@ -268,7 +267,7 @@
         <button id="pack-clear" class="btn btn-danger">保存データを消去</button>
       </div>
       <h3>ABOUT</h3>
-      <p class="hint">データ更新は Grok Bot が地上で行い、このアプリは静的ファイル（GitHub Pages）として動きます。一度オンラインで開くと、新しいパックはまず「データ」（天気・NOTAM・BRIEF・便・選んだ空港）が保存されてすぐ使え、続いて図の画像が裏で保存されます。図の画像がそろうまでは、取得中の図に「取得中」「古いコマ」の印が付き、前のパックの最後にそろっていたコマが残ります（途中で回線が切れても空白にはなりません）。保存が済んだ分は機内モードでも表示できます。ID・パスワードはこのアプリには保存しません。</p>
+      <p class="hint">保存が済んだ分は機内モードでも表示できます。ID・パスワードはこのアプリには保存しません。</p>
       <p class="hint" id="app-version"></p>
       <div id="ap-browse"></div>
     </section>

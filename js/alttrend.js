@@ -74,7 +74,7 @@
           + `<div class="at-dim">UPDATED ${esc(jst(data.generatedAt))} (${esc(age(data.generatedAt))})</div>`
           + `<div class="at-dim">SNAPSHOTS ${w.snapshots}/${w.expectedSnapshots} / COVERED ${w.coveredMinutes} OF ${mins} MIN</div>`
           + (partial ? '<div class="at-warn">PARTIAL WINDOW - STILL COLLECTING</div>' : '')
-          + `<div class="at-dim">SOURCE ADS-B (adsb.fi / adsb.lol), ROUTES adsb.lol</div></div>`;
+          + `</div>`;
         if (!nFl) html += '<div class="at-card"><div class="at-empty big">NO DATA YET</div><div class="hint">No level-cruise flights confirmed in this window.</div></div>';
         for (const c of CORRIDORS) {
           const cw = (w.corridors || {})[c.id] || {};

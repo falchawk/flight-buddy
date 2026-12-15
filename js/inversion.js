@@ -177,7 +177,7 @@
       + `<input type="range" class="inv-range" min="0" max="${inv.n - 1}" step="1" value="${idx}" aria-label="時刻"></div>`
       + `<div class="inv-chart">${chart(a)}</div>`
       + `<div class="inv-key"><span><i class="k-t"></i>気温</span><span><i class="k-d"></i>露点温度</span><span><i class="k-i"></i>逆転層（高さとともに気温が上がる層）</span></div>`
-      + `<div class="legend">縦軸は空港上の高さ（ft）。10,000ft より下を広く、それより上を約40,000ft（200hPa）まで表示します。点は気温が 2m・80m・180m と各気圧面（1000〜200hPa、下層は 975・900・800hPa を含む）、露点温度が 2m と 1000〜400hPa です。空港の標高より下になる気圧面は使っていません。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
+      + `<div class="legend">縦軸は空港上の高さ（ft）。10,000ft より下を広く、それより上を約40,000ft（200hPa）まで表示します。赤は ${MIN_RISE}℃以上、高さとともに気温が上がる層です。気温と露点が近いほど湿っています。</div>`
       + `<p class="hint">予報モデルの値で、観測ではありません。地面近くの薄い逆転（放射霧の夜など）は、実際より弱く出る・出ないことがあります。${fetched ? `${fetched}。` : ''}</p>`
       + `<p class="hint inv-credit">気温の鉛直分布：Open-Meteo（CC BY 4.0）</p>`
       + `</div>`;
