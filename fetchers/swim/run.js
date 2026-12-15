@@ -28,6 +28,8 @@ const MIN = 60 * 1000;
 const INTERVAL = { atis: 5 * MIN, profile: 5 * MIN, notam: 5 * MIN, aip: 5 * MIN };
 const AIP_BUDGET_MS = (Number(process.env.AIP_BUDGET_S) || 90) * 1000;
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+// 空域 NOTAM の「前回分」の時刻を JST で書く（例 12/14 18:10 JST）。龍斗さん 2026-12-15 23:01「問題その１ それで直していいよ。」
+const jstLabel = (iso) => { const t = Date.parse(iso); if (!Number.isFinite(t)) return iso; const d = new Date(t + 9 * 3600 * 1000).toISOString(); return `${d.slice(5, 7)}/${d.slice(8, 10)} ${d.slice(11, 16)} JST`; };
 
 (async () => {
   const t0 = Date.now();
@@ -167,7 +169,7 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
           const a = scopes.length === 2 ? await swim.fetchNotamArea(scopes).catch((e) => ({ ok: false, items: [], note: String(e && e.message), scopeErrors: {} })) : { ok: false, items: [], note: 'SWIM 空域NOTAM：エラーのため一時的に問い合わせを止めています', scopeErrors: {} };
           for (const sc of scopes) { const c = (a.scopeErrors || {})[sc]; if (c) fail('notam', `RJJJ-${sc}`, c, a.note); else if (a.ok) guard.markOk(gst, 'notam', `RJJJ-${sc}`); }
           const pa = prev.notam && prev.notam.area;
-          res.notam.area = a.ok || !pa ? { fetchedAt: at, ok: a.ok, note: a.note || null, items: a.items } : { ...pa, note: `${a.note || '取得失敗'}（前回分 ${pa.fetchedAt}）`, carriedOver: true };
+          res.notam.area = a.ok || !pa ? { fetchedAt: at, ok: a.ok, note: a.note || null, items: a.items } : { ...pa, note: `${a.note || '取得失敗'}（前回分 ${jstLabel(pa.fetchedAt)}）`, carriedOver: true };
         } else if (part === 'aip') {
           const prevAip = (prev.aip && prev.aip.byIcao) || {};
           const pf = prev.aip && prev.aip.fetchedAt;

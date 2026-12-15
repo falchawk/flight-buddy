@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flightcat import classify_metar  # noqa: E402
 
 UTC = dt.timezone.utc
-MAX_AGE_H = {"atis": 1.0, "profile": 3.0, "notam": 13.0, "aip": 24 * 35}  # これより古い部品は使わない（NOTAM は6時間ごとなので、1回取りこぼしても足りる 13h）
+MAX_AGE_H = {"atis": 1.0, "profile": 3.0, "aip": 24 * 35}  # これより古い部品は使わない（NOTAM は上限なし。龍斗さん 2026-12-15 23:11）
 
 
 # 飛行状態の判定は scripts/flightcat.py（日本の航空法優先＋MVFR/LIFR だけ FAA）
@@ -52,8 +52,7 @@ def load_swim(staging):
 
 
 _STALE_NOTE = {"atis": "SWIM の ATIS はこの空港への問い合わせを一時的に止めていて、前回の取得が古いため表示していません。",
-               "profile": "SWIM の空港詳細はこの空港への問い合わせを一時的に止めていて、前回の取得が古いため表示していません。",
-               "notam": "SWIM の NOTAM はこの空港への問い合わせを一時的に止めていて、前回の取得が古いため表示していません。"}
+               "profile": "SWIM の空港詳細はこの空港への問い合わせを一時的に止めていて、前回の取得が古いため表示していません。"}
 
 
 def _drop_stale_airports(d):
@@ -67,14 +66,8 @@ def _drop_stale_airports(d):
                 by[icao] = {"ok": False, "reason": _STALE_NOTE[part], "skipped": e.get("skipped")}
                 for k in ("metarByIcao", "tafByIcao"):
                     (p.get(k) or {}).pop(icao, None)
-    n = d.get("notam") or {}
-    at = n.get("fetchedAtByIcao") or {}
-    stale = {i for i, t in at.items() if _age_h(t) > MAX_AGE_H["notam"]}
-    if stale:
-        n["items"] = [it for it in n.get("items") or [] if it.get("icao") not in stale]
-        notes = n.setdefault("notesByIcao", {})
-        for i in stale:
-            notes[i] = _STALE_NOTE["notam"]
+    # NOTAM は古さの上限なし（龍斗さん 2026-12-15 23:11「NOTAMは上限なしでいいよ。…」）。
+    # 取れなかった空港は最後に取れた分をそのまま残し、取得に成功したら置き換わる。
 
 
 def env_note(swim):
@@ -96,6 +89,14 @@ def notam_json(swim, airports):
     out = {"ok": bool(n.get("ok")), "source": "SWIM（国交省）デジタルNOTAM", "fetchedAt": n.get("fetchedAt"),
            "note": note or n.get("note") or n.get("error") or n.get("lastError"), "attempted": bool(n.get("fetchedAt")),
            "airports": {}}
+    # 最新の取得が失敗して前回分を表示しているとき、その前回分の取得時刻（龍斗さん 2026-12-15 22:53「1つ目はそれでいいよ」）
+    if not out["ok"]:
+        carried = n.get("fetchedAtByIcao") or {}
+        notes0 = n.get("notesByIcao") or {}
+        prev_times = [t for i, t in carried.items() if t and not notes0.get(i) and (not n.get("fetchedAt") or t < n.get("fetchedAt"))]
+        if not prev_times and n.get("lastError") and n.get("fetchedAt"):
+            prev_times = [n.get("fetchedAt")]   # 取得処理そのものが失敗し、前回の成功分をそのまま残した場合（fetchedAt は前回のまま）
+        out["prevFetchedAt"] = max(prev_times) if prev_times else None
     notes = n.get("notesByIcao") or {}
     for icao in airports:
         items = [{"id": it.get("id"), "issued": _ms_to_iso(it.get("issuedEpoch")),

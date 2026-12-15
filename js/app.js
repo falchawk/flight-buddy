@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.145';
+  const APP_VERSION = '1.9.146';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -50,6 +50,20 @@
     return withDate ? `${d.slice(5, 7)}/${d.slice(8, 10)} ${d.slice(11, 16)} JST` : `${d.slice(11, 16)} JST`;
   }
   function fmtUtc(iso) { if (!iso) return '--'; const d = new Date(iso).toISOString(); return `${d.slice(8, 10)}日 ${d.slice(11, 16)}Z`; }
+  // NOTAM：最新の取得が失敗して前回分を表示しているときの表示（龍斗さん 2026-12-15 22:53「1つ目はそれでいいよ」）。
+  // 前回分の取得時刻が今日（JST）なら時刻だけ、別の日なら日付も付ける。
+  function notamPrevText(iso) {
+    if (!iso) return null;
+    const d = new Date(new Date(iso).getTime() + 9 * 3600000);
+    if (Number.isNaN(d.getTime())) return null;
+    const hm = `${d.getUTCHours()}:${d.toISOString().slice(14, 16)}`;
+    const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+    const day = d.toISOString().slice(0, 10);
+    const when = day === today ? `${hm} JST` : `${d.toISOString().slice(5, 7)}/${d.toISOString().slice(8, 10)} ${hm} JST`;
+    return `前回 ${when} の分を表示中（最新の取得は失敗）`;
+  }
+  // 空域 NOTAM の注記に残っている UTC の機械書式（例 2026-12-14T09:10:32Z）を JST 表記にする（龍斗さん 2026-12-15 23:01「問題その１ それで直していいよ。」）。
+  const areaNoteJst = (note) => String(note || '').replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z/g, (iso) => fmtJst(iso));
   function ageText(iso) {
     if (!iso) return '';
     const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -904,7 +918,7 @@
             ${!e && state.pack?.manifest?.airportFiles ? `<p class="hint">${sel.includes(icao) ? esc(missText(icao)) : 'この空港は選択していません。SETTINGS で選ぶと METAR/TAF・NOTAM などをこの端末にダウンロードします。'}</p>` : ''}
             ${mt ? `<div class="sub-label">${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? 'SPECI' : 'METAR'} ${esc(fmtUtc(mt.obsTime))} ${liveTag(e.live && e.live.metar)}</div><div class="raw${(e.speci || (window.FBWxLive && window.FBWxLive.isSpeci(mt))) ? ' speci-now' : ''}">${window.FBWx.highlight(mt.raw, icao)}</div>` : ''}
             ${e?.taf ? `<div class="sub-label">TAF ${liveTag(e.live && e.live.taf)}</div><div class="raw">${window.FBWx.tafLines(e.taf.raw, icao)}</div>` : ''}
-            ${e ? `<div class="hint" style="margin-top:6px">${state.pack?.notam?.ok ? `NOTAM ${nn != null ? nn + '件' : '未収録'}` : 'NOTAM 未取得'}</div>` : ''}`;
+            ${e ? `<div class="hint" style="margin-top:6px">${state.pack?.notam?.ok ? `NOTAM ${nn != null ? nn + '件' : '未収録'}` : (!state.pack?.notam?.note && n && (nn || n.fetchedAt) && notamPrevText(n.fetchedAt || state.pack?.notam?.prevFetchedAt) ? `NOTAM ${esc(notamPrevText(n.fetchedAt || state.pack?.notam?.prevFetchedAt))}` : 'NOTAM 未取得')}</div>` : ''}`;
         } });
     }
     const flightLines = [];
@@ -1073,7 +1087,7 @@
     const all = na.items.filter((it) => areaOverlap(it, now)).map((it, i) => ({ ...it, key: `${it.id}|${it.loc}|${i}` }));
     const count = {}; all.forEach((it) => { count[it.cat] = (count[it.cat] || 0) + 1; });
     const shown = all.filter((it) => !hide.has(it.cat));
-    meta.innerHTML = `取得 ${esc(fmtJst(na.fetchedAt))}（${esc(ageText(na.fetchedAt))}）・ 出所：${esc(na.source)} ・ 表示 <b>${shown.length}</b> / ${all.length}件（いまから24時間以内に有効になる・なっているもの）${na.carriedOver || na.note ? ` <span class="badge stale">${esc(na.note || '前回分')}</span>` : ''}`;
+    meta.innerHTML = `取得 ${esc(fmtJst(na.fetchedAt))}（${esc(ageText(na.fetchedAt))}）・ 出所：${esc(na.source)} ・ 表示 <b>${shown.length}</b> / ${all.length}件（いまから24時間以内に有効になる・なっているもの）${na.carriedOver || na.note ? ` <span class="badge stale">${esc(areaNoteJst(na.note) || '前回分')}</span>` : ''}`;
     for (const [k, v] of Object.entries(na.cats)) {
       if (!count[k]) continue;
       const b = document.createElement('button'); b.className = `chip area-chip${hide.has(k) ? ' off' : ''}`;
@@ -1624,7 +1638,7 @@
     const ft = sm.fetched || {}, age = (t) => (t ? `${esc(fmtJst(t))}（${esc(ageText(t))}）` : '時刻不明');
     el.innerHTML = `ATIS：${at?.ok ? `${sm.atis}空港（SWIM ATIS の対象は${sm.atisSupported}空港） ・ ${age(at.fetchedAt)}` : esc(at?.note || '未取得')}<br>`
       + `空港プロファイル（停止中）：${sm.profile}/${sm.targets}空港 ・ ${age(ft.profile)}<br>`
-      + `NOTAM：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc(n?.note || '未取得')}<br>`
+      + `NOTAM：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc((!n?.note && notamPrevText(n?.prevFetchedAt)) || n?.note || '未取得')}<br>`
       + `AIP（AD 2・Lost Communication）：Lost Comm ${sm.lostComm}/${sm.targets}空港（AIP に該当項目がある空港のみ） ・ ${age(ft.aip)}<br>`
       + `NOAA 空港情報・国内（参考値）：${age(ft.noaa)}<br>`
       + `海外空港：METAR/TAF 直近の取得 ${age(ft.wxForeign)}、空港情報（NOAA） ${age(ft.noaaForeign)}。海外の ATIS・NOTAM は対象外<br>`
