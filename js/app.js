@@ -1170,7 +1170,10 @@
       box.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${badge}</div>${src}${body}`;
       list.appendChild(box);
     }
-    if (n?.source) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = `出所：${n.source}${n.fetchedAt ? `（${fmtJst(n.fetchedAt)}取得・${ageText(n.fetchedAt)}）` : ''}`; list.appendChild(p); }
+    // 最新の取得が失敗して前回分を表示しているときは、表示中のデータの実際の取得時刻（選んでいる空港の前回分の取得時刻、なければ prevFetchedAt）。文言は変えない（龍斗さん 2026-12-15 23:42「お任せします」）
+    const footAp = apCur ? n?.airports?.[apCur] : null;
+    const footAt = (n && !n.ok && (footAp && !footAp.source && footAp.fetchedAt && (!n.fetchedAt || footAp.fetchedAt < n.fetchedAt) ? footAp.fetchedAt : n.prevFetchedAt)) || n?.fetchedAt;
+    if (n?.source) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = `出所：${n.source}${footAt ? `（${fmtJst(footAt)}取得・${ageText(footAt)}）` : ''}`; list.appendChild(p); }
     if (navigator.onLine) { const p = document.createElement('p'); p.innerHTML = '<a href="https://top.swim.mlit.go.jp" target="_blank" rel="noopener">SWIM portal（公式）を開く ▶</a>'; list.appendChild(p); }
   }
 
