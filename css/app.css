@@ -1206,6 +1206,8 @@ label.block{margin-top:14px}
 :root.fb-standalone.sa-fallback{--sat:calc(var(--sat-fb,0px) + var(--sat-extra,0px))}
 :root.fb-standalone body{background:var(--bg)}
 :root.fb-standalone .tabbar{background:var(--bg-panel-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+/* ホーム画面アプリだけ：ヘッダーもタブバーと同じく不透明にして、ぼかし効果を切る（龍斗さん 2026-12-15 12:13「やってみて！」） */
+:root.fb-standalone .app-header{background:var(--bg-panel-solid);-webkit-backdrop-filter:none;backdrop-filter:none}
 /* AIRPORT タブ：空港の選択（WX > AIRPORT・NOTAM 空港別と同じボタン） */
 .airport-ap-pick{margin:12px 0 4px}
 .airport-ap-pick select{width:100%;font-weight:600}
