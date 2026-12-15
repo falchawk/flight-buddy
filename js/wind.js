@@ -192,6 +192,18 @@
   if (!['cap', 'fo'].includes(st.pilot)) st.pilot = 'cap'; // 旧版で保存された選択肢は機長操縦に戻す
   if (!['list', 'grid'].includes(st.qrLayout)) st.qrLayout = 'list';
   if (![20, 30, 40, '20', '30', '40'].includes(st.qrSpan)) st.qrSpan = 30;
+  // AW-82（龍斗さん 2026-12-15 23:16「9. ok」）：更新後に一度だけ、前の版で保存した手入力の風を消す
+  const INPUT_RESET_KEY = 'fb.windInputResetAW82';
+  try {
+    if (!localStorage.getItem(INPUT_RESET_KEY)) {
+      if (st.wind && st.wind.src === 'manual') st.wind = null;
+      localStorage.removeItem('fb.windManual');
+      localStorage.setItem(INPUT_RESET_KEY, '1');
+    }
+  } catch { /* ignore */ }
+  // 前の版の自動 METAR（src 'metar'）は空欄扱い
+  if (st.wind && st.wind.src === 'metar') st.wind = null;
+  if (st.wind && st.wind.src === 'manual' && !['manual', 'auto', 'empty'].includes(st.wind.mode)) st.wind = null;
   const save = () => { try { if (window.FBSel) window.FBSel.set(LSK, st); else localStorage.setItem(LSK, JSON.stringify(st)); } catch { /* ignore */ } };
   let ctxFn = () => ({ airports: [] });
 
@@ -263,7 +275,11 @@
       thsP = Array.from({ length: Math.floor(span) + 1 }, (_, i) => { const th = norm(a0 + i - rwy.mag); return { th, a: fold(th), row: Math.round(fold(th) / 10) }; });
       const thE = norm(toMag(w.vto) - rwy.mag); thsP.push({ th: thE, a: fold(thE), row: Math.round(fold(thE) / 10) });
     } else { const th = norm(res.magDir - rwy.mag); thsP = [{ th, a: fold(th), row: Math.round(fold(th) / 10) }]; }
-    const preciseWorst = pickWorst(lim, thsP, use, true);
+    // AW-82：自動で入れた METAR は 10° に丸めた値で判定し、注意の判定だけ丸める前の磁方位で行う
+    const thsPx = w.exactMag != null && w.dir !== 'VRB' && w.vfrom == null
+      ? (() => { const th = norm(w.exactMag - rwy.mag); return [{ th, a: fold(th), row: Math.round(fold(th) / 10) }]; })()
+      : thsP;
+    const preciseWorst = pickWorst(lim, thsPx, use, true);
     const preciseState = use > preciseWorst.cell.v ? 'ng' : 'ok';
 
     // 判定：冊子と同じく滑走路番号×10°と、風向を 10° に丸めた値（ちょうど 5° は厳しい方）
@@ -440,33 +456,71 @@
     }
     return { mag: norm(rwy.mag), from: 'rwy', t: null };
   }
-  function quickrefResolve(ap, mv) {
-    const atisP = ap?.atis?.text ? parseAtisWind(ap.atis.text) : null;
+  // AW-82：入力欄が空欄（またはボタンで自動入力）のときは、取れている ATIS（LIVE 含む）・METAR のうち一番新しい報。同じ時刻なら ATIS
+  // 龍斗さん 2026-12-15 13:13「取れている中で１番新しいもの。時間が同じならATIS」、23:08 ④「ok」（LIVE ATIS を含める）
+  function newestReport(ap, mv) {
+    const cands = [];
+    const atisCand = (a, live) => {
+      if (!a || !a.text) return null;
+      const p = parseAtisWind(a.text); if (!p) return null;
+      const t = atisTimeMs(a.text, a.fetchedAt);
+      return { kind: 'atis', p, obj: a, t: t == null ? -Infinity : t, live, close: !!p.close, ok: p.spd != null && Number.isFinite(p.spd) && p.dir != null };
+    };
+    const c1 = atisCand(ap?.atis, false); if (c1) cands.push(c1);
+    if (ap?.atisLive?.text && ap.atisLive.text !== ap?.atis?.text) { const c2 = atisCand(ap.atisLive, true); if (c2) cands.push(c2); }
     const metar = ap?.metar?.raw ? parseMetarWind(ap.metar.raw) : null;
-    const atisOk = atisP && atisP.spd != null && Number.isFinite(atisP.spd) && atisP.dir != null;
-    if (atisOk && atisP.dir !== 'VRB') {
-      const w = { dir: atisP.dir, spd: atisP.spd, gust: atisP.gust, vfrom: atisP.vfrom, vto: atisP.vto, ref: 'mag', src: 'atis' };
-      return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, atisP, ap.atis, mv) };
+    if (metar) {
+      const t = ap.metar?.obsTime ? new Date(ap.metar.obsTime).getTime() : NaN;
+      cands.push({ kind: 'metar', p: metar, obj: ap.metar, t: Number.isFinite(t) ? t : -Infinity, ok: metar.spd != null && Number.isFinite(metar.spd) && metar.dir != null && (metar.dir === 'VRB' || !!mv) });
     }
-    if (atisOk && atisP.dir === 'VRB') {
-      // v1.9.135 VRB でも早見表を出す（真ん中＝3時間前までに最後に風向が出ていた ATIS/METAR、無ければ滑走路の向き）
-      const w = { dir: 'VRB', spd: atisP.spd, gust: atisP.gust, ref: 'mag', src: 'atis' };
-      return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, atisP, ap.atis, mv) };
+    const packAtis = cands.find((c) => c.kind === 'atis' && !c.live) || null;
+    const usable = cands.filter((c) => c.ok);
+    if (!usable.length) {
+      if (packAtis?.close && !metar) return { note: 'ATIS は CLOSE で、METAR もありません。' };
+      if (!cands.length) return { note: 'この空港の ATIS / METAR がありません。' };
+      return { note: '通報風を読み取れませんでした。' };
     }
-    if (metar && metar.spd != null && Number.isFinite(metar.spd) && metar.dir != null && metar.dir !== 'VRB' && mv) {
-      const w = { dir: metar.dir, spd: metar.spd, gust: metar.gust, vfrom: metar.vfrom, vto: metar.vto, ref: 'true', src: 'metar', obs: ap.metar?.obsTime || null, raw: metar.raw };
-      const why = atisP?.close ? 'ATIS CLOSE のため ' : '';
-      return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, metar, ap.metar, mv, why) };
+    usable.sort((a, b) => b.t - a.t || (a.kind === b.kind ? 0 : a.kind === 'atis' ? -1 : 1));
+    const c = usable[0];
+    const p = c.p;
+    if (c.kind === 'atis') {
+      const w = { dir: p.dir, spd: p.spd, gust: p.gust, vfrom: p.vfrom, vto: p.vto, ref: 'mag', src: 'atis' };
+      return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, p, c.obj, mv) };
     }
-    if (metar && metar.dir === 'VRB' && metar.spd != null && Number.isFinite(metar.spd)) {
-      // v1.9.135 VRB でも早見表を出す（同上）
-      const w = { dir: 'VRB', spd: metar.spd, gust: metar.gust, ref: 'true', src: 'metar', obs: ap.metar?.obsTime || null, raw: metar.raw };
-      const why = atisP?.close ? 'ATIS CLOSE のため ' : '';
-      return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, metar, ap.metar, mv, why) };
+    const w = { dir: p.dir, spd: p.spd, gust: p.gust, vfrom: p.vfrom, vto: p.vto, ref: 'true', src: 'metar', obs: c.obj?.obsTime || null, raw: p.raw };
+    const why = packAtis?.close ? 'ATIS CLOSE のため ' : '';
+    const atisOk = packAtis ? packAtis.ok : false;
+    return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, p, c.obj, mv, why) };
+  }
+  function quickrefResolve(ap, mv) { return newestReport(ap, mv); }
+  // METAR（真）→ 磁にして 10° 単位に四捨五入（335→340、334→330）。龍斗さん 23:16「それから10°単位で丸めて。」23:23「ok」
+  function metarMagRounded(dirTrue, mv) {
+    const exact = norm(dirTrue - mv.deg);
+    const r = qrCenterMag(exact);
+    return { rounded: r === 0 ? 360 : r, exact };
+  }
+  // 報の風を計算用（磁）にする。METAR は磁方位に直して 10° に丸め、丸める前の値を exactMag に持つ
+  function reportCalcWind(src, mv) {
+    const w = src?.wind; if (!w) return null;
+    if (src.src === 'metar' && w.dir !== 'VRB' && mv) {
+      const m = metarMagRounded(w.dir, mv);
+      const o = { ...w, dir: m.rounded, ref: 'mag', exactMag: m.exact };
+      if (w.vfrom != null) { o.vfrom = norm(w.vfrom - mv.deg); o.vto = norm(w.vto - mv.deg); }
+      return o;
     }
-    if (atisP?.close && !metar) return { note: 'ATIS は CLOSE で、METAR もありません。' };
-    if (!atisP && !metar) return { note: 'この空港の ATIS / METAR がありません。' };
-    return { note: '通報風を読み取れませんでした。' };
+    return { ...w };
+  }
+  function reportFieldWind(src, mv) {
+    const c = reportCalcWind(src, mv); if (!c) return null;
+    return { dir: c.dir, spd: c.spd, gust: c.gust ?? null };
+  }
+  // 入力欄の状態：'empty'（空欄・片方だけ）／'auto'（ボタンで自動入力）／'manual'（手入力）
+  function inputMode() {
+    const x = st.wind;
+    if (!x || x.src !== 'manual') return 'empty';
+    if (x.mode === 'auto' && x.icao === st.icao) return 'auto';
+    if (x.mode === 'manual' && x.icao === st.icao && x.dir != null && x.spd != null && Number.isFinite(x.spd)) return 'manual';
+    return 'empty';
   }
   function qrSourceLabel(kind, w, parsed, srcObj, mv, prefix = '') {
     const z = kind === 'atis' ? (parsed.timeZ || null) : (w.obs ? new Date(w.obs).toISOString().slice(11, 16).replace(':', '') : null);
@@ -511,10 +565,11 @@
     return { ok: true, center, magDir, use, usedGust: use !== w.spd, rows };
   }
   function qrMarkCls(c) { return ({ '*': 'nl', T: 't', E: 'e', H: 'h', F: 'f', '': 'x' }[c.mark]); }
-  function renderQuickref(lim, rwy, ap, mv) {
+  // AW-82：used = 入力欄の状態から決めた風 { manual, wind, label }。手入力ならその風、それ以外は一番新しい報
+  function renderQuickref(lim, rwy, ap, mv, used) {
     const span = Number(st.qrSpan) || 30;
     const layout = st.qrLayout === 'grid' ? 'grid' : 'list';
-    const src = quickrefResolve(ap, mv);
+    const src = used && used.manual ? { wind: used.wind, src: 'manual', label: used.label } : quickrefResolve(ap, mv);
     // v1.9.134 通報が VRB のとき：真ん中だけを差し替える（行の作り方・±の幅・判定の風速は今のまま）
     let rowWind = src.wind;
     if (src.wind && src.wind.dir === 'VRB' && rwy) {
@@ -536,7 +591,7 @@
         ${seg('qrLayout', [{ id: 'list', label: 'リスト' }, { id: 'grid', label: 'ストリップ' }], layout)}
       </div>`;
     const footNote = lim.permitted && rwy
-      ? `<p class="wl-qr-note">数字は滑走路番号×10°と風向 10° の表。⚠ は正確な磁方位（${Number(rwy.mag).toFixed(1)}°M）だと許容がより厳しい行。手入力の風とは別に、ATIS（なければ METAR）を使います。</p>`
+      ? `<p class="wl-qr-note">数字は滑走路番号×10°と風向 10° の表。⚠ は正確な磁方位（${Number(rwy.mag).toFixed(1)}°M）だと許容がより厳しい行。</p>`
       : '';
     if (!lim.permitted) {
       return `${head}<p class="wl-qr-meta">${esc(cond.join(' ／ '))}</p><p class="hint wl-small">${(lim.reasons || []).map(esc).join('<br>') || '離着陸不可の条件です。'}</p>${footNote}</div>`;
@@ -580,12 +635,27 @@
     if (!rws.some((r) => r.id === st.rwy)) st.rwy = rws[0].id;
     const rwy = rws.find((r) => r.id === st.rwy);
     const metarW = parseMetarWind(ap.metar?.raw);
-    if (!st.wind || (st.wind.src === 'metar' && st.wind.icao !== ap.icao)) st.wind = metarW ? { ...metarW, ref: 'true', src: 'metar', icao: ap.icao, obs: ap.metar?.obsTime || null } : { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: ap.icao };
+    if (st.wind && st.wind.icao && st.wind.icao !== ap.icao) st.wind = null; // 空港が変わったら空欄
     if (st.phase === 'TO') { st.autoland = false; st.appr = 'none'; }
     save();
     const lim = compute(st);
-    const w = st.wind;
+    // AW-82：使う風＝手入力（風向と風速の両方があるとき）ならその風（磁）、それ以外は一番新しい ATIS/METAR
+    const mode = inputMode();
+    const rep_ = newestReport(ap, mv);
+    let w, usedLabel;
+    if (mode === 'manual') {
+      w = { dir: st.wind.dir, spd: st.wind.spd, gust: st.wind.gust, ref: 'mag', src: 'manual' };
+      usedLabel = '手入力 ' + qrSpdText(w.dir, w) + '（磁）';
+    } else {
+      w = reportCalcWind(rep_, mv);
+      usedLabel = null;
+    }
+    const fields = mode === 'manual' ? { dir: st.wind.dir, spd: st.wind.spd, gust: st.wind.gust }
+      : mode === 'auto' ? (reportFieldWind(rep_, mv) || { dir: null, spd: null, gust: null })
+      : { dir: st.wind?.dir ?? null, spd: st.wind?.spd ?? null, gust: st.wind?.gust ?? null };
     const ev = w && w.dir != null && w.spd != null ? evaluate(lim, rwy, w, mv) : null;
+    // 見出し「風 …」：中身は今のまま（手入力なら「手入力」、それ以外は今までどおり METAR があればその METAR）
+    const headSrc = mode === 'manual' ? 'manual' : (metarW ? 'metar' : 'manual');
 
     const optAp = aps.map((a) => `<option value="${esc(a.icao)}"${a.icao === st.icao ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
     const optRw = rws.map((r) => `<option value="${esc(r.id)}"${r.id === st.rwy ? ' selected' : ''}>${esc(r.id)}・${d3(r.mag)}°M</option>`).join('');
@@ -612,7 +682,7 @@
     const evHead = ev.state === 'ok' ? 'OK' : ev.state === 'chk' ? '⚠ OK' : 'NG';
     const evBox = ev ? `<div class="wl-result ${ev.state}"><div class="wl-rhead">${evHead}</div><div class="wl-rbody"><div>${esc(ev.msg)}</div>${ev.hw != null ? `<div>${ev.hw >= 0 ? '向かい風' : '背風'} ${Math.abs(ev.hw).toFixed(1)}kt ／ 横風 ${ev.xw.toFixed(1)}kt（${ev.xwSide === 'R' ? '右' : '左'}から）</div>` : ''}${ev.caution ? `<div class="wl-caution">${esc(ev.caution)}</div>` : ''}<div class="hint wl-small">${ev.magDir != null ? `風向 ${d3(ev.magDir)}°M（機首から ${ev.angle.toFixed(1)}°）・` : '風向 VRB（全周の最悪値で判定）・'}${ev.usedGust ? `最大風速 ${ev.use}kt で判定（${REV.om} 3-7-1(2)②）` : `${ev.use}kt で判定`}${w.vfrom != null ? '・変動範囲内の最悪値' : ''}</div></div></div>` : '<div class="wl-result none"><div class="wl-rbody hint">風を入力すると判定します</div></div>';
 
-    const qrBlock = renderQuickref(lim, rwy, ap, mv);
+    const qrBlock = renderQuickref(lim, rwy, ap, mv, { manual: mode === 'manual', wind: w, label: usedLabel });
 
     root.innerHTML = `
       <div class="wl-sel">
@@ -622,6 +692,15 @@
         <label>滑走路状態（RWYCC）<select id="wl-cc">${optCc}</select></label>
         ${st.phase === 'LDG' ? `${seg('appr', [{ id: 'none', label: '通常', sub: 'CAT I 以外' }, { id: 'cat1low', label: 'CAT I', sub: 'RVR/CMV<1200m' }, { id: 'cat2', label: 'CAT II', sub: '\u3000' }], st.appr)}
         <div class="wl-checks"><label class="wl-ck"><input type="checkbox" id="wl-al"${st.autoland ? ' checked' : ''}> Autoland（CAT II/Autoland 列）</label></div>` : ''}
+        <div class="wl-wind">
+          <div class="wl-h2">風 ${headSrc === 'metar' ? `<span class="hint">METAR ${esc(metarW?.raw || '')}${ap.metar?.obsTime ? `（${esc(ap.metar.obsTime.slice(11, 16))}Z）` : ''}</span>` : '<span class="hint">手入力</span>'}</div>
+          <div class="wl-inrow">
+            <label>風向<input id="wl-wd" type="text" inputmode="numeric" maxlength="3" value="${fields.dir ?? ''}" placeholder="270"></label>
+            <label>風速<input id="wl-ws" type="number" inputmode="numeric" value="${fields.spd ?? ''}" placeholder="kt"></label>
+            <label>最大風速<input id="wl-wg" type="number" inputmode="numeric" value="${fields.gust ?? ''}" placeholder="G"></label>
+          </div>
+          <div class="row"><button type="button" class="btn" id="wl-latest"${rep_?.wind ? '' : ' disabled'}>最新のATIS/METARを入れる</button></div>
+        </div>
       </div>
       <div class="card wl-card">
         <div class="wl-h">RWY ${esc(rwy.id)} <span class="hint">${d3(rwy.mag)}°M（真方位 ${rwy.trueBrg.toFixed(1)}°・偏差 ${esc(mv.text)}）</span></div>
@@ -629,25 +708,13 @@
         ${lim.permitted ? summary : `<div class="wl-result ng"><div class="wl-rhead">不可</div><div class="wl-rbody">${lim.reasons.map(esc).join('<br>')}</div></div>`}
         <div class="wl-fig">${diagram(lim, rwy, ev, w, mv)}</div>
         <p class="hint wl-small wl-figkey">緑＝許容範囲（中心からの距離＝風速 kt・外周 50kt で打ち切り）。${lim.permitted && [...Array(19).keys()].some((r) => rowCell(lim, r).mark === 'E') ? '<span class="m-e">■</span>＝エンジン制限（E）の角度。' : ''}矢印は滑走路の進行方向。</p>
-        <div class="wl-wind">
-          <div class="wl-h2">風 ${w?.src === 'metar' ? `<span class="hint">METAR ${esc(w.raw || '')}${w.obs ? `（${esc(w.obs.slice(11, 16))}Z）` : ''}</span>` : '<span class="hint">手入力</span>'}</div>
-          <div class="wl-inrow">
-            <label>風向<input id="wl-wd" type="text" inputmode="numeric" maxlength="3" value="${w?.dir ?? ''}" placeholder="270"></label>
-            <label>風速<input id="wl-ws" type="number" inputmode="numeric" value="${w?.spd ?? ''}" placeholder="kt"></label>
-            <label>最大風速<input id="wl-wg" type="number" inputmode="numeric" value="${w?.gust ?? ''}" placeholder="G"></label>
-            <label>方位<select id="wl-ref"><option value="true"${w?.ref === 'true' ? ' selected' : ''}>真（気象電文）</option><option value="mag"${w?.ref !== 'true' ? ' selected' : ''}>磁（ATIS/TWR）</option></select></label>
-          </div>
-          <div class="row"><button type="button" class="btn" id="wl-metar"${metarW ? '' : ' disabled'}>最新 METAR を入れる</button><button type="button" class="btn" id="wl-clear">クリア</button></div>
-          <p class="hint wl-small">気象電文の風は真方位、それ以外は磁方位（${REV.om} 3-7-1(2)③）。判定は滑走路番号×10°（05→050°、16L→160°）と、風向を 10° に丸めた値で表を引きます（METAR は真方位を偏差 ${esc(mv.text)} で磁方位に直してから丸める。ちょうど 5° は許容が厳しい方）。Tower / ATIS は通常すでに 10°。正確な磁方位（AIP の真方位−偏差）での計算が表より厳しいときは注意を表示します。VRB は全周、dddVddd は範囲内の最悪値。</p>
-          ${evBox}
-        </div>
         ${table}
       </div>
       <p class="wl-ref">出典：${esc(WCT.ref)} ／ ${REV.aom} LIM-AG-OPS（RCAM）・LIM-AFS-20 ／ ${REV.om} 3-7-1(2)②③・6-4-1(6)・6-5-1(7)・8-11-1(3)② ／ ${REV.oen050} 2.①② ／ ${REV.oen104} 2.(1) ／ ${REV.aac000} Ⅰ-Q1・Ⅱ-Q8</p>`;
 
     landLayout(root);
     const q = (id) => document.getElementById(id);
-    q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; if (st.wind?.src === 'metar') st.wind = null; render(); };
+    q('wl-ap').onchange = (e) => { st.icao = e.target.value; st.rwy = null; st.wind = null; render(); };
     q('wl-rwy').onchange = (e) => { st.rwy = e.target.value; render(); };
     q('wl-cc').onchange = (e) => { st.rwycc = Number(e.target.value); render(); };
     root.querySelectorAll('.wl-seg').forEach((g) => g.querySelectorAll('.chip').forEach((b) => { b.onclick = () => { st[g.dataset.k] = b.dataset.v; render(); }; }));
@@ -655,13 +722,19 @@
     const readIn = () => {
       const dv = q('wl-wd').value.trim().toUpperCase(); const n = (x) => (x.trim() === '' ? null : Number(x));
       let dir = null; if (dv === 'VRB') dir = 'VRB'; else if (dv !== '' && Number.isFinite(Number(dv))) dir = norm(Number(dv)) || 360;
-      st.wind = { dir, spd: n(q('wl-ws').value), gust: n(q('wl-wg').value), ref: q('wl-ref').value, src: 'manual', icao: st.icao };
+      const spd = n(q('wl-ws').value), gust = n(q('wl-wg').value);
+      const full = dir != null && spd != null && Number.isFinite(spd);
+      // 自動入力のまま値が変わっていなければ自動入力のまま。書き換えたら手入力
+      if (mode === 'auto') {
+        const same = String(dir ?? '') === String(fields.dir ?? '') && String(spd ?? '') === String(fields.spd ?? '') && String(gust ?? '') === String(fields.gust ?? '');
+        if (same) { render(); return; }
+      }
+      const allBlank = dir == null && spd == null && gust == null;
+      st.wind = allBlank ? null : { dir, spd, gust, ref: 'mag', src: 'manual', mode: full ? 'manual' : 'empty', icao: st.icao };
       render();
     };
     ['wl-wd', 'wl-ws', 'wl-wg'].forEach((id) => { q(id).onchange = readIn; });
-    q('wl-ref').onchange = readIn;
-    q('wl-metar').onclick = () => { st.wind = null; render(); };
-    q('wl-clear').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', icao: st.icao }; render(); };
+    q('wl-latest').onclick = () => { st.wind = { dir: null, spd: null, gust: null, ref: 'mag', src: 'manual', mode: 'auto', icao: st.icao }; render(); };
   }
   // v1.9.94 横向きの iPad（css の横向きブロックと同じ条件）：左＝条件と風の入力・判定、右＝早見表・図・角度別の表。
   // 縦向き・スマホは何もしない（並びは今までどおり）。向きが変わったら描き直す。
@@ -671,13 +744,13 @@
     if (!landMql || !landMql.matches) return;
     const sel = root.querySelector(':scope > .wl-sel'), card = root.querySelector(':scope > .wl-card');
     const wind = card && card.querySelector(':scope > .wl-wind');
-    if (!sel || !card || !wind) return;
+    if (!sel || !card) return;
     const cols = document.createElement('div'); cols.className = 'wl-cols';
     const L = document.createElement('div'); L.className = 'wl-colL';
     const R = document.createElement('div'); R.className = 'wl-colR';
     const wcard = document.createElement('div'); wcard.className = 'card wl-card wl-wcard';
     root.insertBefore(cols, sel);
-    L.appendChild(sel); wcard.appendChild(wind); L.appendChild(wcard);
+    L.appendChild(sel); if (wind) { wcard.appendChild(wind); L.appendChild(wcard); }
     R.appendChild(card);
     cols.appendChild(L); cols.appendChild(R);
   }
@@ -686,5 +759,5 @@
     if (landMql.addEventListener) landMql.addEventListener('change', onLand); else if (landMql.addListener) landMql.addListener(onLand);
   }
   function setup(fn) { ctxFn = fn; }
-  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag, vrbCenter, rememberAtis };
+  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag, vrbCenter, rememberAtis, newestReport, metarMagRounded, reportCalcWind };
 })();

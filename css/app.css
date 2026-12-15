@@ -807,7 +807,9 @@ label.block{margin-top:14px}
 .wl-arrow2{fill:var(--text)}
 .wl-wmean{opacity:.8}
 .wl-varc{fill:none;stroke-width:3;opacity:.55}.wl-varc.ok{stroke:var(--green)}.wl-varc.ng{stroke:var(--red)}.wl-varc.chk{stroke:var(--wl-chk)}
-.wl-inrow{margin:4px 0 8px;display:grid;grid-template-columns:1fr 1fr 1fr 1.6fr;gap:6px}
+/* AW-82：入力欄を選択エリアへ移動。元のカードの内側の余白（12px＋枠）と同じ幅にして欄の幅を変えない */
+.wl-sel > .wl-wind{padding:0 13px}
+.wl-inrow{margin:4px 0 8px;display:grid;grid-template-columns:repeat(3,calc((100% - 18px) / 4.6));gap:6px;justify-content:start}
 .wl-inrow label{min-width:0;font-size:11.5px}
 .wl-inrow input,.wl-inrow select{box-sizing:border-box;width:100%;min-width:0;padding-left:8px;padding-right:4px}
 .wl-small{font-size:11.5px;margin:6px 2px}
