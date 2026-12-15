@@ -102,16 +102,36 @@ d = direct('2026-12-16T18:00:00Z');
 assert.ok(d.calls.length > 0);
 results.push(`直接 swimFetch（終了後）  ${d.so}  calls=${d.calls.length}`);
 
-// ファイルが無い＝時間帯なし／壊れたファイル＝安全側で止める
-reset();
-r = run('2026-12-16T14:00:00Z', 'atis', { FB_SWIM_MAINTENANCE_FILE: path.join(td, 'none.json') });
-assert.ok(r.calls.length > 0);
-results.push(`ファイル無し  FETCH  calls=${r.calls.length}  ${r.line}`);
-reset();
-const bad = path.join(td, 'bad.json'); fs.writeFileSync(bad, '{ broken');
-r = run('2026-12-10T00:00:00Z', 'atis', { FB_SWIM_MAINTENANCE_FILE: bad });
-assert.deepStrictEqual(r.calls, []); assert.strictEqual(r.line, 'SWIM SKIP maintenance-file-invalid');
-results.push(`壊れたファイル  SKIP  calls=${r.calls.length}  ${r.line}`);
+// ファイルが無い＝時間帯なし。読めない・解析できない・形式が違うファイル、時刻が正しくない項目は止めない
+// （龍斗さん 2026-12-15 23:13「メンテの期間が分からない時は止めなくていいよ」）。正しくない項目は無視し、同じファイルの正しい項目は守る。
+const fetchCase = (label, file, nowIso = '2026-12-16T14:00:00Z') => {
+  reset();
+  const rr = run(nowIso, 'atis,profile,notam,aip', { FB_SWIM_MAINTENANCE_FILE: file });
+  assert.ok(rr.calls.length > 0, `${label}: 通常どおり取得するはず`);
+  assert.ok(rr.line && rr.line.startsWith('SWIM OK'), `${label}: ${rr.line}`);
+  results.push(`${label}  FETCH  calls=${rr.calls.length}  ${rr.line}`);
+};
+const skipCase = (label, file, nowIso = '2026-12-16T14:00:00Z') => {
+  reset();
+  const rr = run(nowIso, 'atis,profile,notam,aip', { FB_SWIM_MAINTENANCE_FILE: file });
+  assert.deepStrictEqual(rr.calls, [], `${label}: SWIM への通信があってはいけない`);
+  assert.ok(rr.line && rr.line.startsWith('SWIM SKIP maintenance'), `${label}: ${rr.line}`);
+  results.push(`${label}  SKIP  calls=${rr.calls.length}  ${rr.line}`);
+};
+const wf = (name, text) => { const f = path.join(td, name); fs.writeFileSync(f, text); return f; };
+fetchCase('ファイル無し            ', path.join(td, 'none.json'));
+fetchCase('壊れた JSON             ', wf('bad.json', '{ broken'));
+fetchCase('windows が配列でない    ', wf('nowin.json', JSON.stringify({ windows: 'x' })));
+const asDir = path.join(td, 'isdir.json'); fs.mkdirSync(asDir);
+fetchCase('読めない（ディレクトリ）', asDir);
+fetchCase('時刻が正しくない項目のみ', wf('badentry.json', JSON.stringify({ windows: [{ start_utc: '2026-12-16T22:00:00+09:00', end_utc: '2026-12-17T03:00:00+09:00' }, { start_utc: 'x', end_utc: 'y' }] })));
+const mixed = wf('mixed.json', JSON.stringify({ windows: [
+  { start_utc: 'bad', end_utc: '2026-12-16T18:00:00Z' },
+  { start_utc: '2026-12-16T13:00:00Z', end_utc: '2026-12-16T18:00:00Z', source: 'valid' },
+  { start_utc: '2026-12-20T18:00:00Z', end_utc: '2026-12-20T13:00:00Z' },
+] }));
+skipCase('正しい項目＋正しくない項目（時間帯の中）', mixed);
+fetchCase('正しい項目＋正しくない項目（時間帯の外）', mixed, '2026-12-16T18:00:00Z');
 
 // 実際の設定ファイル /workspace/fb-staging/swim-maintenance.json
 const real = '/workspace/fb-staging/swim-maintenance.json';
