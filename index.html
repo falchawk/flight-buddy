@@ -47,7 +47,8 @@
       root.classList.toggle('sa-fallback', fb > 0);
       // iPad のホーム画面アプリ：ステータスバーの下にぼやけた帯（ぼかし）が続く。env/最低値のぶんだけでは
       // ヘッダーの上の行（時計の上段・ONLINE）がぼかしの中に入るので、iPad だけ 12px さらに下げる（龍斗さん 12/14 モックの②を選択「一旦②でやってみて」）。iPhone・Safari は 0
-      var extra = (sa && isIOS() && isIPad()) ? 12 : 0;
+      // さらに 24px 下げる（12px + 24px = 36px）。だめなら B（龍斗さん 2026-12-15 13:21「一旦さっきのCでやってみよう。だめならB」）
+      var extra = (sa && isIOS() && isIPad()) ? 36 : 0;
       if (extra > 0) root.style.setProperty('--sat-extra', extra + 'px'); else root.style.removeProperty('--sat-extra');
       if (fb > 0) root.style.setProperty('--sat-fb', fb + 'px'); else root.style.removeProperty('--sat-fb');
       // ホーム画面アプリでは、実際に使える高さ（innerHeight）を #app の高さにする。
