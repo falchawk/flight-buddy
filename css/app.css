@@ -1252,3 +1252,10 @@ label.block{margin-top:14px}
   .status-bar{font-size:10px;padding-top:3px;padding-bottom:3px}
   #status-text{line-height:1.2}
 }
+
+/* iPad の縦向き：下のタブバーの下の余白（ホームバーのぶんの padding-bottom）を 0 にする（案3）。
+   iPad mini の縦 744px 以上で、下のタブバーがある縦向きだけ。横向き（左の列）と iPhone・Pixel などのスマホは変えない。
+   龍斗さん 2026-12-15 23:17「3でいいよ」、23:18「そうそう写真が90°回転しちゃってただけ」、23:21「ok」（iPad だけ） */
+@media (orientation:portrait) and (min-width:744px){
+  .tabbar{padding-bottom:0}
+}
