@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.143';
+  const APP_VERSION = '1.9.144';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1627,7 +1627,7 @@
       + `NOTAM：${n?.ok ? `${sm.notam}件 ・ ${age(n.fetchedAt)}` : esc(n?.note || '未取得')}<br>`
       + `AIP（AD 2・Lost Communication）：Lost Comm ${sm.lostComm}/${sm.targets}空港（AIP に該当項目がある空港のみ） ・ ${age(ft.aip)}<br>`
       + `NOAA 空港情報・国内（参考値）：${age(ft.noaa)}<br>`
-      + `海外空港：METAR/TAF（直近の取得 ${age(ft.wxForeign)}）、空港情報（NOAA）（${age(ft.noaaForeign)}）。海外の ATIS・NOTAM は対象外<br>`
+      + `海外空港：METAR/TAF 直近の取得 ${age(ft.wxForeign)}、空港情報（NOAA） ${age(ft.noaaForeign)}。海外の ATIS・NOTAM は対象外<br>`
       + `<span class="hint">この端末には SETTINGS で選んだ空港の分だけ保存されます（${targets.length ? `国内の選択 ${mainAirports().filter((i) => targets.includes(i)).length}空港` : ''}）。</span>`;
   }
   async function start() {
