@@ -1201,7 +1201,7 @@ label.block{margin-top:14px}
    ・画面の下に表示領域の外の帯が残る端末（iOS の既知の不具合）では、その帯は html の背景色で塗られるので、html とタブの背景を同じ色にして、帯がタブの続きに見えるようにする */
 :root.fb-standalone #app{height:var(--app-h,100%)}
 :root.fb-standalone{background:var(--bg-panel-solid)}
-/* iPad のホーム画面アプリ：ステータスバーの下のぼかしの帯のぶん（--sat-extra=36px：12px + さらに 24px）を安全領域に足す。Safari には付かない（.fb-standalone のときだけ） */
+/* iPad のホーム画面アプリ：ステータスバーの下のぼかしの帯のぶん（--sat-extra=24px）を安全領域に足す。Safari には付かない（.fb-standalone のときだけ） */
 :root.fb-standalone{--sat:calc(env(safe-area-inset-top,0px) + var(--sat-extra,0px))}
 :root.fb-standalone.sa-fallback{--sat:calc(var(--sat-fb,0px) + var(--sat-extra,0px))}
 :root.fb-standalone body{background:var(--bg)}
