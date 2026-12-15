@@ -376,6 +376,70 @@
     const s = String(w.spd).padStart(2, '0');
     return `${d}/${s}${w.gust != null && Number.isFinite(w.gust) ? `G${w.gust}` : ''}`;
   }
+  // ---------------------------------------------------------------- v1.9.135 VRB のときの早見表の真ん中
+  // 龍斗さん 2026-12-15 01:11「１番最後に基準の風が出ていた時の風をベースにプラマイ30°とかにして」
+  //   12:03「ATISも含む。」「…それの基準(真ん中)の風向の話だよ。」「見つからない時はランウェイの向きでいいよ」
+  //   12:24「全てそのとおりです。さかのぼるのは３時間前まで。特に表の上には書かなくていい。」
+  // ATIS はパックに最新の1通しかないので、この端末で見た ATIS（パック・LIVE）を localStorage に3時間分だけ覚えておく。
+  // 取得はしない（SWIM への問い合わせは増えない）。
+  const ATIS_HIST_KEY = 'fb.windAtisHist';
+  const VRB_LOOKBACK_MS = 3 * 3600 * 1000;
+  function atisHistLoad() { try { const o = JSON.parse(localStorage.getItem(ATIS_HIST_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }
+  function atisTimeMs(text, fetchedAt) {
+    const p = parseAtisWind(text); if (!p) return null;
+    const d = p.ddhhmm ? obsDate(p.ddhhmm, fetchedAt) : (fetchedAt ? new Date(fetchedAt) : null);
+    return d && !Number.isNaN(d.getTime()) ? d.getTime() : null;
+  }
+  // airports: [{icao, atis, atisLive}]。見た ATIS を記録し、3時間より古いもの（と1時間以上先のもの）を捨てる
+  function rememberAtis(airports, now = Date.now()) {
+    const h = atisHistLoad(); let changed = false;
+    for (const ap of airports || []) {
+      if (!ap || !ap.icao) continue;
+      for (const a of [ap.atis, ap.atisLive]) {
+        if (!a || !a.text) continue;
+        const t = atisTimeMs(a.text, a.fetchedAt); if (t == null) continue;
+        const arr = Array.isArray(h[ap.icao]) ? h[ap.icao] : [];
+        if (!arr.some((e) => e.t === t && e.text === a.text)) { arr.push({ t, text: a.text, fetchedAt: a.fetchedAt || null }); changed = true; }
+        h[ap.icao] = arr;
+      }
+    }
+    for (const k of Object.keys(h)) {
+      const before = (h[k] || []).length;
+      h[k] = (h[k] || []).filter((e) => e && Number.isFinite(e.t) && e.t >= now - VRB_LOOKBACK_MS - 600000 && e.t <= now + 3600000).sort((x, y) => y.t - x.t).slice(0, 24);
+      if (h[k].length !== before) changed = true;
+      if (!h[k].length) { delete h[k]; changed = true; }
+    }
+    if (changed) { try { localStorage.setItem(ATIS_HIST_KEY, JSON.stringify(h)); } catch { /* ignore */ } }
+    return h;
+  }
+  // 真ん中（磁）：ATIS・METAR のうち、3時間前までで一番新しい「風向が出ている」報の風向。無ければ選択中の滑走路の磁方位
+  function vrbCenter(ap, mv, rwy, now = Date.now()) {
+    const cands = [];
+    const inWin = (t) => Number.isFinite(t) && t <= now && t >= now - VRB_LOOKBACK_MS;
+    const seen = new Set();
+    const addAtis = (text, fetchedAt) => {
+      if (!text || seen.has(text)) return; seen.add(text);
+      const p = parseAtisWind(text); if (!p || p.dir == null || p.dir === 'VRB') return;
+      const t = atisTimeMs(text, fetchedAt); if (!inWin(t)) return;
+      cands.push({ t, mag: norm(p.dir), src: 'atis' });
+    };
+    addAtis(ap?.atis?.text, ap?.atis?.fetchedAt);
+    addAtis(ap?.atisLive?.text, ap?.atisLive?.fetchedAt);
+    const hist = atisHistLoad()[ap?.icao] || [];
+    for (const e of hist) addAtis(e.text, e.fetchedAt);
+    for (const m of ap?.metars || (ap?.metar ? [ap.metar] : [])) {
+      const p = m?.raw ? parseMetarWind(m.raw) : null;
+      if (!p || p.dir == null || p.dir === 'VRB' || !mv) continue;
+      const t = m.obsTime ? new Date(m.obsTime).getTime() : NaN; if (!inWin(t)) continue;
+      cands.push({ t, mag: norm(p.dir - mv.deg), src: 'metar' });
+    }
+    if (cands.length) {
+      // 同じ時刻なら ATIS（磁方位のまま）を先に
+      cands.sort((a, b) => b.t - a.t || (a.src === b.src ? 0 : a.src === 'atis' ? -1 : 1));
+      return { mag: cands[0].mag, from: cands[0].src, t: cands[0].t };
+    }
+    return { mag: norm(rwy.mag), from: 'rwy', t: null };
+  }
   function quickrefResolve(ap, mv) {
     const atisP = ap?.atis?.text ? parseAtisWind(ap.atis.text) : null;
     const metar = ap?.metar?.raw ? parseMetarWind(ap.metar.raw) : null;
@@ -385,15 +449,20 @@
       return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, atisP, ap.atis, mv) };
     }
     if (atisOk && atisP.dir === 'VRB') {
-      return { wind: { dir: 'VRB', spd: atisP.spd, gust: atisP.gust, ref: 'mag', src: 'atis' }, src: 'atis', note: 'ATIS の風向が VRB のため、特定の風向の±範囲は表示できません。' };
+      // v1.9.135 VRB でも早見表を出す（真ん中＝3時間前までに最後に風向が出ていた ATIS/METAR、無ければ滑走路の向き）
+      const w = { dir: 'VRB', spd: atisP.spd, gust: atisP.gust, ref: 'mag', src: 'atis' };
+      return { wind: w, src: 'atis', label: qrSourceLabel('atis', w, atisP, ap.atis, mv) };
     }
     if (metar && metar.spd != null && Number.isFinite(metar.spd) && metar.dir != null && metar.dir !== 'VRB' && mv) {
       const w = { dir: metar.dir, spd: metar.spd, gust: metar.gust, vfrom: metar.vfrom, vto: metar.vto, ref: 'true', src: 'metar', obs: ap.metar?.obsTime || null, raw: metar.raw };
       const why = atisP?.close ? 'ATIS CLOSE のため ' : '';
       return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, metar, ap.metar, mv, why) };
     }
-    if (metar && metar.dir === 'VRB') {
-      return { wind: { dir: 'VRB', spd: metar.spd, gust: metar.gust, ref: 'true', src: 'metar' }, src: 'metar', note: 'METAR の風向が VRB のため、特定の風向の±範囲は表示できません。' };
+    if (metar && metar.dir === 'VRB' && metar.spd != null && Number.isFinite(metar.spd)) {
+      // v1.9.135 VRB でも早見表を出す（同上）
+      const w = { dir: 'VRB', spd: metar.spd, gust: metar.gust, ref: 'true', src: 'metar', obs: ap.metar?.obsTime || null, raw: metar.raw };
+      const why = atisP?.close ? 'ATIS CLOSE のため ' : '';
+      return { wind: w, src: 'metar', fallback: !!why || !!(ap?.atis && !atisOk), label: qrSourceLabel('metar', w, metar, ap.metar, mv, why) };
     }
     if (atisP?.close && !metar) return { note: 'ATIS は CLOSE で、METAR もありません。' };
     if (!atisP && !metar) return { note: 'この空港の ATIS / METAR がありません。' };
@@ -409,6 +478,10 @@
       const id = parsed.ident ? ` ${parsed.ident}` : '';
       const j = when ? `・${when}` : '';
       return `${prefix}ATIS${id}${zTxt ? ` ${zTxt}` : ''} ${qrSpdText(w.dir, w)}（磁${j}）`;
+    }
+    if (w.dir === 'VRB') {
+      const jV = when ? '・' + when : '';
+      return prefix + 'METAR' + (zTxt ? ' ' + zTxt : '') + ' ' + qrSpdText('VRB', w) + '（真' + jV + '）';
     }
     const magDir = qrCenterMag(norm(w.dir - mv.deg));
     const trueTxt = qrSpdText(w.dir, w);
@@ -440,6 +513,12 @@
     const span = Number(st.qrSpan) || 30;
     const layout = st.qrLayout === 'grid' ? 'grid' : 'list';
     const src = quickrefResolve(ap, mv);
+    // v1.9.134 通報が VRB のとき：真ん中だけを差し替える（行の作り方・±の幅・判定の風速は今のまま）
+    let rowWind = src.wind;
+    if (src.wind && src.wind.dir === 'VRB' && rwy) {
+      const c = vrbCenter(ap, mv, rwy);
+      rowWind = { dir: c.mag, spd: src.wind.spd, gust: src.wind.gust, ref: 'mag', src: src.wind.src };
+    }
     const cond = [
       st.phase === 'TO' ? '離陸' : '着陸',
       st.pilot === 'fo' ? '副操縦士操縦' : '機長操縦',
@@ -463,7 +542,7 @@
     if (src.note || !src.wind) {
       return `${head}<p class="wl-qr-meta">${src.label ? `${esc(src.label)} ／ ` : ''}${esc(cond.join(' ／ '))}</p><p class="hint wl-small">${esc(src.note || '通報風がありません。')}</p>${footNote}</div>`;
     }
-    const tbl = quickrefRows(lim, rwy, src.wind, mv, span);
+    const tbl = quickrefRows(lim, rwy, rowWind, mv, span);
     if (!tbl.ok) {
       return `${head}<p class="wl-qr-meta">${esc(src.label || '')} ／ ${esc(cond.join(' ／ '))}</p><p class="hint wl-small">早見表を作れませんでした。</p>${footNote}</div>`;
     }
@@ -491,6 +570,7 @@
   function render() {
     const root = document.getElementById('wind-root'); if (!root) return;
     const ctx = ctxFn();
+    rememberAtis(ctx.airports);
     const aps = ctx.airports.filter((a) => runways(a.profile).length);
     if (!aps.length) { root.innerHTML = '<p class="hint">滑走路データのある空港がありません（SETTINGS で空港を選び、パックをダウンロードしてください）。</p>'; return; }
     if (!aps.some((a) => a.icao === st.icao)) st.icao = aps[0].icao;
@@ -604,5 +684,5 @@
     if (landMql.addEventListener) landMql.addEventListener('change', onLand); else if (landMql.addListener) landMql.addListener(onLand);
   }
   function setup(fn) { ctxFn = fn; }
-  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag };
+  window.FBWind = { setup, render, compute, rowCell, cellAt, vmax, evaluate, runways, magVar, parseMetarWind, rwyTableMag, nearestWindTens, tableWindDirs, WCT, parseAtisWind, quickrefResolve, quickrefRows, qrCenterMag, vrbCenter, rememberAtis };
 })();

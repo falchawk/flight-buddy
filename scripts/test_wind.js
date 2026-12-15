@@ -247,7 +247,9 @@ Q/THREE ZERO TWO SEVEN`;
 
 {
   const src = W.quickrefResolve({ atis: { text: 'ATIS RJTT Z\nM1200\n121200Z VRB03KT 9999 SKC 10/05 Q1020=' } }, mv);
-  assert.ok(src.note && src.note.includes('VRB'), src.note);
+  // v1.9.135 VRB でも早見表を出す（旧：note で「表示できません」）
+  assert.ok(!src.note, src.note);
+  assert.ok(src.label && src.label.includes('VRB/03'), src.label);
   assert.strictEqual(src.wind.dir, 'VRB');
 }
 

@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.134';
+  const APP_VERSION = '1.9.135';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1339,6 +1339,9 @@
         profile: state.pack?.airports?.airports?.[icao] || null,
         metar: (wxOf(icao)?.metar && wxOf(icao).metar[0]) || null,
         atis: state.pack?.atis?.airports?.[icao] || null,
+        // v1.9.134 WIND 早見表：通報が VRB のとき真ん中を決めるため、METAR の履歴（3時間分）と LIVE の ATIS も渡す
+        metars: (wxOf(icao)?.metar) || [],
+        atisLive: (() => { if (!liveOn()) return null; const a = window.FBWxLive.mergedAtis(state.pack, icao); return a && a.text ? { text: a.text, fetchedAt: a.fetchedAt || null } : null; })(),
       })),
     }));
   }
