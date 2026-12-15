@@ -35,9 +35,23 @@ assert.strictEqual(F._combo(), 1);
 assert.strictEqual(get(F._jp(), 'arrival'), 'また、皆さまの〔◯◯〕空港へのご案内予定ですが、現在のところ〔◯〕時〔◯〕分頃の着陸を予定しており、定刻にて駐機場へご案内できる見込みでございます。');
 set({ arrStyle: 'near' });
 assert.strictEqual(get(F._jp(), 'arrival'), 'また、皆さまの〔◯◯〕空港へのご案内予定ですが、現在のところ、定刻の〔◯〕時〔◯〕分頃の着陸を予定しております。');
-assert.strictEqual(get(F._en(), 'arrival'), null, "EN ①' は未確定なので何も出さない");
+// v1.9.131 英語①'（12/15 01:16 t548u、12/15 12:08 t561u「A」）
+set({ lang: 'en' });
+assert.strictEqual(get(F._en(), 'arrival'), "As for our arrival into 〔◯◯〕, we're looking at landing right around our scheduled time.", "EN ①'");
+assert.strictEqual(get(F._en(), 'wx'), "Weather looks good for most of the route. We might have a couple of bumps along the way, so please keep your seat belt fastened anytime you're seated.", "EN ①' は天候文の後半を外す");
+assert.strictEqual(JSON.stringify(F._en().map((x) => x.id)), JSON.stringify(['greeting', 'altitude', 'wx', 'destwx', 'arrival', 'closing']));
+set({ dest: 'Tokyo' });
+assert.strictEqual(get(F._en(), 'arrival'), "As for our arrival into Tokyo, we're looking at landing right around our scheduled time.");
+set({ dest: '', lang: 'jp' });
 set({ arrStyle: 'normal' });
 assert.strictEqual(get(F._en(), 'arrival'), null, 'EN ① 到着予定は未確定なので出さない');
+set({ lang: 'en', arrStyle: 'normal' });
+assert.strictEqual(get(F._en(), 'wx'), "Weather looks good for most of the route, and we're expected to land right on schedule. We might have a couple of bumps along the way, so please keep your seat belt fastened anytime you're seated.", '英語①（normal）は天候文を今のまま');
+assert.strictEqual(get(F._en(), 'arrival'), null);
+set({ arrStyle: 'near' });
+assert.strictEqual(get(F._en(), 'arrival'), "As for our arrival into 〔◯◯〕, we're looking at landing right around our scheduled time.", '切り替えで①\'');
+set({ arrStyle: 'normal', lang: 'jp' });
+assert.strictEqual(get(F._en(), 'arrival'), null);
 assert.strictEqual(get(F._en(), 'wx'), "Weather looks good for most of the route, and we're expected to land right on schedule. We might have a couple of bumps along the way, so please keep your seat belt fastened anytime you're seated.");
 
 // ② 定刻出発・到着遅れ

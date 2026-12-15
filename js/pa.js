@@ -265,7 +265,9 @@
     const dropWxSentence = (c === 2 || c === 3 || c === 4) && BAD_WX_REASONS.has(rid);
     const lateArr = c === 2 || c === 4;
     let wx = '';
-    if (!dropWxSentence) wx += lateArr ? `Weather looks good for most of the route.` : `Weather looks good for most of the route, and we're expected to land right on schedule.`;
+    // v1.9.131 英語①'（12/15 12:08「A」）：①'のときだけ「, and we're expected to land right on schedule」を外す
+    const enNear = c === 1 && st.arrStyle === 'near';
+    if (!dropWxSentence) wx += (lateArr || enNear) ? `Weather looks good for most of the route.` : `Weather looks good for most of the route, and we're expected to land right on schedule.`;
     wx += `${wx ? ' ' : ''}We might have a couple of bumps along the way, so please keep your seat belt fastened anytime you're seated.`;
     P.push({ id: 'wx', label: 'Weather & seat belt', html: wx });
     // v1.9.127 目的地の天気（12/15 00:56「4. それでお願いします！」）。初期はオフ
@@ -278,7 +280,8 @@
     const closer = ` Sorry for the delay, and thanks for your patience.`;
     let arr = '';
     if (c === 1) {
-      arr = '';
+      // v1.9.131 英語①'（12/15 01:16「英語の①'は提案してくれた文でいいよ！」）。①は今までどおり何も出さない
+      arr = enNear ? `As for our arrival into ${dest}, we're looking at landing right around our scheduled time.` : '';
     } else if (c === 2) {
       arr = `As for our arrival into ${dest}, due to ${rE}, we're running about ${blank(st.lateMin, '〔◯〕')} minutes behind schedule, and we're now looking at getting in around ${t}.${closer}`;
     } else if (c === 3) {
@@ -338,7 +341,7 @@
     const depD = st.dep === 'delayed', arrD = st.arr === 'delayed';
     const bothDiff = c === 4 && st.depReason && st.arrReason && st.depReason !== st.arrReason;
     const P = parts();
-    const comboLabel = { 1: (st.lang === 'jp' && st.arrStyle === 'near') ? "①' 定刻出発・着陸がほぼ定刻" : '① 定刻出発・定刻到着', 2: '② 定刻出発・到着遅れ', 3: '③ 出発遅れ・定刻到着', 4: '④ 出発遅れ・到着遅れ' }[c];
+    const comboLabel = { 1: (st.arrStyle === 'near') ? "①' 定刻出発・着陸がほぼ定刻" : '① 定刻出発・定刻到着', 2: '② 定刻出発・到着遅れ', 3: '③ 出発遅れ・定刻到着', 4: '④ 出発遅れ・到着遅れ' }[c];
 
     let controls = `<div class="card pa-ctrl">
       <div class="pa-row"><span class="pa-lab">出発</span>${seg('dep', st.dep, [['ontime', '定刻'], ['delayed', '遅れ']])}</div>
@@ -348,7 +351,7 @@
     if (bothDiff && st.lang === 'en') {
       controls += `<div class="pa-row"><span class="pa-lab">英語で言う理由</span>${seg('enReasonFrom', st.enReasonFrom, [['dep', '出発側'], ['arr', '到着側']])}</div>`;
     }
-    if (c === 1 && st.lang === 'jp') {
+    if (c === 1) {
       controls += `<div class="pa-row"><span class="pa-lab">言い方</span>${seg('arrStyle', st.arrStyle, [['normal', '定刻にて駐機場へ'], ['near', '着陸がほぼ定刻']])}</div>`;
     }
     controls += `<div class="pa-row"><span class="pa-lab">言語</span>${seg('lang', st.lang, [['jp', '日本語'], ['en', 'English']])}</div>
