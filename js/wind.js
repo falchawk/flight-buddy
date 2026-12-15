@@ -419,7 +419,7 @@
     const seen = new Set();
     const addAtis = (text, fetchedAt) => {
       if (!text || seen.has(text)) return; seen.add(text);
-      const p = parseAtisWind(text); if (!p || p.dir == null || p.dir === 'VRB') return;
+      const p = parseAtisWind(text); if (!p || p.dir == null || p.dir === 'VRB' || p.spd === 0) return; // 00000KT（静穏）は風向の出ている報として数えない
       const t = atisTimeMs(text, fetchedAt); if (!inWin(t)) return;
       cands.push({ t, mag: norm(p.dir), src: 'atis' });
     };
@@ -429,7 +429,7 @@
     for (const e of hist) addAtis(e.text, e.fetchedAt);
     for (const m of ap?.metars || (ap?.metar ? [ap.metar] : [])) {
       const p = m?.raw ? parseMetarWind(m.raw) : null;
-      if (!p || p.dir == null || p.dir === 'VRB' || !mv) continue;
+      if (!p || p.dir == null || p.dir === 'VRB' || p.spd === 0 || !mv) continue; // 00000KT（静穏）は風向の出ている報として数えない
       const t = m.obsTime ? new Date(m.obsTime).getTime() : NaN; if (!inWin(t)) continue;
       cands.push({ t, mag: norm(p.dir - mv.deg), src: 'metar' });
     }
@@ -476,12 +476,14 @@
     const zTxt = z ? `${z.slice(0, 2)}${z.slice(2)}Z` : '';
     if (kind === 'atis') {
       const id = parsed.ident ? ` ${parsed.ident}` : '';
+      // VRB のときは「磁」を付けない（龍斗さん 2026-12-15 23:03「おすすめでいいよ。」案2）
+      if (w.dir === 'VRB') return `${prefix}ATIS${id}${zTxt ? ` ${zTxt}` : ''} ${qrSpdText(w.dir, w)}${when ? `（${when}）` : ''}`;
       const j = when ? `・${when}` : '';
       return `${prefix}ATIS${id}${zTxt ? ` ${zTxt}` : ''} ${qrSpdText(w.dir, w)}（磁${j}）`;
     }
     if (w.dir === 'VRB') {
-      const jV = when ? '・' + when : '';
-      return prefix + 'METAR' + (zTxt ? ' ' + zTxt : '') + ' ' + qrSpdText('VRB', w) + '（真' + jV + '）';
+      // VRB のときは「真」を付けない（龍斗さん 2026-12-15 23:03「おすすめでいいよ。」案2）
+      return prefix + 'METAR' + (zTxt ? ' ' + zTxt : '') + ' ' + qrSpdText('VRB', w) + (when ? '（' + when + '）' : '');
     }
     const magDir = qrCenterMag(norm(w.dir - mv.deg));
     const trueTxt = qrSpdText(w.dir, w);

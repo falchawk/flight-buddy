@@ -129,3 +129,46 @@ function tableFor(ap, span = 30) {
 }
 assert.ok(!code.includes('特定の風向の±範囲は表示できません'));
 console.log('OK test_wind_vrb.js');
+
+// --- 追加：VRB ラベルの真/磁を外す（12/15 23:03「おすすめでいいよ。」）と 00000KT を飛ばす（13:16「2. は任せます」→飛ばす） ---
+{
+  reset();
+  const src = W.quickrefResolve({ icao: 'RJTT', atis: { text: atis('C', '03:00', 'VRB02KT'), fetchedAt: iso('03:05') } }, mv);
+  assert.ok(/（\d\d:\d\d JST）$/.test(src.label), src.label);
+  assert.ok(!/磁|真/.test(src.label), src.label);
+  assert.ok(src.label.startsWith('ATIS C 0300Z VRB/02（'), src.label);
+  const g = W.quickrefResolve({ icao: 'RJTT', atis: { text: atis('C', '03:00', 'VRB15G28KT'), fetchedAt: iso('03:05') } }, mv);
+  assert.ok(g.label.includes('VRB/15G28（'), g.label);
+  const m = W.quickrefResolve({ icao: 'RJTT', metar: metar('03:00', 'VRB02KT') }, mv);
+  assert.ok(m.label.startsWith('METAR 0300Z VRB/02（') && !/磁|真/.test(m.label), m.label);
+  const mg = W.quickrefResolve({ icao: 'RJTT', metar: metar('03:00', 'VRB15G28KT') }, mv);
+  assert.ok(mg.label.includes('VRB/15G28（') && !/真/.test(mg.label), mg.label);
+  // VRB でない報は従来どおり
+  const n = W.quickrefResolve({ icao: 'RJTT', atis: { text: atis('C', '03:00', '32009KT'), fetchedAt: iso('03:05') } }, mv);
+  assert.ok(n.label.includes('（磁・'), n.label);
+  const nm = W.quickrefResolve({ icao: 'RJTT', metar: metar('03:00', '31009KT') }, mv);
+  assert.ok(nm.label.includes('（真）→') && nm.label.includes('（磁'), nm.label);
+}
+{
+  // 00000KT は飛ばして、その前の風向のある報を使う
+  reset();
+  let ap = { icao: 'RJTT', metar: metar('03:00', 'VRB03KT'), metars: [metar('03:00', 'VRB03KT'), metar('02:30', '00000KT'), metar('02:00', '20210KT')] };
+  let c = W.vrbCenter(ap, mv, rwy05, NOW);
+  assert.strictEqual(c.from, 'metar'); assert.strictEqual(c.mag, 210);
+  // ATIS の 00000KT も飛ばす
+  reset();
+  W.rememberAtis([{ icao: 'RJTT', atis: { text: atis('B', '02:40', '00000KT'), fetchedAt: iso('02:45') } }], NOW);
+  ap = { icao: 'RJTT', atis: { text: atis('C', '03:00', 'VRB03KT'), fetchedAt: iso('03:05') }, metars: [metar('03:00', 'VRB03KT'), metar('02:00', '20210KT')] };
+  c = W.vrbCenter(ap, mv, rwy05, NOW);
+  assert.strictEqual(c.from, 'metar'); assert.strictEqual(c.mag, 210);
+  // 00000KT しかなければ滑走路の向き
+  reset();
+  ap = { icao: 'RJTT', metar: metar('03:00', 'VRB03KT'), metars: [metar('03:00', 'VRB03KT'), metar('02:30', '00000KT')] };
+  c = W.vrbCenter(ap, mv, rwy05, NOW);
+  assert.strictEqual(c.from, 'rwy');
+  // 000 で風速があれば風向あり（北風）として使う
+  ap = { icao: 'RJTT', metar: metar('03:00', 'VRB03KT'), metars: [metar('03:00', 'VRB03KT'), metar('02:30', '00005KT')] };
+  c = W.vrbCenter(ap, mv, rwy05, NOW);
+  assert.strictEqual(c.from, 'metar'); assert.strictEqual(c.mag, 8);
+}
+console.log('OK test_wind_vrb.js (label/calm)');
