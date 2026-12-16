@@ -4,8 +4,11 @@ SWIM（国交省 System-Wide Information Management）の取得結果をパッ�
 box 上で行い、<staging>/swim/swim.json（正規化済み）に書く。ここはそのファイルを読むだけ（認証情報は扱わない）。
 
 優先順位（wx-brief main の routes/api.js・lib/metarPriority.js と同じ）
-  METAR : ① SWIM（空港プロファイルの METAR 枠） ② AWC（JSON→raw） ③ Ogimet
-  TAF   : ① SWIM（空港プロファイルの TAF 枠）   ② AWC
+  METAR : ① SWIM（空港プロファイルの METAR 枠） ② MetAir ③ AWC（JSON→raw） ④ Ogimet
+  TAF   : ① SWIM（空港プロファイルの TAF 枠）   ② MetAir ③ AWC
+  （① か ② で選んだ報より AWC の観測（TAF は発表）が新しければ AWC。MetAir は15分ごとのパックだけで、LIVE は AWC のまま。
+    龍斗さん 2026-12-17 01:39 JST「SWIM→METAIR→AWCの順にする。」「ogimet一応残す。」「AWCのが新しければそっちにする。」
+    2026-12-17 01:42 JST「15分ごとのパックだけにして、LIVEはAWCのまま」）
   ATIS / NOTAM / 空港プロファイル / AIP Lost Communication : SWIM のみ
 """
 import datetime as dt
@@ -185,7 +188,23 @@ def _clean(text):
     return (text or "").strip() or None
 
 
-def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
+def _awc_taf_newer(awc_t, raw):
+    """AWC の TAF の発表（ddhhmmZ）が raw より新しいか（SWIM と同じ比べ方）。"""
+    m = re.search(r"\b(\d{2})(\d{2})(\d{2})Z\b", raw or "")
+    other = f"{m[1]}{m[2]}{m[3]}" if m else ""
+    awc_issue = re.search(r"\b(\d{6})Z\b", (awc_t or {}).get("raw") or "")
+    return bool(awc_issue and other and awc_issue[1] > other and abs(int(awc_issue[1][:2]) - int(other[:2])) < 2)
+
+
+def _fresh(wx, e):
+    e["ok"] = True
+    if e.get("carriedOver"):   # 今回新しい報が取れたので「前回の値」ではない
+        e.pop("carriedOver", None)
+        e["error"] = None
+        e["fetchedAt"] = wx.get("fetchedAt")
+
+
+def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None, metair=None):
     """wx-brief main と同じ優先順位で、targets（SWIM 対象空港）の METAR/TAF の出典を決める。
     SWIM の空港プロファイルは SWIM への負荷を抑えるため30分ごとの取得なので、AWC の観測（発表）の方が
     新しい時だけ AWC を採る（同時刻以前なら必ず SWIM）。全空港に metarSource/tafSource/category を付ける。"""
@@ -235,6 +254,18 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
                     e["fetchedAt"] = wx.get("fetchedAt")
         else:
             e["swimFailReason"] = why
+        # METAR ② MetAir（SWIM で決まらなかった時だけ。AWC の観測の方が新しければ AWC）
+        mm = _clean(((metair or {}).get("metarByIcao") or {}).get(icao))
+        if e.get("metarSource") != "SWIM" and mm:
+            obs = _metar_obs_iso(mm, now)
+            awc_m = (e.get("metar") or [None])[0]
+            if awc_m and awc_m.get("obsTime") and obs and awc_m["obsTime"] > obs:
+                e["metairFailReason"] = f"MetAir の METAR（{obs[8:10]}日{obs[11:16]}Z）より AWC の観測が新しいため AWC を表示"
+            else:
+                e["metar"] = _trim_3h([{"raw": mm, "obsTime": obs, "source": "MetAir", "fltCat": classify_metar(mm, icao)}] + [
+                    m for m in (e.get("metar") or []) if not obs or (m.get("obsTime") or "") < obs])
+                e["metarSource"] = "MetAir"
+                _fresh(wx, e)
         if not e.get("metar") and ogimet_fn:
             og = ogimet_fn(icao) or {"ok": False, "reason": "未確認"}
             if og.get("ok"):
@@ -262,6 +293,15 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
                     e["fetchedAt"] = wx.get("fetchedAt")
         else:
             e["swimTafFailReason"] = why
+        # TAF ② MetAir（SWIM で決まらなかった時だけ。AWC の発表の方が新しければ AWC）
+        mt = _clean(((metair or {}).get("tafByIcao") or {}).get(icao))
+        if e.get("tafSource") != "SWIM" and mt:
+            if _awc_taf_newer(e.get("taf"), mt):
+                e["metairTafFailReason"] = "MetAir の TAF より AWC の発表が新しいため AWC を表示"
+            else:
+                e["taf"] = {"raw": mt, "issueTime": None, "validFrom": None, "validTo": None, "source": "MetAir"}
+                e["tafSource"] = "MetAir"
+                _fresh(wx, e)
     # SWIM 対象外（海外など）で、今回 AWC に問い合わせて METAR が無かった空港は Ogimet の結果を採る
     for icao, e in wx["airports"].items():
         if icao in targets or (fetched is not None and icao not in fetched) or e.get("metar") or not ogimet_fn:
@@ -277,5 +317,5 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None):
     for icao_, e in wx["airports"].items():  # 飛行状態の判定は旧版と同じ（lib/flightCategory.js）。告示空港は 8km/1500ft 基準
         for m in e.get("metar") or []:
             m["fltCat"] = classify_metar(m.get("raw"), icao_)   # 判定できない METAR は None（VFR にしない。画面は「判定不可」・MAP はグレー）
-    wx["source"] = "SWIM（空港プロファイル）→ AWC（aviationweather.gov）→ Ogimet"
+    wx["source"] = "SWIM（空港プロファイル）→ MetAir → AWC（aviationweather.gov）→ Ogimet"
     return wx

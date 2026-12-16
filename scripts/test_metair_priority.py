@@ -1,0 +1,166 @@
+"""MetAir を SWIM→MetAir→AWC の順に入れる件のテスト（ネットワークに出ない。SWIM には一切問い合わせない）。"""
+import datetime as dt
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import metair_wx  # noqa: E402
+import swim_staging  # noqa: E402
+
+NOW = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
+
+
+def z(t):
+    return t.strftime("%d%H%MZ")
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+T1 = NOW - dt.timedelta(minutes=50)   # 古い方
+T2 = NOW - dt.timedelta(minutes=20)   # 新しい方
+
+
+def awc(icao, t, taf_t=None):
+    e = {"icao": icao, "ok": True, "metar": [{"raw": f"METAR {icao} {z(t)} 36005KT 9999 FEW030 10/02 Q1020", "obsTime": iso(t)}],
+         "taf": None, "fetchedAt": iso(NOW)}
+    if taf_t:
+        e["taf"] = {"raw": f"TAF {icao} {z(taf_t)} 1700/1806 36005KT 9999 FEW030"}
+    return e
+
+
+class Priority(unittest.TestCase):
+    def build(self):
+        wx = {"fetchedAt": iso(NOW), "airports": {
+            "RJSD": {"icao": "RJSD", "ok": False, "metar": [], "taf": None},          # AWC なし・MetAir あり
+            "RJDC": awc("RJDC", T2, T2),                                              # AWC の方が新しい
+            "RJTT": awc("RJTT", T1, T1),                                              # MetAir の方が新しい
+            "RJXX": {"icao": "RJXX", "ok": False, "metar": [], "taf": None},          # どこにもない → Ogimet
+            "KLAX": awc("KLAX", T2),                                                  # 海外（MetAir 対象外）
+        }}
+        metair = {"ok": True, "metarByIcao": {
+            "RJSD": f"METAR RJSD {z(T2)} 27010KT 9999 FEW020 08/01 Q1018",
+            "RJDC": f"METAR RJDC {z(T1)} 08012KT 3800 RA BR BKN002 12/12 Q1016",
+            "RJTT": f"SPECI RJTT {z(T2)} 34015KT 4000 -SN BKN008 01/00 Q1012",
+        }, "tafByIcao": {
+            "RJSD": f"TAF RJSD {z(T1)} 1700/1724 27010KT 9999 FEW020",
+            "RJDC": f"TAF RJDC {z(T1)} 1700/1806 08012KT 9999 BKN010",
+            "RJTT": f"TAF RJTT {z(T2)} 1700/1806 34015KT 9999 FEW020",
+        }}
+        og_calls = []
+
+        def og(i):
+            og_calls.append(i)
+            return {"ok": True, "rawText": f"METAR {i} {z(T1)} 00000KT 9999 SKC 05/00 Q1020"} if i == "RJXX" else {"ok": False, "reason": "報なし"}
+        swim_staging.apply_priority(wx, None, ["RJSD", "RJDC", "RJTT", "RJXX"], og, set(wx["airports"]), metair)
+        return wx["airports"], og_calls
+
+    def test_metair_fills_missing(self):
+        a, og = self.build()
+        self.assertEqual(a["RJSD"]["metarSource"], "MetAir")
+        self.assertEqual(a["RJSD"]["metar"][0]["source"], "MetAir")
+        self.assertTrue(a["RJSD"]["ok"])
+        self.assertEqual(a["RJSD"]["tafSource"], "MetAir")
+        self.assertNotIn("RJSD", og)
+
+    def test_awc_newer_wins(self):
+        a, _ = self.build()
+        self.assertEqual(a["RJDC"]["metarSource"], "AWC")
+        self.assertIn("AWC の観測が新しい", a["RJDC"]["metairFailReason"])
+        self.assertEqual(a["RJDC"]["tafSource"], "AWC")
+
+    def test_metair_newer_than_awc(self):
+        a, _ = self.build()
+        self.assertEqual(a["RJTT"]["metarSource"], "MetAir")
+        self.assertTrue(a["RJTT"]["metar"][0]["raw"].startswith("SPECI"))
+        self.assertEqual([m["source"] for m in a["RJTT"]["metar"]], ["MetAir", "AWC"])   # AWC の古い報は履歴に残る
+        self.assertEqual(a["RJTT"]["tafSource"], "MetAir")
+
+    def test_ogimet_last(self):
+        a, og = self.build()
+        self.assertEqual(a["RJXX"]["metarSource"], "OGIMET")
+        self.assertIn("RJXX", og)
+
+    def test_foreign_untouched(self):
+        a, _ = self.build()
+        self.assertEqual(a["KLAX"]["metarSource"], "AWC")
+
+    def test_swim_first(self):
+        wx = {"fetchedAt": iso(NOW), "airports": {"RJTT": awc("RJTT", T1)}}
+        swim = {"envSet": True, "profile": {"ok": True, "byIcao": {"RJTT": {"ok": True, "metarText": f"METAR RJTT {z(T1)} 01005KT CAVOK 05/00 Q1020"}}}}
+        metair = {"metarByIcao": {"RJTT": f"METAR RJTT {z(T2)} 01005KT CAVOK 05/00 Q1020"}}
+        orig = swim_staging.env_note
+        swim_staging.env_note = lambda s: None
+        try:
+            swim_staging.apply_priority(wx, swim, ["RJTT"], None, {"RJTT"}, metair)
+        finally:
+            swim_staging.env_note = orig
+        self.assertEqual(wx["airports"]["RJTT"]["metarSource"], "SWIM")
+
+    def test_no_metair_same_as_before(self):
+        wx = {"fetchedAt": iso(NOW), "airports": {"RJDC": awc("RJDC", T2, T2)}}
+        swim_staging.apply_priority(wx, None, ["RJDC"], None, {"RJDC"})
+        self.assertEqual(wx["airports"]["RJDC"]["metarSource"], "AWC")
+
+
+class Parse(unittest.TestCase):
+    def test_no_env_no_network(self):
+        old = {k: os.environ.pop(k, None) for k in ("METAIR_USER", "METAIR_PASS")}
+        try:
+            called = []
+            orig = metair_wx._get
+            metair_wx._get = lambda *a, **k: called.append(1)
+            r = metair_wx.fetch(["RJTT"])
+            metair_wx._get = orig
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["reason"], "ID/PASSWORD未設定")
+            self.assertEqual(called, [])
+        finally:
+            for k, v in old.items():
+                if v is not None:
+                    os.environ[k] = v
+
+    def test_links(self):
+        page = '<a href="../winKyoutsuu/CSA019.html?editPlace=RJTT&amp;dataKindCode=SAJP&amp;contentsName=x">東京</a><a href="CSA019.html?editPlace=KLAX&dataKindCode=SA">x</a>'
+        links = metair_wx.extract_links(page, metair_wx.METAR_LIST_URL, {"RJTT"})
+        self.assertEqual(list(links), ["RJTT"])
+        self.assertIn("editPlace=RJTT&dataKindCode=SAJP", links["RJTT"])
+
+    def test_report(self):
+        page = "<html><body><div>東京</div><pre>METAR RJTT 230300Z 01010KT 4000 -RA BR<br>FEW004 BKN007 20/19 Q1019=</pre><p>戻る</p></body></html>"
+        self.assertEqual(metair_wx.extract_report(page), "METAR RJTT 230300Z 01010KT 4000 -RA BR FEW004 BKN007 20/19 Q1019")
+        self.assertIsNone(metair_wx.extract_report("<pre>METAR RJAI NIL=</pre>"))
+        self.assertIsNone(metair_wx.extract_report("<pre>ここには電文がありません</pre>"))
+
+    def test_force_login(self):
+        os.environ["METAIR_USER"], os.environ["METAIR_PASS"] = "u-test", "p-test"
+        login_page = ('<form id="loginForm" action="/metair/view/login/index.html"><input type="hidden" name="loginForm" value="loginForm">'
+                      '<input name="loginForm:username"><input type="password" name="loginForm:password">'
+                      '<input type="hidden" name="loginForm:forceflg" value="false"><input type="hidden" name="javax.faces.ViewState" value="v1">'
+                      '<input type="submit" name="loginForm:doLogin" value="ログイン"></form>')
+        busy = login_page.replace('v1', 'v2').replace('</form>', '<input type="submit" name="loginForm:doforcelogin" value="force"></form>')
+        posts = []
+
+        def fake(op, url, data=None, referer=None):
+            posts.append(data)
+            if data is None:
+                return url, login_page
+            if "loginForm:doforcelogin" in data:
+                return url, "<p>利用者ID：</p><button>ログアウト</button>"
+            return url, busy
+        orig = metair_wx._get
+        metair_wx._get = fake
+        try:
+            metair_wx.login(None)
+        finally:
+            metair_wx._get = orig
+            del os.environ["METAIR_USER"], os.environ["METAIR_PASS"]
+        self.assertEqual(posts[2]["loginForm:doforcelogin"], "force")
+        self.assertEqual(posts[2]["javax.faces.ViewState"], "v2")
+        self.assertEqual(posts[2]["loginForm:forceflg"], "true")
+
+
+if __name__ == "__main__":
+    unittest.main()

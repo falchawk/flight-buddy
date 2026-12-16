@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import charts as chartlib  # noqa: E402
 import webp_lossless  # noqa: E402
 import swim_staging
+import metair_wx  # noqa: E402
 from flightcat import classify_metar  # noqa: E402
 import schedule  # noqa: E402
 import flights_pack  # noqa: E402
@@ -868,10 +869,16 @@ def build(args):
         wx, fetched = fetch_wx(airports, prev_wx, frozenset(foreign_airports(cfg)))
         swim = swim_staging.load_swim(args.swim_dir) if args.swim_dir else None
         targets = swim_targets(cfg, airports)
-        # AWC に METAR が無い空港（今回問い合わせた分だけ）は Ogimet を並列に1回だけ確認（報なしは60分キャッシュ）
-        og = ogimet_prefetch([i for i in fetched if not (wx["airports"].get(i) or {}).get("metar")],
+        # MetAir（2026-12-17 01:39 JST「METAIRからもMETAR,TAF,SPECIをとる。」）：国内の対象空港すべて。15分ごとのパックだけ（LIVE は AWC のまま）
+        ma_targets = [t for t in targets if t in airports and t in fetched]
+        metair = metair_wx.fetch(ma_targets) if ma_targets and not os.environ.get("FB_NO_METAIR") else None
+        if metair:
+            log(f"MetAir: METAR {len(metair['metarByIcao'])} / TAF {len(metair['tafByIcao'])} 空港" + (f"（{metair['reason']}）" if metair.get("reason") else ""))
+        # AWC に METAR が無い空港（今回問い合わせた分だけ）は Ogimet を並列に1回だけ確認（報なしは60分キャッシュ）。MetAir で取れた空港は聞かない
+        og = ogimet_prefetch([i for i in fetched if not (wx["airports"].get(i) or {}).get("metar")
+                              and i not in ((metair or {}).get("metarByIcao") or {})],
                              slow=frozenset(i for i, e in wx["airports"].items() if e.get("lastMetarObs")))
-        swim_staging.apply_priority(wx, swim, [t for t in targets if t in airports], lambda i: og.get(i), fetched)
+        swim_staging.apply_priority(wx, swim, [t for t in targets if t in airports], lambda i: og.get(i), fetched, metair)
         write_json(os.path.join(pack_dir, "wx.json"), wx)
         ok_n = sum(1 for e in wx["airports"].values() if e.get("ok") and not e.get("carriedOver"))
         if ok_n == 0:
