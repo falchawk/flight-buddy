@@ -131,7 +131,8 @@ def extract_links(page, base_url, want):
 
 def extract_report(page):
     """CSA019 本文から、"METAR"／"SPECI"／"TAF" で始まる電文を1通取り出す（旧 fetchers/metair.js と同じ判定）。
-    'METAR xxxx NIL'（観測なし）は報ではないので None。"""
+    'METAR xxxx NIL'（観測なし）は報ではないので None。
+    「METAR」で始まらない SCAN 形式の観測は取り出さない（使わない）。龍斗さん 2026-12-17 01:51 JST「SCAN形式は使わない」"""
     if not page:
         return None
     t = re.sub(r"<script[\s\S]*?<\/script>|<style[\s\S]*?</style>", " ", page, flags=re.I)
@@ -151,7 +152,42 @@ def extract_report(page):
     raw = re.sub(r"\s+", " ", " ".join(got)).strip().rstrip("=").strip()
     if not raw or NIL_RE.search(raw + "=") or re.search(r"\bNIL$", raw):
         return None
+    if not raw.startswith("TAF") and entirely_missing(raw):
+        return None   # 全部欠測の報は使わない（次の取得先 AWC → Ogimet へ）。龍斗さん 2026-12-17 01:51 JST「全部欠測の報は表示しない」
     return raw
+
+
+WIND_RE = re.compile(r"^(?:\d{3}|VRB|/+)(?:\d{2,3}|/+)(?:G(?:\d{2,3}|/+))?(?:KT|MPS)$")
+VIS_RE = re.compile(r"^(?:\d{4}|/+|\d+(?:/\d+)?SM|M?\d+(?:/\d+)?SM|P\d+SM)$")
+
+
+def entirely_missing(raw):
+    """METAR/SPECI の「全部欠測」＝風と視程がどちらも欠測（// だけ）。龍斗さん 2026-12-17 01:51 JST「全部欠測の報は表示しない」
+    （例：RJKN の /////KT）。風か視程のどちらかが読めていれば全部欠測ではない。CAVOK・風のあとの dddVddd は飛ばして視程を見る。"""
+    toks = (raw or "").split()
+    i = next((k for k, t in enumerate(toks) if re.fullmatch(r"\d{6}Z", t)), None)
+    if i is None:
+        return False
+    wind = vis = None
+    for t in toks[i + 1:]:
+        if wind is None:
+            if t in ("AUTO", "COR"):
+                continue
+            if WIND_RE.match(t):
+                wind = t
+            continue
+        if re.fullmatch(r"\d{3}V\d{3}", t):
+            continue
+        if t == "CAVOK":
+            vis = t
+        elif VIS_RE.match(t) or t.startswith("R") and "/" in t:
+            vis = t
+        break
+    if wind is None or vis is None:
+        return False
+    wind_missing = wind.replace("KT", "").replace("MPS", "").strip("/") == ""
+    vis_missing = vis.strip("/") == ""
+    return wind_missing and vis_missing
 
 
 def fetch(icaos):

@@ -162,5 +162,38 @@ class Parse(unittest.TestCase):
         self.assertEqual(posts[2]["loginForm:forceflg"], "true")
 
 
+class Decisions0151(unittest.TestCase):
+    """2026-12-17 01:51 JST「SCAN形式は使わない」「全部欠測の報は表示しない」"""
+    def test_scan_format_not_used(self):
+        page = "<pre>RJER 161600Z 27010KT 9999 FEW020 08/01 Q1018=</pre><p>戻る</p>"
+        self.assertIsNone(metair_wx.extract_report(page))
+        self.assertIsNone(metair_wx.extract_report("<div>SCAN</div><pre>RJTH 161630Z AUTO 01005KT 9999 SCT030=</pre>"))
+
+    def test_metar_speci_taf_still_used(self):
+        self.assertTrue(metair_wx.extract_report("<pre>METAR RJSD 161600Z 27010KT 9999 FEW020 08/01 Q1018=</pre>").startswith("METAR"))
+        self.assertTrue(metair_wx.extract_report("<pre>SPECI RJSD 161620Z 27010KT 3000 RA=</pre>").startswith("SPECI"))
+
+    def test_entirely_missing_definition(self):
+        self.assertTrue(metair_wx.entirely_missing("METAR RJKN 161600Z AUTO /////KT //// // /////// 10/10 Q1015"))
+        self.assertTrue(metair_wx.entirely_missing("SPECI RJKN 161620Z /////KT ////"))
+        self.assertFalse(metair_wx.entirely_missing("METAR RJDC 161620Z AUTO 08012KT //// R07/P2000N // ///////// 13/12 Q1016"))
+        self.assertFalse(metair_wx.entirely_missing("METAR RJKN 161600Z /////KT 9999 FEW020"))
+        self.assertFalse(metair_wx.entirely_missing("METAR RJTT 161600Z VRB02KT ////"))
+        self.assertFalse(metair_wx.entirely_missing("METAR RJTT 161600Z 35010KT 330V020 0800 FG"))
+
+    def test_entirely_missing_not_extracted(self):
+        self.assertIsNone(metair_wx.extract_report("<pre>METAR RJKN 161600Z AUTO /////KT //// // /////// ///// Q////=</pre>"))
+        self.assertIsNotNone(metair_wx.extract_report("<pre>METAR RJDC 161620Z AUTO 08012KT //// R07/P2000N // ///////// 13/12 Q1016=</pre>"))
+
+    def test_entirely_missing_falls_through(self):
+        # MetAir の報が全部欠測なら metarByIcao に入らない → AWC、AWC も無ければ Ogimet
+        wx = {"fetchedAt": iso(NOW), "airports": {"RJAA": awc("RJAA", T2), "RJKN": {"icao": "RJKN", "ok": False, "metar": [], "taf": None}}}
+        metair = {"metarByIcao": {}, "tafByIcao": {}}
+        og = lambda i: {"ok": True, "rawText": f"METAR {i} {z(T1)} 00000KT 9999 SKC 05/00 Q1020"} if i == "RJKN" else {"ok": False}
+        swim_staging.apply_priority(wx, None, ["RJAA", "RJKN"], og, {"RJAA", "RJKN"}, metair)
+        self.assertEqual(wx["airports"]["RJAA"]["metarSource"], "AWC")
+        self.assertEqual(wx["airports"]["RJKN"]["metarSource"], "OGIMET")
+
+
 if __name__ == "__main__":
     unittest.main()
