@@ -3,7 +3,7 @@
 // ほかの数値も SFJ 規程類（AOM REV31 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const REV = { aom: 'AOM REV31', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
+  const REV = { aom: 'AOM REV32', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
 
   const WCT = {
     ref: 'Applicable Performance Table / Wind Component Table REV6（10/SEP/2026）',
