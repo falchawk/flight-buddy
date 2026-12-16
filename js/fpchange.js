@@ -254,7 +254,7 @@
   function setupSub() {
     const nav = document.getElementById('manual-sub');
     if (!nav) return;
-    const panes = { list: document.getElementById('manuals-list'), fpc: document.getElementById('fpc-root') };
+    const panes = { list: document.getElementById('manuals-list'), fpc: document.getElementById('fpc-root'), rc: document.getElementById('rc-root') };
     const go = (k) => {
       if (!panes[k]) k = 'list';
       nav.querySelectorAll('.chip').forEach((b) => b.classList.toggle('active', b.dataset.sub === k));

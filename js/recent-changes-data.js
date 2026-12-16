@@ -1,0 +1,59 @@
+// MANUALS「RECENT CHANGES」のデータ（週次更新ではこのファイルだけを差し替える）。
+// 構造: グループの配列。各グループ = { h: 見出し, m: 「1ヶ月以内」の項目, y: 「1年以内」の項目 }
+// 各項目 = [本文, 出典行]。項目が空の配列なら「該当なし」と表示する。
+(function (global) {
+  global.FB_RECENT_CHANGES =
+  [
+   { h:'AOM', m:[
+    ['JA32MC から Dual Weight を採用。従来の MTOW 154,300 lb（70 t）に加え、MTOW 166,400 lb（75.5 t）を追加。166,400 lb 用の Weight and Balance Manifest も追加。','AOM REV32｜2026/12/18 発効（12/18〜）｜LIM-AG-WGHT、PER-LOD-WB'],
+    ['JA32MC は GROUND SPEED MINI の Managed Speed Target の上限が変更。CONF 0, 1, 2, 3 は VFE next −10 kt、CONF FULL は VFE −10 kt（従来の NEO 機は VFE next、VFE −5 kt）。','AOM REV32｜2026/12/18 発効（12/18〜）｜DSC-22_30-60-20'],
+    ['便間に運航乗務員が Cockpit に不在となった場合は、Preliminary Cockpit Preparation／Cockpit Preparation を再度全項目実施。ただし運航乗務員または客室乗務員による Cockpit への入室が無いことを確認できている場合は、アスタリスク項目のみでよい。','AOM REV31｜2026/12/01 発効｜PRO-NOR-SOP-04-(1)、PRO-NOR-SOP-06-(1)'],
+    ['Headset の搭載および収納を確認する項目を新設（3 個：右席用・左席用・Observer seat 用）。','AOM REV31｜2026/12/01 発効｜PRO-NOR-SOP-04-(11)'],
+   ], y:[
+    ['JA32MC から Dual Weight を採用。従来の MTOW 154,300 lb（70 t）に加え、MTOW 166,400 lb（75.5 t）を追加。166,400 lb 用の Weight and Balance Manifest も追加。','AOM REV32｜2026/12/18 発効（12/18〜）｜LIM-AG-WGHT、PER-LOD-WB'],
+    ['A320NEO（JA28MC～）の離陸 Crosswind Limit（Gust 含む）を 35 kt から 38 kt に変更。斜め後方からの風（Crosswind と Tailwind の組合せ）に対する Limit を追加。','AOM REV29｜2026/08/06 発効｜LIM-AG-OPS-(3)/(5)'],
+    ['Stabilization Height を、IMC/VMC・進入方式を問わず 1,000 ft AAL に統一。1,000 ft AAL で PM が「STABILIZED」または「NOT STABILIZED」を Callout し、PF が「CHECKED」または「GO AROUND」で応答（500 ft での Callout は廃止）。','AOM REV25｜2026/03/24 発効｜PRO-NOR-SOP-18-A'],
+    ['NEO（JA28MC～）の SMOKE/FUMES/AVNCS SMOKE に、エンジン異常に伴う煙の場合の Memory Item「PACK (AFFECTED SIDE)…OFF」を追加。','AOM REV30｜2026/09/10 発効｜PRO-ABN-SMOKE-(2)'],
+    ['便間に運航乗務員が Cockpit に不在となった場合は、Preliminary Cockpit Preparation／Cockpit Preparation を再度全項目実施。ただし運航乗務員または客室乗務員による Cockpit への入室が無いことを確認できている場合は、アスタリスク項目のみでよい。','AOM REV31｜2026/12/01 発効｜PRO-NOR-SOP-04-(1)、PRO-NOR-SOP-06-(1)'],
+   ]},
+   { h:'OM', m:[
+    ['地上移動開始前までに周知する安全情報で、地上移動中を含め着席中は常時シートベルトを着用することを周知。適切な着用方法（腰の低い位置で緩みなく等）の注記を追加。','OM REV145｜2026/12/01 発効｜7-3-1(1)'],
+    ['離陸後に周知する安全情報を「シートベルトサイン点灯中および着席中は常時シートベルトを着用すること」に変更。','OM REV145｜2026/12/01 発効｜7-3-1(3)'],
+    ['突発的な揺れに備えて周知する安全情報を新設。サイン消灯中でも、適切な時期に着席中の常時シートベルト着用と、離席中の突発的な揺れに対する負傷防止の対処方法を周知。','OM REV145｜2026/12/01 発効｜7-3-2(3)'],
+   ], y:[
+    ['地上移動開始前までに周知する安全情報で、地上移動中を含め着席中は常時シートベルトを着用することを周知。適切な着用方法（腰の低い位置で緩みなく等）の注記を追加。','OM REV145｜2026/12/01 発効｜7-3-1(1)'],
+    ['離陸後に周知する安全情報を「シートベルトサイン点灯中および着席中は常時シートベルトを着用すること」に変更。','OM REV145｜2026/12/01 発効｜7-3-1(3)'],
+    ['突発的な揺れに備えて周知する安全情報を新設。サイン消灯中でも、適切な時期に着席中の常時シートベルト着用と、離席中の突発的な揺れに対する負傷防止の対処方法を周知。','OM REV145｜2026/12/01 発効｜7-3-2(3)'],
+    ['国際線のお子様一人旅（UMNR）の単独搭乗可能年齢を 6 歳以上から 5 歳以上に変更。','OM REV144｜2026/10/25 発効｜S7-4'],
+    ['無線局免許状は、電子申請システム等から取得した電子的な免許状の写しも搭載可能と明確化。','OM REV144｜2026/10/25 発効｜S2-1'],
+   ]},
+   { h:'Attention All Crew', m:[
+    ['中部国際空港：2026 年 11 月下旬以降、A 滑走路末端の取付誘導路 TWY A1 および A10 が終日閉鎖（予定 2027 年 12 月下旬まで）。閉鎖中の誘導路への誤進入防止。','AAC No.409｜2026/11/20 発行'],
+    ['OMS 4-1 の危険物リスト（預入／持込）に抜粋漏れ。リチウムイオン電池以外の蓄電池等を用いた電動車椅子等、取り外した蓄電池等、予備の蓄電池等は預入〇・持込×。2027/01/01 付け OMS 改訂で反映予定。','AAC No.410｜2026/12/10 発行'],
+   ], y:[
+    ['羽田空港出発便（2026/10/25〜2027/03/27 適用）：福岡便は便ごとに離陸滑走路・経路が指定される。必ず DCL で確認。その他の出発便は時間帯別に SID（TIARA／BEKLA／ROVER の A〜C）が指定される。','AAC No.407｜2026/10/19 発行'],
+    ['福岡・大分の進入管制区が統合され「福岡進入管制区」に（2026/10/01〜）。福岡ターミナルが提供する高度計規正値の提供が変更。RJFF－RJFM 路線は AIP 方向別高度（奇数高度）通りの運用に変更。','AAC No.404｜2026/09/24 発行'],
+    ['中部国際空港：2026 年 11 月下旬以降、A 滑走路末端の取付誘導路 TWY A1 および A10 が終日閉鎖（予定 2027 年 12 月下旬まで）。閉鎖中の誘導路への誤進入防止。','AAC No.409｜2026/11/20 発行'],
+    ['飛行計画 第 10 項（10/19 から反映）：E2・E3 を追記、H は全路線に記載、Y は ceo 機のみ削除。','AAC No.405｜2026/10/15 発行'],
+    ['2026/07/01 から類似便名対策でサフィックス便名を付加（SFJ 77E、SFJ 80U、SFJ 11W）。サフィックス付きで Initialize すると到着時の SPOT No. と次便 ETD の ACARS 情報が来ないため、当該入力時はサフィックスを付けないことを推奨。','AAC No.398｜2026/06/24 発行'],
+   ]},
+   { h:'OEN', m:[], y:[
+    ['飛行中、故障の兆候がなく操作もしていないのにエンジンが突然停止した場合は、Engine Fire pb-sw がリリースされていないか確認。状況に応じて Relight の前に「in」に戻してもよい（再度リリースされる可能性に留意）。','OEN No.051｜2026/08/06 発行'],
+    ['FMGS の Erroneous Prediction／Loss of Prediction：RJTT→RJFR で紹介事例と同一事象なら DESCENT WIND page の 12,000 ft の Wind の削除を試みる。改善しなければ AOM の手順。','OEN No.046｜2026/03/05 発行'],
+    ['離陸推力設定時に A/THR が Arm しない事例（タキシング中の一時的な離陸推力設定、両 FD の OFF→ON）と、RTO 後の留意点。','OEN No.044 REV1｜2026/01/14'],
+    ['Block Out 前に ECAM Caution/Warning が表示された場合は整備処置が必要。整備士に Cockpit へ入室してもらい整備処置を依頼する。','OEN No.047｜2026/05/26 発行'],
+    ['Non-Grooving／Grooving 滑走路の取り扱い。一部が Non-Grooving の Partially Grooved 滑走路は原則 Non-Grooving 扱い（NOTAM「GRV ERASED」で確認）。','OEN No.132 REV1｜2026/09/10'],
+   ]},
+   { h:'その他', m:[
+    ['VHF1 INOP での Dispatch が不可に（MEL 23-10-02C、OP 23-10-02C を削除）。','MCM REV119｜2026/12/18 発効（12/18〜）｜第2章 MEL 23-10-02'],
+    ['JA32MC に QRH「FOB DISPLAY」を追加。FQIS の不具合で FUEL SD ページの FOB が使えない場合（FUEL XX 表示）、燃料流量から FMS Fuel Prediction を行う手順。','QRH REV131｜2026/12/18 発効（12/18〜）｜ABN-28-(6) 28E'],
+    ['Flysmart TakeOff の T.O SHIFT に、正規飛行場における Intersection と T.O SHIFT の一覧表示の説明を追加。','Flysmart User Guide REV30｜2026/12/01 発効｜p.42'],
+   ], y:[
+    ['VHF1 INOP での Dispatch が不可に（MEL 23-10-02C、OP 23-10-02C を削除）。','MCM REV119｜2026/12/18 発効（12/18〜）｜第2章 MEL 23-10-02'],
+    ['JA32MC に QRH「FOB DISPLAY」を追加。FQIS の不具合で FUEL SD ページの FOB が使えない場合（FUEL XX 表示）、燃料流量から FMS Fuel Prediction を行う手順。','QRH REV131｜2026/12/18 発効（12/18〜）｜ABN-28-(6) 28E'],
+    ['FAA Holdover Time Guidelines Winter 2026-2027 を反映。Snow の降雪強度と視程の表、Type IV の Holdover Time、Ice Pellet／Small Hail の Allowance Time の適用条件などを変更。','AOM TR No.001 REV7｜2026/11/01 発効'],
+    ['NEO（JA28MC～）の CROSSBLEED ENGINE START を修正。受け側エンジンの PACK OFF を追加し、X BLEED OPEN を「Before second engine start」に移設（AOM REV30 の反映漏れ）。','QRH REV130｜2026/10/07 発効｜SUPP TECH 3-(7)/(8)'],
+    ['Abnormal Slats/Flaps で、VAPP が VLS より低くなる場合は、VLS より上で A/THR を Disconnect してから VAPP まで減速する旨を追加。','FCTM 2026/05/26 版｜PR-AEP-F_CTL'],
+   ]},
+  ];
+})(typeof window !== 'undefined' ? window : globalThis);

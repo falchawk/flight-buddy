@@ -1261,3 +1261,14 @@ label.block{margin-top:14px}
 @media (orientation:portrait) and (min-width:744px){
   .tabbar{padding-bottom:0}
 }
+
+
+/* MANUALS「RECENT CHANGES」（v1.9.150） */
+.rc-sw{margin-top:6px}
+.rc-list{margin:0;padding:0;list-style:none;counter-reset:rc}
+.rc-list li{counter-increment:rc;display:grid;grid-template-columns:1.6em 1fr;column-gap:4px;padding:8px 0;border-top:.5px solid var(--line)}
+.rc-list li:first-child{border-top:none;padding-top:0}
+.rc-list li::before{content:counter(rc) ".";font-weight:700;color:var(--text)}
+.rc-t{font-size:14px;line-height:1.5;color:var(--text)}
+.rc-s{font-size:11.5px;line-height:1.45;color:var(--text-dim);margin-top:3px}
+.rc-none{font-size:14px;color:var(--text-dim);margin:0}
