@@ -1272,3 +1272,31 @@ label.block{margin-top:14px}
 .rc-t{font-size:14px;line-height:1.5;color:var(--text)}
 .rc-s{font-size:11.5px;line-height:1.45;color:var(--text-dim);margin-top:3px}
 .rc-none{font-size:14px;color:var(--text-dim);margin:0}
+
+/* BRIEF の読みやすさ 案C（v1.9.151） */
+.brief-body .sl{display:block}
+.brief-body .lb + .sl:not(.brk){display:inline}
+.brief-body li:has(> .lb),.brief-body p.labp{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:8px;align-items:start}
+.brief-body li:has(> .lb){list-style:none}   /* mock では後ろの li{margin:4px 0} が margin-left を打ち消していたので同じ結果にする */
+.brief-body li:has(> .lb)::before{content:"";}
+.brief-body li:has(> .lb) > .lb,.brief-body p.labp > .lb{grid-column:1;grid-row:1}
+.brief-body li:has(> .lb) > :not(.lb),.brief-body p.labp > :not(.lb){grid-column:2}
+.brief-body li:has(> .lb),.brief-body p.labp{grid-auto-flow:row}
+.brief-body b.k{font-weight:700}
+@media (max-width:480px){
+ .brief-body li:has(> .lb),.brief-body p.labp{grid-template-columns:minmax(0,1fr)}
+ .brief-body li:has(> .lb) > :not(.lb),.brief-body p.labp > :not(.lb){grid-column:1}
+ .brief-body .lb + .sl.brk{margin-top:1px}
+}
+.brief-body .sl + .sl{margin-top:2px}
+.brief-body li .sl{display:block}
+.brief-body li .lb + .sl:not(.brk){display:inline}
+.brief-body .lb{font-weight:700;color:var(--text);white-space:nowrap}
+.brief-body .lb::after{content:"："}
+.brief-body h2{border-bottom:1.5px solid var(--accent);padding-bottom:3px;margin-top:22px}
+.brief-body h3{border-left:3px solid var(--accent);padding-left:7px;margin-top:16px}
+.brief-body li{margin:4px 0}
+.brief-body .concl{background:color-mix(in srgb, var(--accent) 7%, var(--bg-card));border-left:3px solid var(--accent);border-radius:6px;padding:4px 10px 6px;margin:6px 0 8px}
+.brief-body .concl .subh{margin-top:2px}
+.brief-body .concl ul{margin-bottom:2px}
+.brief-body ul ul{margin:2px 0}

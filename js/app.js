@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.150';
+  const APP_VERSION = '1.9.151';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -267,14 +267,17 @@
   }
 
   // ---------------------------------------------------------------- BRIEF
+  // BRIEF の読みやすさ 案C（v1.9.151）：一文ごとに改行、見出しに線、「事実」「推測」などのラベルを本文から離す、数字・揺れの強さを太字、「結論」を枠で囲む。
+  // 表示だけを変える。本文の文字は変えない。案の mock（propC.html）と同じ組み立て。
   function mdToHtml(md) {
     const lines = String(md || '').split(/\r?\n/);
-    let html = '', inList = false;
+    const out = [];
+    let inList = false;
     const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
     const cells = (l) => { let t = l.trim(); if (t.startsWith('|')) t = t.slice(1); if (t.endsWith('|')) t = t.slice(0, -1); return t.replace(/\\\|/g, '\u0000').split('|').map((c) => c.replace(/\u0000/g, '|').trim()); };
     const isSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l) && l.includes('-');
     const isRow = (l) => /^\s*\|.*\|\s*$/.test(l) || (l.includes('|') && l.trim().length > 2 && !/^\s*[-*・]\s/.test(l) && !/^#/.test(l));
-    const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+    const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       // 表（Markdown）：ヘッダ行＋区切り行（|---|）＋本文行
@@ -289,25 +292,106 @@
           t += `<tr>${head.map((_, k) => td('td', r[k] ?? '', k)).join('')}</tr>`;
         }
         i--;
-        html += t + '</tbody></table></div>';
+        out.push(t + '</tbody></table></div>');
         continue;
       }
       // 画像：![説明](brief-img/NAME.png)
       const im = l.match(/^\s*!\[([^\]]*)\]\(\s*brief-img\/([A-Za-z0-9._-]+)\s*\)\s*$/);
       if (im) {
         closeList();
-        html += `<figure class="brief-fig"><img data-bimg="${esc(im[2])}" alt="${esc(im[1])}" loading="lazy" /><span class="zoom-hint">タップで拡大</span>${im[1] ? `<figcaption>${inline(im[1])}</figcaption>` : ''}</figure>`;
+        out.push(`<figure class="brief-fig"><img data-bimg="${esc(im[2])}" alt="${esc(im[1])}" loading="lazy" /><span class="zoom-hint">タップで拡大</span>${im[1] ? `<figcaption>${inline(im[1])}</figcaption>` : ''}</figure>`);
         continue;
       }
       const h = l.match(/^(#{1,3})\s+(.*)$/), li = l.match(/^\s*[-*・]\s+(.*)$/);
-      if (li) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${inline(li[1])}</li>`; continue; }
+      if (li) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${briefItemC(li[1], inline)}</li>`); continue; }
       closeList();
-      if (h) html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
-      else if (/^\s*-{3,}\s*$/.test(l)) html += '<hr>';
-      else if (l.trim()) html += `<p>${inline(l)}</p>`;
+      if (h) out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      else if (/^\s*-{3,}\s*$/.test(l)) out.push('<hr>');
+      else if (l.trim()) out.push(briefParaC(l, inline));
     }
     closeList();
-    return html;
+    return boxBriefConclusionsC(boldBriefKeysC(out.join('\n')));
+  }
+  // 案C：文の区切り（（）の中と ** ** の中の「。」では切らない）
+  function briefSplitSentencesC(t) {
+    const res = []; let buf = '', depth = 0, bold = false; let i = 0;
+    while (i < t.length) {
+      if (t.startsWith('**', i)) { bold = !bold; buf += '**'; i += 2; continue; }
+      const ch = t[i];
+      if (ch === '（' || ch === '(') depth++;
+      else if (ch === '）' || ch === ')') depth = Math.max(0, depth - 1);
+      buf += ch;
+      if (ch === '。' && depth === 0 && !bold) { res.push(buf); buf = ''; i++; continue; }
+      if (t.startsWith('**', i + 1) && bold && depth === 0 && buf.endsWith('。')) { res.push(buf + '**'); buf = ''; bold = false; i += 3; continue; }
+      i++;
+    }
+    if (buf.trim()) res.push(buf);
+    return res.filter((x) => x.trim());
+  }
+  const BRIEF_LAB_C = /^\*\*(事実（実況）|事実（予想）|事実（外部参考）|事実|推測|結論（全国）|結論|理由)[：:]?\*\*[：:]?\s*([\s\S]*)$/;
+  const BRIEF_LAB2_C = /^(事実（外部参考）|事実|推測|今後|やさしく言うと|専門的な根拠（推測）)：(.*)$/;
+  const BRIEF_REGION_C = /^(関東|中部・近畿|中国・四国・九州|北陸〜東北|沖縄)：/;
+  function briefSentencesC(t) { const ss = briefSplitSentencesC(t).map((x) => x.trim()).filter(Boolean); return ss.length ? ss : [t.trim()]; }
+  function briefIsBoldSentenceC(x) { return x.startsWith('**') && x.endsWith('**') && x.split('**').length - 1 === 2; }
+  function briefLinesHtmlC(sents, brk, inline) {
+    const hs = sents.map((x) => inline(x));
+    if (hs.length === 1 && !brk) return hs[0];
+    return `<span class="sl${brk ? ' brk' : ''}">` + hs.join('</span><span class="sl">') + '</span>';
+  }
+  function briefBodyLinesC(t, brk, inline) {
+    const segs = t.split(/(?<=；)/).filter((x) => x.trim());
+    if (segs.length > 1) return segs.map((seg, k) => briefLinesHtmlC(briefSentencesC(seg), k === 0 ? brk : true, inline)).join('');
+    return briefLinesHtmlC(briefSentencesC(t), brk, inline);
+  }
+  function briefLabelHtmlC(lab) {
+    let cls = 'lb';
+    if (lab.startsWith('事実')) cls += ' lb-fact';
+    else if (lab.startsWith('推測') || lab.startsWith('専門')) cls += ' lb-guess';
+    else if (lab.startsWith('結論')) cls += ' lb-concl';
+    return `<span class="${cls}">${esc(lab)}</span>`;
+  }
+  function briefItemC(t, inline) {
+    let lab = null, rest = t;
+    let m = t.match(/^\*\*([^*]+?)([：:])\*\*\s*([\s\S]*)$/);
+    if (m) { lab = m[1]; rest = m[3]; }
+    else { const m2 = t.match(BRIEF_LAB2_C); if (m2) { lab = m2[1]; rest = m2[2].trim(); } }
+    if (!lab) { const rm = rest.match(BRIEF_REGION_C); if (rm) { lab = rm[1]; rest = rest.slice(rm[0].length).trim(); } }
+    if (lab) return briefLabelHtmlC(lab) + briefBodyLinesC(rest, true, inline).replace(/^\s+/, '');
+    const ss = briefSentencesC(rest);
+    const brk = ss.length > 1 && briefIsBoldSentenceC(ss[0]);
+    return briefBodyLinesC(rest, brk, inline);
+  }
+  function briefParaC(l, inline) {
+    const t = l.trim();
+    if (t === '**結論**' || t === '**理由**' || t === '**結論（全国）**') return `<p class="subh">${inline(t)}</p>`;
+    const m = t.match(BRIEF_LAB_C);
+    if (m) return `<p class="labp">${briefLabelHtmlC(m[1])}${briefBodyLinesC(m[2].trim(), true, inline).replace(/^\s+/, '')}</p>`;
+    return `<p>${briefBodyLinesC(t, false, inline)}</p>`;
+  }
+  const BRIEF_KEY_C = /(?<![A-Za-z0-9])(?:FL\d{2,3}(?:\s?[〜～-]\s?(?:FL)?\d{2,3})?|\d{3}(?:V\d{3})?\/\d{2,3}(?:G\d{2,3})?(?:KT|kt)?|\d{3}\d{2}(?:G\d{2,3})?KT|\d[\d,]*(?:\s?[〜～-]\s?\d[\d,]*)?\s?(?:kt|KT|ft|m\/h|mm\/h|hPa|m)(?![A-Za-z])|(?:LGTM|LGTP|LGT|MOD|SEV)(?:\s?〜\s?(?:LGTM|LGTP|LGT|MOD|SEV))?)/g;
+  function boldBriefKeysC(h) {
+    let depth = 0;
+    return h.split(/(<[^>]+>)/).map((p) => {
+      if (p.startsWith('<')) {
+        if (p.startsWith('<strong')) depth++;
+        else if (p.startsWith('</strong')) depth = Math.max(0, depth - 1);
+        return p;
+      }
+      return depth === 0 ? p.replace(BRIEF_KEY_C, (m0) => `<b class="k">${m0}</b>`) : p;
+    }).join('');
+  }
+  function boxBriefConclusionsC(h) {
+    const res = []; let inbox = false;
+    for (const l of h.split('\n')) {
+      if (l.startsWith('<p class="subh"><strong>結論')) {
+        if (inbox) res.push('</div>');
+        res.push('<div class="concl">'); inbox = true; res.push(l); continue;
+      }
+      if (inbox && (l.startsWith('<p class="subh"><strong>理由') || l.startsWith('<h') || l.startsWith('<figure') || l.startsWith('<p><strong>'))) { res.push('</div>'); inbox = false; }
+      res.push(l);
+    }
+    if (inbox) res.push('</div>');
+    return res.join('\n');
   }
   // 本文中の画像（パックの blob。オフラインでも出る）。タップで全画面ビューア
   function hydrateBriefImages(root, b) {
