@@ -15,6 +15,7 @@ MetAir（気象庁 航空気象情報提供システム www3.metair.go.jp）か�
 import concurrent.futures
 import datetime as dt
 import html as htmllib
+import json
 import http.cookiejar
 import os
 import re
@@ -28,11 +29,15 @@ METAR_LIST_URL = BASE + "/metair/view/infoShow/menuList.html?type=HS001"
 TAF_LIST_URL = BASE + "/metair/view/infoShow/menuList.html?type=HS002A"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 TIMEOUT_S = 15
+AJAX_URL = BASE + "/metair/ajax/CSA019/ajaxUpdate"   # 本文ページ CSA019 が電文を読むところ（js/CSA019.js）
+OTHER_KEY = ("RJTD", "SAJP82")    # METAR 一覧「空港区分別 › その他飛行場」（まとめて1つ）
+AUTO_KEY = ("RJTD", "SAXX95")     # METAR 一覧「従来型 METAR AUTO › 全国」（まとめて1つ）
 WORKERS = 4          # 同時に開く本文ページの数（MetAir に負荷をかけない）
 BUDGET_S = 120       # 全体の上限。超えたら残りは取らない（パック全体を止めない）
 NIL_RE = re.compile(r"\bNIL\s*=?\s*$")
 JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 LINK_RE = re.compile(r"CSA019\.html\?[^\"'\s>]*?editPlace=([A-Z0-9]{4})[^\"'\s>]*")
+OPEN_RE = re.compile(r"openContentsCommon\(\s*'([A-Z0-9]{4})'\s*,\s*'([A-Z0-9]+)'")
 
 
 class MetairError(Exception):
@@ -82,8 +87,16 @@ def _forms(page):
     return out
 
 
-def _logged_in(page):
+def _logged_in(page, url=""):
+    # ログインできるとフレームの画面 /metair/view/start/XS001.html に移る（「ログアウト」はその中のヘッダーにある）
+    if "/view/start/" in (url or "") or "<frameset" in (page or ""):
+        return True
     return "ログアウト" in page and 'name="loginForm:password"' not in page
+
+
+def _force_prompt(page):
+    # 他所でログイン中のとき、ログイン画面は confirmDialog を "true" にして返す（js/index.js が「強制ログインしますか？」を出す）
+    return bool(re.search(r'id="confirmDialog">\s*true\s*<', page or ""))
 
 
 def login(op):
@@ -99,10 +112,11 @@ def login(op):
     data = {i["name"]: i["value"] for i in form["inputs"] if i["name"] and i["type"] == "hidden"}
     data.update({"loginForm:username": user, "loginForm:password": pw, "loginForm:doLogin": "ログイン"})
     url, page = _get(op, urllib.parse.urljoin(url, form["action"] or LOGIN_URL), data, referer=url)
-    if _logged_in(page):
+    if _logged_in(page, url):
         return
-    # 強制ログイン：実際にページにある「force／強制」のボタンだけを押す（ボタン名は作らない）
-    for f in _forms(page):
+    # 強制ログイン：他所でログイン中の確認が出たときだけ、そのページにある「force／強制」のボタンを押す（ボタン名は作らない）
+    # 強制ログインのボタンは普通のログイン画面にも隠れているので、確認が出ていないとき（ID/パスワード違いなど）は押さない
+    for f in (_forms(page) if _force_prompt(page) else []):
         btn = next((i for i in f["inputs"] if i["type"] == "submit" and i["name"]
                     and re.search(r"force|強制", (i["name"] or "") + i["value"], re.I)), None)
         if not btn:
@@ -110,22 +124,31 @@ def login(op):
         d = {i["name"]: i["value"] for i in f["inputs"] if i["name"] and i["type"] == "hidden"}
         if any(i["name"] == "loginForm:username" for i in f["inputs"]):
             d.update({"loginForm:username": user, "loginForm:password": pw})
-        if "loginForm:forceflg" in d:
-            d["loginForm:forceflg"] = "true"
+        d["loginForm:forceflg"] = "true"   # 画面では type="text" の隠し欄。ブラウザの確認で "true" にして送る
         d[btn["name"]] = btn["value"]
         url2, page2 = _get(op, urllib.parse.urljoin(url, f["action"] or LOGIN_URL), d, referer=url)
-        if _logged_in(page2):
+        if _logged_in(page2, url2):
             return
         raise MetairError("FORCE_LOGIN_FAILED")
     raise MetairError("LOGIN_FAILED")
 
 
 def extract_links(page, base_url, want):
+    """一覧ページの各空港 → (editPlace, dataKindCode)。
+    2026-12-18 の実際の一覧は、リンクではなく openContentsCommon('RJCC', 'SAJP', ...) の形で、本文は CSA019 が Ajax で読む。
+    dataKindCode が SCAN の空港（SCAN 形式）は入れない（龍斗さん 2026-12-17 01:51 JST「SCAN形式は使わない」）。
+    以前の形（CSA019.html?editPlace=... のリンク）も読めるようにしておく。"""
     out = {}
+    for m in OPEN_RE.finditer(page or ""):
+        icao, kind = m.group(1), m.group(2)
+        if icao in want and icao not in out and kind != "SCAN":
+            out[icao] = (icao, kind)
     for m in LINK_RE.finditer(page or ""):
         icao = m.group(1)
-        if icao in want and icao not in out:
-            out[icao] = urllib.parse.urljoin(base_url, htmllib.unescape(m.group(0)))
+        k = re.search(r"dataKindCode=([A-Z0-9]+)", m.group(0))
+        kind = k.group(1) if k else ""
+        if icao in want and icao not in out and kind != "SCAN":
+            out[icao] = (icao, kind)
     return out
 
 
@@ -190,6 +213,66 @@ def entirely_missing(raw):
     return wind_missing and vis_missing
 
 
+REPORT_RE = re.compile(r"^[ \t]*(METAR|SPECI|TAF)\b.*?(?:=|(?=^[ \t]*(?:METAR|SPECI|TAF)\b)|\Z)", re.M | re.S)
+
+
+def reports_in(html_text):
+    """Ajax の html（<PRE> の中に見出し行と電文）から、METAR/SPECI/TAF の電文を全部取り出す。
+    SCAN 形式（「SCAN RJER …」の次の行が「RJER 180300Z …」で METAR で始まらない）は取り出さない。"""
+    if not html_text:
+        return []
+    t = re.sub(r"<br\s*/?>", "\n", html_text, flags=re.I)
+    t = htmllib.unescape(re.sub(r"<[^>]+>", "\n", t)).replace("\xa0", " ")
+    out = []
+    for m in REPORT_RE.finditer(t):
+        raw = re.sub(r"\s+", " ", m.group(0)).strip().rstrip("=").strip()
+        if raw:
+            out.append(raw)
+    return out
+
+
+def _usable(raw, kind):
+    if not raw:
+        return False
+    if NIL_RE.search(raw + "=") or re.search(r"\bNIL$", raw):
+        return False
+    if kind == "taf":
+        return raw.startswith("TAF")
+    return not raw.startswith("TAF") and not entirely_missing(raw)
+
+
+def _obs_key(raw):
+    m = re.search(r"\b(\d{2})(\d{2})(\d{2})Z\b", raw or "")
+    return m.group(0) if m else ""
+
+
+def _ajax(op, key):
+    q = urllib.parse.urlencode({"contentsType": 1, "dbKey": f"{key[0]},{key[1]}", "lastDate": "null"})
+    _, body = _get(op, AJAX_URL + "?" + q)
+    try:
+        return json.loads(body).get("dataSet") or []
+    except Exception as ex:  # noqa: BLE001
+        raise MetairError("FETCH") from ex
+
+
+def _newest(datasets_reports, kind):
+    """datasets_reports: [(dataset date, raw)] 新しい順に見て、使える最新の報を返す。
+    最新の METAR/SPECI が全部欠測なら使わない（それより古い MetAir の報にも戻らない。次の取得先 AWC → Ogimet へ）。"""
+    if not datasets_reports:
+        return None, "本文なし"
+    def key(dr):
+        d = re.sub(r"\D", "", dr[0])[:14]
+        return (d, _obs_key(dr[1]))
+    top = max(key(dr) for dr in datasets_reports)
+    latest = [r for dr in datasets_reports if key(dr)[:1] == top[:1] for r in [dr[1]]]
+    ok = [r for r in latest if _usable(r, kind)]
+    if ok:
+        return ok[-1], None
+    if kind == "metar" and any(entirely_missing(r) for r in latest):
+        return None, "全部欠測"
+    return None, "本文なし"
+
+
 def fetch(icaos):
     """icaos（国内空港）の MetAir 最新報。戻り値:
     {"ok", "fetchedAt", "reason", "metarByIcao": {icao: raw}, "tafByIcao": {icao: raw}, "metarFail": {icao: 理由}, "tafFail": {...}}"""
@@ -203,43 +286,60 @@ def fetch(icaos):
     op = _opener()
     try:
         login(op)
-        u1, ml = _get(op, METAR_LIST_URL)
-        mlinks = extract_links(ml, u1, want)
+        _, ml = _get(op, METAR_LIST_URL)
+        mlinks = extract_links(ml, METAR_LIST_URL, want)
         try:
-            u2, tl = _get(op, TAF_LIST_URL)
-            tlinks = extract_links(tl, u2, want)
+            _, tl = _get(op, TAF_LIST_URL)
+            tlinks = extract_links(tl, TAF_LIST_URL, want)
         except MetairError as ex:
             tlinks, res["tafListReason"] = {}, REASON.get(ex.code, "取得失敗")
     except MetairError as ex:
         res["reason"] = REASON.get(ex.code, "取得失敗")
         return res
-    jobs = [("metar", i, u) for i, u in mlinks.items()] + [("taf", i, u) for i, u in tlinks.items()]
+    jobs = [("metar", i, k) for i, k in mlinks.items()] + [("taf", i, k) for i, k in tlinks.items()]
+    jobs += [("other", None, OTHER_KEY), ("auto", None, AUTO_KEY)]
+    cand = {i: [] for i in want}      # icao -> [(dataset date, raw)]
+    tcand = {i: [] for i in want}
+    fails = {}
 
     def one(job):
-        kind, icao, url = job
+        kind, icao, key = job
         if time.time() - t0 > BUDGET_S:
             return kind, icao, None, "時間切れ"
         try:
-            _, page = _get(op, url)
+            return kind, icao, _ajax(op, key), None
         except MetairError as ex:
             return kind, icao, None, REASON.get(ex.code, "取得失敗")
-        raw = extract_report(page)
-        if raw and kind == "taf" and not raw.startswith("TAF"):
-            raw = None
-        if raw and kind == "metar" and raw.startswith("TAF"):
-            raw = None
-        return kind, icao, raw, None if raw else "本文なし"
 
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as ex:
-        for kind, icao, raw, why in ex.map(one, jobs):
-            if raw:
-                res[kind + "ByIcao"][icao] = raw
-            else:
-                res[kind + "Fail"][icao] = why
+        for kind, icao, ds, why in ex.map(one, jobs):
+            if ds is None:
+                if icao:
+                    (res["metarFail"] if kind == "metar" else res["tafFail"])[icao] = why
+                continue
+            for x in ds:
+                d = str(x.get("date") or "")
+                for raw in reports_in(x.get("html")):
+                    m = re.match(r"(?:METAR|SPECI|TAF)\s+(?:COR\s+|AMD\s+)?([A-Z]{4})\b", raw)
+                    st = m.group(1) if m else icao
+                    if kind == "taf":
+                        if raw.startswith("TAF") and icao in tcand:
+                            tcand[icao].append((d, raw))
+                    elif not raw.startswith("TAF") and st in cand:
+                        cand[st].append((d, raw))
     for icao in want:
-        if icao not in mlinks:
-            res["metarFail"].setdefault(icao, "一覧に見つかりません")
-        if icao not in tlinks:
+        raw, why = _newest(cand[icao], "metar")
+        if raw:
+            res["metarByIcao"][icao] = raw
+        else:
+            res["metarFail"].setdefault(icao, why)
+        if icao in tlinks:
+            raw, why = _newest(tcand[icao], "taf")
+            if raw:
+                res["tafByIcao"][icao] = raw
+            else:
+                res["tafFail"].setdefault(icao, why)
+        else:
             res["tafFail"].setdefault(icao, res.get("tafListReason") or "一覧に見つかりません")
     res["ok"] = bool(res["metarByIcao"] or res["tafByIcao"])
     if not res["ok"]:

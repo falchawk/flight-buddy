@@ -126,7 +126,9 @@ class Parse(unittest.TestCase):
         page = '<a href="../winKyoutsuu/CSA019.html?editPlace=RJTT&amp;dataKindCode=SAJP&amp;contentsName=x">東京</a><a href="CSA019.html?editPlace=KLAX&dataKindCode=SA">x</a>'
         links = metair_wx.extract_links(page, metair_wx.METAR_LIST_URL, {"RJTT"})
         self.assertEqual(list(links), ["RJTT"])
-        self.assertIn("editPlace=RJTT&dataKindCode=SAJP", links["RJTT"])
+        self.assertEqual(links["RJTT"], ("RJTT", "SAJP"))
+        page2 = "<div id='link@a0-1'>openContentsCommon('RJTT', 'SAJP', this.innerHTML); return(false);</div><div>openContentsCommon('RJER', 'SCAN', this.innerHTML);</div>"
+        self.assertEqual(metair_wx.extract_links(page2, metair_wx.METAR_LIST_URL, {"RJTT", "RJER"}), {"RJTT": ("RJTT", "SAJP")})
 
     def test_report(self):
         page = "<html><body><div>東京</div><pre>METAR RJTT 230300Z 01010KT 4000 -RA BR<br>FEW004 BKN007 20/19 Q1019=</pre><p>戻る</p></body></html>"
@@ -138,9 +140,9 @@ class Parse(unittest.TestCase):
         os.environ["METAIR_USER"], os.environ["METAIR_PASS"] = "u-test", "p-test"
         login_page = ('<form id="loginForm" action="/metair/view/login/index.html"><input type="hidden" name="loginForm" value="loginForm">'
                       '<input name="loginForm:username"><input type="password" name="loginForm:password">'
-                      '<input type="hidden" name="loginForm:forceflg" value="false"><input type="hidden" name="javax.faces.ViewState" value="v1">'
+                      '<input type="text" name="loginForm:forceflg" value="false"><input type="hidden" name="javax.faces.ViewState" value="v1">'
                       '<input type="submit" name="loginForm:doLogin" value="ログイン"></form>')
-        busy = login_page.replace('v1', 'v2').replace('</form>', '<input type="submit" name="loginForm:doforcelogin" value="force"></form>')
+        busy = login_page.replace('v1', 'v2').replace('</form>', '<input type="submit" name="loginForm:doforcelogin" value="force"></form>') + '<div style="display: none"><span id="confirmDialog">true</span></div>'
         posts = []
 
         def fake(op, url, data=None, referer=None):
@@ -148,7 +150,7 @@ class Parse(unittest.TestCase):
             if data is None:
                 return url, login_page
             if "loginForm:doforcelogin" in data:
-                return url, "<p>利用者ID：</p><button>ログアウト</button>"
+                return "https://www3.metair.go.jp/metair/view/start/XS001.html", "<frameset></frameset>"
             return url, busy
         orig = metair_wx._get
         metair_wx._get = fake
@@ -193,6 +195,45 @@ class Decisions0151(unittest.TestCase):
         swim_staging.apply_priority(wx, None, ["RJAA", "RJKN"], og, {"RJAA", "RJKN"}, metair)
         self.assertEqual(wx["airports"]["RJAA"]["metarSource"], "AWC")
         self.assertEqual(wx["airports"]["RJKN"]["metarSource"], "OGIMET")
+
+    def test_no_force_without_prompt(self):
+        # 確認が出ていないログイン画面（強制ログインのボタンは隠れている）では強制ログインを押さない
+        os.environ["METAIR_USER"], os.environ["METAIR_PASS"] = "u-test", "p-test"
+        page = ('<form id="loginForm" action="/x"><input name="loginForm:username"><input type="password" name="loginForm:password">'
+                '<input type="submit" name="loginForm:doLogin" value="ログイン"><input type="submit" name="loginForm:doforcelogin" value="force">'
+                '<input type="text" name="loginForm:forceflg" value="false"></form><span id="confirmDialog">false</span>')
+        posts = []
+
+        def fake(op, url, data=None, referer=None):
+            posts.append(data)
+            return url, page
+        orig = metair_wx._get
+        metair_wx._get = fake
+        try:
+            with self.assertRaises(metair_wx.MetairError):
+                metair_wx.login(None)
+        finally:
+            metair_wx._get = orig
+            del os.environ["METAIR_USER"], os.environ["METAIR_PASS"]
+        self.assertEqual(len(posts), 2)
+
+    def test_ajax_reports(self):
+        html = "\n<PRE>\nSAJP RJTT 180300\n\nMETAR RJTT 180300Z 05004KT 9999 FEW030 16/06 Q1014 BECMG TL0400\n           10006KT RMK 1CU030 A2997=\n\n</PRE>\n"
+        self.assertEqual(metair_wx.reports_in(html), ["METAR RJTT 180300Z 05004KT 9999 FEW030 16/06 Q1014 BECMG TL0400 10006KT RMK 1CU030 A2997"])
+        scan = "\n<PRE>\nSCAN RJER 180300\n\nRJER 180300Z 30014KT 9999 SCT040 BKN050 02/M04 Q1002 RMK A2960=\n\n</PRE>\n"
+        self.assertEqual(metair_wx.reports_in(scan), [])
+        multi = "<PRE>\nSAXX95 RJTD 180300 RRB\n\nMETAR RJER 180300Z AUTO 30014KT 9999 FEW024/// 02/M04\n           Q1002 RMK A2960 RI000=\nMETAR ROKJ 180300Z AUTO 08013KT 050V110 //// // ///////// 24/19\n           Q1021 RMK A3016 RI000=\n</PRE>"
+        self.assertEqual(metair_wx.reports_in(multi), ["METAR RJER 180300Z AUTO 30014KT 9999 FEW024/// 02/M04 Q1002 RMK A2960 RI000",
+                                                        "METAR ROKJ 180300Z AUTO 08013KT 050V110 //// // ///////// 24/19 Q1021 RMK A3016 RI000"])
+
+    def test_newest_entirely_missing_falls_through(self):
+        raw, why = metair_wx._newest([("20261218020000", "METAR RJKN 180200Z AUTO 05009KT 9999 FEW029 22/15 Q1023"),
+                                     ("20261218030000", "METAR RJKN 180300Z AUTO /////KT //// // ///////// 21/15 Q1022")], "metar")
+        self.assertIsNone(raw)
+        self.assertEqual(why, "全部欠測")
+        raw, _ = metair_wx._newest([("20261218023000", "METAR RJTT 180230Z 04004KT 9999 FEW030"),
+                                    ("20261218030500", "SPECI RJTT 180305Z 04014KT 3000 SHRA")], "metar")
+        self.assertTrue(raw.startswith("SPECI"))
 
 
 if __name__ == "__main__":
