@@ -17,6 +17,9 @@
                            本文に `![説明](brief-img/NAME.png)` と書く（NAME は英数字・. _ - だけ、PNG/JPG）。
                            本文が参照する画像だけがパックに入る（内容アドレス blob。オフライン可）。参照されない古い画像は publish のたびに削除。
                            参照先が無ければ公開せず終了コード 7。画像の合計が 1.5MB を超える／1枚 300KB 超は警告（公開は続ける）。
+                           公開に成功したら、brief_spec「BRIEF の保存」のとおり本文を /workspace/fb-staging/brief-archive/brief-YYYYMMDD.md
+                           （YYYYMMDD は公開時刻の JST 日付）にも保存する。同じ日のファイルが既にあり中身が違うときは上書きせず
+                           brief-YYYYMMDD-HHMM.md に保存する。保存に失敗しても公開の結果（終了コード）は変えない。
 
 終了コード: 0=OK  2=暗証番号が違う  3=ロック中  4=リクエストが多すぎる  5=暗証番号が未設定  6=リクエストの形が不正/古い  7=本文が参照する画像が無い  10=SKIP
 状態: /workspace/fb-staging/brief_state.json（時刻は JST）。暗証番号そのものは一切書かない。
@@ -274,6 +277,41 @@ def prepare_images():
     return 0
 
 
+ARCHIVE_DIR = os.environ.get("FB_BRIEF_ARCHIVE", "/workspace/fb-staging/brief-archive")
+
+
+def archive_brief(t):
+    """公開した本文を brief-archive/brief-YYYYMMDD.md に保存する（brief_spec「BRIEF の保存」）。既存の違う内容は上書きしない。"""
+    try:
+        j = t.astimezone(JST)
+        os.makedirs(ARCHIVE_DIR, exist_ok=True)
+        with open(BRIEF, "rb") as f:
+            data = f.read()
+        base = os.path.join(ARCHIVE_DIR, "brief-" + j.strftime("%Y%m%d"))
+        path = base + ".md"
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                if f.read() == data:
+                    print(f"ARCHIVE OK {path}（同じ内容が保存済み）")
+                    return
+            path = base + "-" + j.strftime("%H%M") + ".md"
+            n = 2
+            while os.path.exists(path):
+                with open(path, "rb") as f:
+                    if f.read() == data:
+                        print(f"ARCHIVE OK {path}（同じ内容が保存済み）")
+                        return
+                path = base + "-" + j.strftime("%H%M") + f"-{n}.md"
+                n += 1
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+        print(f"ARCHIVE OK {path}")
+    except Exception as e:  # 保存の失敗で公開を失敗扱いにしない
+        print(f"ARCHIVE FAILED {type(e).__name__}: {e}")
+
+
 def cmd_publish(a):
     if not os.path.exists(BRIEF) or not open(BRIEF, encoding="utf-8").read().strip():
         print("PUBLISH FAILED: /workspace/fb-staging/brief.md がありません（先に本文を書いてください）")
@@ -296,6 +334,7 @@ def cmd_publish(a):
         if "FLIGHT-BUDDY OK" in line and "changed=yes" in line and "pushed=yes" in line:
             args = argparse.Namespace(kind=a.kind)
             cmd_record(args)
+            archive_brief(t)
             print("PUBLISH OK " + line[:300])
             return 0
         print("PUBLISH FAILED " + line[:300])
