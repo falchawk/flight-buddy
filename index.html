@@ -95,13 +95,13 @@
       </div>
     </div>
     <div class="header-actions">
-    <button id="theme-btn" class="btn-icon" type="button" data-mode="auto" title="表示：自動（端末設定）" aria-label="表示：自動（端末設定）。押すとライトに切り替え">
+    <button id="theme-btn" class="btn-icon" type="button" data-mode="auto" aria-label="表示：自動（端末設定）。押すとライトに切り替え">
       <svg class="ic-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v16.4" /><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4z" fill="currentColor" stroke="none"/></svg>
       <svg class="ic-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></svg>
       <svg class="ic-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></svg>
       <span class="th-auto" aria-hidden="true">AUTO</span>
     </button>
-    <button id="refresh-btn" class="btn-icon" title="全体更新（新しいパックを確認）" aria-label="全体更新">
+    <button id="refresh-btn" class="btn-icon" aria-label="全体更新">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4v6h6M20 20v-6h-6"/><path d="M5.5 15a8 8 0 0 0 13.9 3M18.5 9A8 8 0 0 0 4.6 6"/></svg>
       <span class="th-sync" aria-hidden="true">SYNC</span>
     </button>
@@ -117,7 +117,7 @@
     <section id="tab-map" class="tab-panel map-panel">
       <div id="map-box" class="map-box"></div>
       <div class="map-overlay">
-        <div class="map-legend" role="group" aria-label="気象カテゴリ（押すと基準を表示）"><button type="button" class="badge VFR" data-cat="VFR" aria-expanded="false">VFR</button><button type="button" class="badge MVFR" data-cat="MVFR" aria-expanded="false">MVFR</button><button type="button" class="badge IFR" data-cat="IFR" aria-expanded="false">IFR</button><button type="button" class="badge LIFR" data-cat="LIFR" aria-expanded="false">LIFR</button><button type="button" class="badge NODATA" data-cat="NODATA" aria-expanded="false">STALE/NIL</button><span class="map-duty-key" title="DUTY の発着空港を結ぶ線"><i></i>DUTY</span></div>
+        <div class="map-legend" role="group" aria-label="気象カテゴリ（押すと基準を表示）"><button type="button" class="badge VFR" data-cat="VFR" aria-expanded="false">VFR</button><button type="button" class="badge MVFR" data-cat="MVFR" aria-expanded="false">MVFR</button><button type="button" class="badge IFR" data-cat="IFR" aria-expanded="false">IFR</button><button type="button" class="badge LIFR" data-cat="LIFR" aria-expanded="false">LIFR</button><button type="button" class="badge NODATA" data-cat="NODATA" aria-expanded="false">STALE/NIL</button><span class="map-duty-key"><i></i>DUTY</span></div>
         <div id="map-thresh" class="map-thresh hidden" role="status"></div>
         <div id="map-meta" class="map-meta"></div>
       </div>
@@ -227,7 +227,7 @@
         <span class="tas-temp-u">℃</span>
         <button type="button" class="btn tas-dt-btn" id="tas-dt-reset">ISA</button>
       </div>
-      <p class="hint" id="tas-temp-note">気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）</p>
+      <p class="hint" id="tas-temp-note">気温は標準大気固定 / Temperature: ISA fixed</p>
       </div>
       <p class="hint tas-detail" id="tas-detail">マスをタップすると、その高度の IAS・マッハ・<span class="tas-nw">外気温</span>を表示します</p>
       <div class="tas-table-wrap"><table id="tas-table" class="tas-table"></table></div>
@@ -236,7 +236,7 @@
 
     <section id="tab-wind" class="tab-panel">
       <h2>WIND <span class="h-sub">Wind Limitation</span></h2>
-      <p class="hint">滑走路ごとに、風の吹いてくる方向（磁方位）から何 kt まで許容かを1つの範囲で表示（背風・横風を分けず、厳しい方の値）。端末内で計算（オフライン可）。最終判断は規程・Flysmart で。</p>
+      <p class="hint">滑走路ごとに、風の吹いてくる方向（磁方位）から何 kt まで許容かを1つの範囲で表示（背風・横風を分けず、厳しい方の値）。</p>
       <div id="wind-root"></div>
     </section>
 

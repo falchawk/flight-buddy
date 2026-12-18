@@ -125,8 +125,8 @@
     }
     const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.ft).toFixed(1)}`).join(' ');
     const dline = dews.length > 1 ? `<path class="inv-dline" d="${dews.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.ft).toFixed(1)}`).join(' ')}"/>` : '';
-    const ddots = dews.map((p) => `<rect class="inv-ddot" x="${(X(p.t) - 2.6).toFixed(1)}" y="${(Y(p.ft) - 2.6).toFixed(1)}" width="5.2" height="5.2"><title>露点 ${esc(p.label)}  ${p.t.toFixed(1)}℃  ${ftTxt(p.ft)}</title></rect>`).join('');
-    const dots = pts.map((p) => `<circle class="inv-dot" cx="${X(p.t).toFixed(1)}" cy="${Y(p.ft).toFixed(1)}" r="3"><title>${esc(p.label)}  ${p.t.toFixed(1)}℃  ${ftTxt(p.ft)}</title></circle>`).join('');
+    const ddots = dews.map((p) => `<rect class="inv-ddot" x="${(X(p.t) - 2.6).toFixed(1)}" y="${(Y(p.ft) - 2.6).toFixed(1)}" width="5.2" height="5.2"></rect>`).join('');
+    const dots = pts.map((p) => `<circle class="inv-dot" cx="${X(p.t).toFixed(1)}" cy="${Y(p.ft).toFixed(1)}" r="3"></circle>`).join('');
     // 値のラベル：気温は点の右、露点は左。下層（975/900/800hPa など）が近いときは縦に少しずらして重ならないようにする
     const spreadY = (ys, minGap, yMin, yMax) => {
       const a = ys.map((y, i) => ({ i, y })).sort((p, q) => p.y - q.y);

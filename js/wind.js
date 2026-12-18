@@ -1,6 +1,6 @@
 // WIND（Wind Limitation）。滑走路ごとに「どの風向から何ktまで」を1つの範囲で表示（背風・横風を分けない）。完全オフライン。
 // 主たる出典は Applicable Performance Table / Wind Component Table REV6（値と印は表のとおり）。AOM と食い違えば AOM が優先。
-// ほかの数値も SFJ 規程類（AOM REV31 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
+// ほかの数値も SFJ 規程類（AOM REV32 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const REV = { aom: 'AOM REV32', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
@@ -663,7 +663,7 @@
     const optAp = aps.map((a) => `<option value="${esc(a.icao)}"${a.icao === st.icao ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
     const optRw = rws.map((r) => `<option value="${esc(r.id)}"${r.id === st.rwy ? ' selected' : ''}>${esc(r.id)}・${d3(r.mag)}°M</option>`).join('');
     const optCc = [6, 5, 4, 3, 2, 1, 0].map((n) => `<option value="${n}"${Number(st.rwycc) === n ? ' selected' : ''}>${esc(RWYCC[n])}</option>`).join('');
-    const tag = (c) => { const k = c.mark === '' && (c.col === 'cat1' || c.col === 'cat2al') ? 'om' : MARKS[c.mark]?.kind; if (k === 'om') return '<span class="wl-tag om">OM 運用制限</span>'; return k === 'afm' ? '<span class="wl-tag afm">AFM LIMITATION・超過不可</span>' : k === 'company' ? '<span class="wl-tag co">会社最大値・一時超過可</span>' : k === 'eng' ? '<span class="wl-tag eng">エンジン制限</span>' : k === 'app' ? '<span class="wl-tag om">アプリ計算</span>' : ''; };
+    const tag = (c) => { const k = c.mark === '' && (c.col === 'cat1' || c.col === 'cat2al') ? 'om' : MARKS[c.mark]?.kind; if (k === 'om') return '<span class="wl-tag om">OM 運用制限</span>'; return k === 'afm' ? '<span class="wl-tag afm">AFM LIMITATION・超過不可</span>' : k === 'company' ? '<span class="wl-tag co">会社最大値・一時超過可</span>' : k === 'eng' ? '<span class="wl-tag eng">エンジン制限</span>' : ''; };
     const markCls = (c) => ({ '*': 'nl', T: 't', E: 'e', H: 'h', F: 'f', '': 'x' }[c.mark]);
 
     // 早見（真横 90°・真後ろ 180°）と、角度別の表（左右の磁方位つき）

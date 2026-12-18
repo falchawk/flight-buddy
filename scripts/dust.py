@@ -281,8 +281,7 @@ def products(F, errors):
     if ov and ov["frames"]:
         kd.append(C.variant("obs", ov["label"], sorted(ov["frames"], key=lambda f: f.get("time") or ""), None))
     dust = C.product("黄砂（解析予測図・観測実況）", SRC_KOSA, kd, kd[0]["id"] if kd else None,
-                     note="予測：地表付近（地表〜上空約1km）の黄砂濃度（日本域）。いまに一番近い時刻とその先4コマ（3時間ごと、計5コマ）。1日1回 6時頃（JST）に更新。"
-                          "観測実況：全国の官署の黄砂の有無と視程（km）。1日1枚の図（当日分は毎時10・40分頃に更新）なので当日の1枚だけ（早朝で当日分がまだ無い時は取れる一番新しい1枚で、何日の分かを表示）。時刻は JST（Z併記）。")
+                     note="予測：地表付近（地表〜上空約1km）の黄砂濃度（日本域）。観測実況：全国の官署の黄砂の有無と視程（km）。時刻は JST（Z併記）。")
 
     # ---- PM2.5（実況1・予測5 の2つのサブタブ）
     pm_obs, pm_fc = [], []
@@ -327,7 +326,5 @@ def products(F, errors):
         fcv_ = C.variant("pm_fc", "予測", pm_fc, 0)
         pv.append(fcv_)
     pm_p = C.product("PM2.5", f"{SRC_SORA}（実況）／ {SRC_VENUS}（予測）", pv, pv[0]["id"] if pv else None,
-                     note="実況：環境省そらまめ君の全国の PM2.5 1時間値 µg/m³（速報値）の最新1枚。"
-                          "予測：VENUS 日本周辺（PM2.5 濃度と地上風の矢印）の、いま以降で一番早い時刻から3時間ごとの5コマ（12時間先まで）。パック作成時点では過去のコマは無く、作成後に時刻が過ぎたコマもそのまま表示します。"
-                          + run_txt + "時刻は JST（Z併記）。")
+                     note="実況：環境省そらまめ君の全国の PM2.5 1時間値 µg/m³（速報値）。予測：VENUS 日本周辺（PM2.5 濃度と地上風の矢印）。")
     return [("kosa", "黄砂", dust), ("pm25", "PM2.5", pm_p)]

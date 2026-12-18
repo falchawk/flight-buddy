@@ -77,7 +77,8 @@ console.log('test_inversion OK');
   assert.ok(x.dews.some((p) => p.label === '400hPa'));
   assert.ok(!x.dews.some((p) => p.label === '200hPa'));
   const h3 = I.html('RJFR', d, Date.parse('2026-12-04T00:30:00Z'), {});
-  assert.ok(h3.includes('40,000') && h3.includes('200hPa') && h3.includes('975') && h3.includes('800hPa'), h3.slice(h3.indexOf('legend'), h3.indexOf('legend')+500));
+  assert.ok(h3.includes('40,000') && h3.includes('200hPa'), h3.slice(h3.indexOf('legend'), h3.indexOf('legend')+500));
+  assert.ok(!h3.includes('<title'), 'no SVG title tooltips');
   // 縦軸：10,000ft 以下がグラフの半分以上。1,000ft の位置は、上限10,000ft の旧√目盛と同程度
   const H=400,T=14,B=28,h=H-B-T;
   const y0 = I.yPos(0, 40000, H, T, B), y10 = I.yPos(10000, 40000, H, T, B), y40 = I.yPos(40000, 40000, H, T, B);

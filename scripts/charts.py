@@ -376,7 +376,7 @@ def surface_charts(F, errors):
         base = pdf_base_time(lm, entries, key) if pdf else None
         if pdf and base and (bosai_base is None or base >= bosai_base):
             valid = base + dt.timedelta(hours=fh)
-            fr = frame(("実況 " if fh == 0 else f"{fh}時間予想 ") + lbl(valid) + "（PDF・高解像度）", [pdf], valid, "ANALYSIS" if fh == 0 else "FORECAST")
+            fr = frame(("実況 " if fh == 0 else f"{fh}時間予想 ") + lbl(valid) + "", [pdf], valid, "ANALYSIS" if fh == 0 else "FORECAST")
             fr["issued"] = iso(lm)
             out[key] = fr
             continue
@@ -905,7 +905,7 @@ def upper_charts(F, errors):
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{name}: PDF変換失敗 {e}")
             if got:
-                out[key] = [frame(f"{name} {init:%d}日{hh}UTC 初期（PDF・高解像度）", [got], init)]
+                out[key] = [frame(f"{name} {init:%d}日{hh}UTC 初期", [got], init)]
                 break
         if not got:
             errors.append(f"{name}: 取得できず")
@@ -1023,7 +1023,7 @@ def build_charts(data_dir, airports, workers=16):
             {"id": "a30", "label": "三十分大気解析", "product": parts.get("a30") or product("三十分大気解析", SRC_METAIR, [])},
         ]},
         {"id": "fxfe", "label": "高層天気図", "defaultItem": 1, "items": [
-            {"id": "aupq", "label": "AUPQ", "product": single("AUPQ35 / AUPQ78", "気象庁 数値予報天気図（PDF）", up.get("aupq"), note="オレンジ線＝日本の海岸線、赤い L＝低気圧中心、青い H＝高気圧中心（PDF のベクターから自動で重ね描き。付けられなかった時は原図のまま）")},
+            {"id": "aupq", "label": "AUPQ", "product": single("AUPQ35 / AUPQ78", "気象庁 数値予報天気図（PDF）", up.get("aupq"), note="オレンジ線＝日本の海岸線、赤い L＝低気圧中心、青い H＝高気圧中心")},
             {"id": "fxjp106", "label": "FXJP106", "product": single("FXJP106 国内航空路6・12時間予想断面図", SRC_JMA, up.get("fxjp106"))},
             {"id": "fxfe502", "label": "FXFE502", "product": single("FXFE502", SRC_JMA, up.get("fxfe502"))},
             {"id": "fxfe5782", "label": "FXFE5782", "product": single("FXFE5782", SRC_JMA, up.get("fxfe5782"))},
@@ -1033,8 +1033,7 @@ def build_charts(data_dir, airports, workers=16):
             {"id": "fbjp", "label": "FBJP", "product": single("FBJP 国内悪天予想図", SRC_JMA, up.get("fbjp"))},
             {"id": "fircmnt", "label": "福岡FIR解説報", "product": single(
                 "全国航空気象解説報（福岡FIR）", "気象庁 航空気象情報", up.get("fircmnt"),
-                note="福岡FIRの悪天（ジェット気流・CAT・MTW・CB）の根拠を解説する図。1日2回（おおむね16時台・4時台 JST）発表で、上段=12UTC・下段=翌00UTC の予想。"
-                     "発表時刻（ISSUED）と有効時刻（VALID）は図の左上に記載。ここに出す『掲載』時刻は気象庁サーバー上のファイル更新時刻です。出典ページ: " + FIR_PAGE)},
+)},
             {"id": "lowsigwx", "label": "下層悪天予想図", "product": single("下層悪天予想図（東日本・西日本）", SRC_JMA, parts.get("lowlevel"), default_frame=0)},
             {"id": "narrow", "label": "狭域悪天予想図", "product": product("狭域悪天予想図", SRC_METAIR, parts.get("narrow") or [], "kanto")},
         ]},

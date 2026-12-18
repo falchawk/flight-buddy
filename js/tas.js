@@ -57,7 +57,7 @@
     try { if (typeof window !== 'undefined' && window.FBSel) window.FBSel.set(SWAP_KEY, v ? '1' : '0'); else if (typeof localStorage !== 'undefined') localStorage.setItem(SWAP_KEY, v ? '1' : '0'); } catch (e) { /* 保存できない環境では今回だけ */ }
   }
   const state = { dT: 0, sel: null, swap: readSwap() };
-  const NOTE_ISA = '気温は標準大気固定 / Temperature: ISA fixed（完全オフライン）';
+  const NOTE_ISA = '気温は標準大気固定 / Temperature: ISA fixed';
   // 表示する列の並び。swap のときは MACH グループが左、IAS グループが右
   function orderedCols() {
     const ias = COLS.filter((c) => c.kind === 'ias'), mach = COLS.filter((c) => c.kind === 'mach');
@@ -70,7 +70,7 @@
     // 右のグループの先頭の列（この列の左に IAS グループと MACH グループの境の太めの縦線）
     const divAt = state.swap ? nMach : nIas;
     // 見出し：上の段にグループ名（IAS / MACH、英語）と左端に左右を入れ替える ⇄、下の段に各列の名前
-    const swapBtn = '<button type="button" class="tas-swap" data-tas-swap aria-label="IAS と MACH の左右を入れ替える" title="IAS と MACH の左右を入れ替える">⇄</button>';
+    const swapBtn = '<button type="button" class="tas-swap" data-tas-swap aria-label="IAS と MACH の左右を入れ替える">⇄</button>';
     const gL = state.swap ? ['MACH', nMach] : ['IAS', nIas], gR = state.swap ? ['IAS', nIas] : ['MACH', nMach];
     const grp = `<tr class="tas-grp"><th class="tas-corner">${swapBtn}</th><th colspan="${gL[1]}">${gL[0]}</th><th colspan="${gR[1]}" class="tas-div">${gR[0]}</th></tr>`;
     const head = cols.map((c, ci) => `<th${ci === divAt ? ' class="tas-div"' : ''}>${c.label}</th>`).join('');

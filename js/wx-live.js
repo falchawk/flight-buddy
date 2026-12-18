@@ -209,10 +209,10 @@
   }
 
   function tag(live) {
-    if (live === 'stale') return '<span class="badge stale" title="取得から1時間半以上経過">STALE</span>';
+    if (live === 'stale') return '<span class="badge stale">STALE</span>';
     return live
-      ? '<span class="badge live" title="リレー受信の方が新しい">LIVE</span>'
-      : '<span class="badge pack" title="パックの報">PACK</span>';
+      ? '<span class="badge live">LIVE</span>'
+      : '<span class="badge pack">PACK</span>';
   }
 
   async function poll(reason) {

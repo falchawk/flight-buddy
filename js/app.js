@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.152';
+  const APP_VERSION = '1.9.153';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -489,7 +489,7 @@
         const speci = !!(e.speci || (latest && window.FBWxLive && window.FBWxLive.isSpeci(latest)));
         const ms = window.FBWx.metarState(e, null, icao);
         body = `<div class="wxc-m">${e.carriedOver ? `<p class="hint"><span class="badge stale">STALE</span> 今回の取得に失敗したため前回の値です（${esc(fmtJst(e.fetchedAt))}取得）</p>` : ms.state === 'stale' ? `<p class="hint"><span class="badge stale">STALE</span> METAR の観測から12時間以上たっています（${esc(ageText(latest.obsTime))}）</p>` : (apProf(icao)?.foreign && e.fetchedAt ? `<p class="hint">METAR/TAF 取得 ${esc(fmtJst(e.fetchedAt))}（${esc(ageText(e.fetchedAt))}）</p>` : '')}
-          <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA" title="METAR から視程・雲高を読み取れないため天候区分を判定できません">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}" title="${window.FBWx.limitsFor(icao).faa ? '天候区分の判定基準（FAA：IFR は 3SM 未満または 1,000ft 未満）' : '天候区分の IFR 境界（航空法施行規則第5条第4号）'}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
+          <div class="sub-label${speci ? ' speci-now' : ''}">${speci ? 'SPECI' : 'METAR'} ${latest ? `${esc(fmtUtc(latest.obsTime))}（${esc(fmtJst(latest.obsTime, false))}）` : ''} ${speci ? '<span class="badge speci">SPECI</span>' : ''} ${liveTag(e.live && e.live.metar)} ${cat ? `<span class="badge ${cat}">${cat}</span>` : latest ? '<span class="badge NODATA">判定不可</span>' : ''} <span class="vmc-basis${window.FBWx.limitsFor(icao).strict ? ' strict' : ''}">${esc(window.FBWx.limitsFor(icao).text)}</span> <span class="doc-status ${latest ? 'ok' : 'fail'}">${esc(e.metarSource || 'NONE')}</span></div>
           ${latest ? `<div class="raw${speci ? ' speci-now' : ''}">${window.FBWx.highlight(latest.raw, icao)}</div>` : naBox('METAR 未取得')}
           ${srcNotes(e, 'metar')}
           ${e.metar?.length > 1 ? `<details><summary>過去のMETAR（直近3時間・${e.metar.length - 1}件）</summary>${e.metar.slice(1).map((x) => `<div class="raw" style="margin-top:4px">${window.FBWx.highlight(x.raw, icao)}</div>`).join('')}</details>` : ''}
@@ -822,7 +822,7 @@
       const i = ordered.indexOf(v);
       const prev = i > 0 ? ordered[i - 1] : null, next = i >= 0 && i < ordered.length - 1 ? ordered[i + 1] : null;
       const wrap = document.createElement('div'); wrap.className = 'sel-step';
-      const mk = (txt, target, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sel-step-btn'; b.textContent = txt; b.setAttribute('aria-label', label + (target ? `：${target.label}` : '')); b.title = b.getAttribute('aria-label'); b.disabled = !target; if (target) b.onclick = () => pick(target.id); return b; };
+      const mk = (txt, target, label) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sel-step-btn'; b.textContent = txt; b.setAttribute('aria-label', label + (target ? `：${target.label}` : '')); b.disabled = !target; if (target) b.onclick = () => pick(target.id); return b; };
       wrap.appendChild(mk('◀', prev, plan ? '1つ低い高度へ' : '前の断面へ'));
       wrap.appendChild(mid);
       wrap.appendChild(mk('▶', next, plan ? '1つ高い高度へ' : '次の断面へ'));
@@ -1106,7 +1106,7 @@
     if (fl.carrier !== 'ALL' && !have.some((c) => c.iata2 === fl.carrier)) fl.carrier = 'ALL';
     const q = $('fl-search').value;
     // 収録状況
-    $('fl-status').innerHTML = `<p class="hint">時刻表の取得 ${esc(fmtJst(d.fetchedAt))}（${esc(ageText(d.fetchedAt))}。1日1回・4時台 JST に全ソースを取得）・ ${d.rows.length}行。${esc(d.note || '')}</p><table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし（今後対応）') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>`;
+    $('fl-status').innerHTML = `<table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>`;
     if (!q.trim()) { res.innerHTML = ''; meta.innerHTML = `<p class="hint">便名を入力してください。収録 ${have.map((c) => c.code).join(' ')}</p>`; return; }
     const r = window.FBFlights.search(d, q, { carrier: fl.carrier, date: fl.date });
     if (r.query?.bad) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">便名の形が読み取れません（例：NH774 / 774）。</p>'; return; }
@@ -1130,7 +1130,7 @@
         if (cinfo && !cinfo.count) noteHtml += `<p class="hint"><span class="badge na">未収録</span> ${esc(cinfo.name)} の時刻表はまだパックに入っていません。</p>`;
       }
       const onlyRara = rows.length && r.results.every((x) => x[9] === 'rararakt');
-      if (code && (!rows.length || onlyRara)) noteHtml += (onlyRara ? '<p class="hint">この便は rararakt にしかありません。Google でも確認できます。</p>' : '') + (navigator.onLine
+      if (code && (!rows.length || onlyRara)) noteHtml += (navigator.onLine
         ? `<p><a class="btn" href="https://www.google.com/search?q=${encodeURIComponent(code + ' フライト 運航状況')}" target="_blank" rel="noopener">Google で検索</a></p><p class="hint">外部サイト（オンライン時のみ）。</p>`
         : '<p class="hint">オフラインのため外部サイトでの確認はできません。</p>');
     }
@@ -1286,7 +1286,7 @@
       // 標高・磁気偏差・滑走路・周波数：国内は SWIM AIP（AD 2.2 / 2.12 / 2.18）。AIP に無い空港・項目は参考として NOAA（aviationweather.gov）を明記して出す
       const aip = sw?.aip || null;
       const airac = (aip?.url || '').match(/\/html\/(\d{4})(\d{2})(\d{2})\//);
-      const srcAip = (sec) => `<span class="src ok" title="${esc(aip?.url || '')}">SWIM AIP${sec ? ` ${sec}` : ''}${airac ? ` AIRAC ${airac[1]}-${airac[2]}-${airac[3]}` : ''}</span>`;
+      const srcAip = (sec) => `<span class="src ok">SWIM AIP${sec ? ` ${sec}` : ''}${airac ? ` AIRAC ${airac[1]}-${airac[2]}-${airac[3]}` : ''}</span>`;
       const srcNoaa = '<span class="src ref">参考 (NOAA AWC Data API)</span>';
       const tag = (html, fromAip, sec) => (html == null ? null : `${html} ${fromAip ? srcAip(sec) : srcNoaa}`);
       const rwyAip = aip?.runways?.length ? aip.runways.map((r) => { const sub = [r.surface, r.pcr, r.thrElevFt != null ? `THR ${r.thrElevFt}ft` : ''].filter(Boolean).map(esc).join(' / '); return `<div class="rwy-row">${esc(r.id)} <span class="hint">${esc(r.lengthM)}×${esc(r.widthM)}m${r.trueBrg != null ? ` / 真方位${esc(Number(r.trueBrg).toFixed(2))}°` : ''}</span>${sub ? `<div class="hint rwy-sub">${sub}</div>` : ''}</div>`; }).join('') : null;
@@ -1300,7 +1300,7 @@
       const freqs = freqAip ? tag(freqAip, true, 'AD 2.18') : tag(freqNoaa, false);
       const card = document.createElement('div'); card.className = 'card';
       if (state.pack?.manifest?.airportFiles && !loaded(icao)) {
-        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算・${SUN_SRC})</span>`) : ''}`;
+        card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span><span class="badge na">${packHas(icao) ? '未ダウンロード' : 'パック未収録'}</span></div><p class="hint">${esc(missText(icao))}</p>${sun ? field('日の出・日没', `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・${SUN_SRC})</span>`) : ''}`;
         list.appendChild(card); continue;
       }
       card.innerHTML = `<div class="card-title"><span>${esc(apName(icao))} <span class="hint">${esc(apCodes(icao))}</span></span>${state.pack?.airports?.airports?.[icao] ? (p.foreign ? `<span class="badge">${esc(countryJa(p.country))}${p.verified === false ? '・出典弱' : ''}</span>` : '') : '<span class="badge na">パック未収録</span>'}</div>
@@ -1312,7 +1312,7 @@
         ${field('進入方式', swOk && sw.approach.length ? sw.approach.map(esc).join(' ／ ') : (p.approaches ? esc(p.approaches) : null))}
         ${swOk ? field('平均遅延', (sw.departureDelayMin != null || sw.arrivalDelayMin != null) ? `出発 ${esc(sw.departureDelayMin ?? '--')}分 ／ 到着 ${esc(sw.arrivalDelayMin ?? '--')}分` : null) : ''}
         ${swOk ? field('飛行場警報', sw.aerodromeWarning.length ? `<span class="hl-warn">${sw.aerodromeWarning.map(esc).join('<br>')}</span>` : '発表なし') : ''}
-        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・端末で計算・${SUN_SRC})</span>` : null))}
+        ${field('日の出・日没', swOk && date === todayJst() && (sw.sunriseJst || sw.sunsetJst) ? `日の出 ${esc(sw.sunriseJst || '--:--')} / 日没 ${esc(sw.sunsetJst || '--:--')} <span class="hint">(SWIM)</span>` : (sun ? `日の出 ${esc(sun.sunrise || '--:--')} / 日没 ${esc(sun.sunset || '--:--')} <span class="hint">(${esc(date)} ${sunTz ? `現地時間 ${esc(sun.offset)}` : 'JST'}・${SUN_SRC})</span>` : null))}
         ${field('標高', elev ? tag(elev, true, 'AD 2.2') : tag(p.elevationFt != null ? `約 ${esc(p.elevationFt)} ft` : null, false))}
         ${field('磁気偏差', mv ? tag(mv, true, 'AD 2.2') : tag(p.magdec ? esc(p.magdec) : null, false))}
         ${field('周波数', freqs)}
@@ -1409,10 +1409,9 @@
   function renderDuty() {
     const srcEl = $('duty-src');
     if (srcEl) {
-      const dd = state.pack?.dutyDefault, d = state.duty;
+      const d = state.duty;
       srcEl.textContent = d.source === 'auto' ? `自動入力（iFlight）${d.autoFetchedAt ? ` ・ ${fmtJst(d.autoFetchedAt)}取得` : ''}` : d.source === 'manual' ? '手動' : '';
       srcEl.className = `duty-src ${d.source || ''}`;
-      srcEl.title = dd ? `自動入力用の便：${dd.date}（${dd.flights?.length || 0}便）` : '';
     }
     const ul = $('duty-list'); ul.innerHTML = '';
     // v1.9.119 横向き iPad：左の列は一覧（区間まで）、右の列は便ごとの出発・到着の TAF・METAR（一覧と同じ順）
@@ -1705,7 +1704,6 @@
     if (tb) {
       const NAME = { auto: `自動（端末設定。現在：${eff === 'light' ? 'ライト' : 'ダーク'}）`, light: 'ライト', dark: 'ダーク' }, NEXT = { auto: 'light', light: 'dark', dark: 'auto' }, NEXT_NAME = { light: 'ライト', dark: 'ダーク', auto: '自動' };
       tb.dataset.mode = t;
-      tb.title = `表示：${NAME[t]}（タップで${NEXT_NAME[NEXT[t]]}）`;
       tb.setAttribute('aria-label', `表示：${NAME[t]}。押すと${NEXT_NAME[NEXT[t]]}に切り替え`);
     }
   }

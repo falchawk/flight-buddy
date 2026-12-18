@@ -190,7 +190,7 @@ const accDrop = L.accumulateLiveFrames(
 assert.ok(!accDrop.some((f) => f.time === '2026-11-23T03:10:00Z'), 'older than pack obs is dropped');
 
 assert.ok(L.CREDIT.includes('出典：気象庁ホームページ'));
-assert.ok(L.CREDIT.includes('重ねて表示'));
+assert.ok(!L.CREDIT.includes('重ねて表示'));
 assert.ok(!/workers\.dev/i.test(code), 'must not call the METAR/ATIS worker');
 assert.ok(!/wx-relay-config|FBWxLive|wx_live_poller/.test(code), 'must not use the METAR/ATIS live path');
 

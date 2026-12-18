@@ -41,7 +41,7 @@
     if (want && !tiles) { tiles = tileLayer().addTo(map); }
     if (!want && tiles) { map.removeLayer(tiles); tiles = null; }
     const b = document.querySelector('.fb-tiles-btn');
-    if (b) { b.classList.toggle('on', want); b.title = navigator.onLine ? '背景タイル（オンライン）' : 'オフライン：同梱の基図のみ'; b.disabled = !navigator.onLine; }
+    if (b) { b.classList.toggle('on', want); b.disabled = !navigator.onLine; }
   }
   // 経緯線の間隔は旧版（wx-brief public/js/map.js graticuleStepForZoom）と同じ：zoom ≤4 → 10°、≤6 → 5°、≤8 → 2°、それ以上 → 1°
   function updateGraticule() {
@@ -99,7 +99,7 @@
   }
   function control(html, title, cls, onClick) {
     const C = L.Control.extend({ options: { position: 'topright' }, onAdd() {
-      const b = L.DomUtil.create('button', `fb-map-btn ${cls}`); b.type = 'button'; b.title = title; b.innerHTML = html;
+      const b = L.DomUtil.create('button', `fb-map-btn ${cls}`); b.type = 'button'; b.setAttribute('aria-label', title); b.innerHTML = html;
       L.DomEvent.disableClickPropagation(b); L.DomEvent.on(b, 'click', onClick); return b;
     } });
     return new C();

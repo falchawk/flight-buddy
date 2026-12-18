@@ -82,7 +82,7 @@
           html += `<section class="at-card"><h3 class="at-title">${c.label}<span class="at-sample">${n} FLIGHTS</span></h3><div class="at-note">${c.note}</div>`
             + dirBlock('WB', 'TRK 180-359 / EVEN FL', cw.WB, c.id, 'WB') + dirBlock('EB', 'TRK 000-179 / ODD FL', cw.EB, c.id, 'EB') + '</section>';
         }
-        html += `<div class="at-foot">CRUISE = ABOVE FL200, VS WITHIN 500 FPM, LEVEL 4+ MIN. ONE FLIGHT COUNTS ONCE PER FL. TAP A FL ROW TO SEE THE FLIGHTS (TIME = WHEN SEEN LEVEL, JST). SAMPLE = FLIGHTS. OTHER CRUISING TRAFFIC NOT ON THESE ROUTES: ${w.otherCruiseFlights ?? '-'}.</div>`;
+        html += `<div class="at-foot">FL の行をタップすると、その高度を飛んだ便が出ます。</div>`;
         root.innerHTML = html;
       }
       const toggle = (row) => { const k = row.dataset.k; if (open.has(k)) open.delete(k); else open.add(k); draw(); };

@@ -11,7 +11,7 @@
   };
   const RAIN_BASE = 'https://www.jma.go.jp/bosai/rain';
   const CREDIT_PAGE = 'https://www.jma.go.jp/bosai/rain/';
-  const CREDIT = '出典：気象庁ホームページ（https://www.jma.go.jp/bosai/rain/）。気象庁の画像を地図・境界と重ねて表示しています。';
+  const CREDIT = '出典：気象庁ホームページ（https://www.jma.go.jp/bosai/rain/）。';
   const POLL_MS = 60 * 1000;
   // 気象庁 bosai/rain の全地域（charts.py RAIN_REGIONS と同じ。絶対に絞り込まない）
   const AREAS = ['00', '05', '04', '06', '17', '18', '09', '11', '19', '07', '08', '10', '02', '16', '12', '13', '01', '14', '03', '15'];
