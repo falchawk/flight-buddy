@@ -1,5 +1,7 @@
 """MetAir を SWIM→MetAir→AWC の順に入れる件のテスト（ネットワークに出ない。SWIM には一切問い合わせない）。"""
 import datetime as dt
+import json
+import urllib.parse
 import os
 import sys
 import unittest
@@ -234,6 +236,82 @@ class Decisions0151(unittest.TestCase):
         raw, _ = metair_wx._newest([("20261218023000", "METAR RJTT 180230Z 04004KT 9999 FEW030"),
                                     ("20261218030500", "SPECI RJTT 180305Z 04014KT 3000 SHRA")], "metar")
         self.assertTrue(raw.startswith("SPECI"))
+
+
+
+class AutoBulletinOnly7(unittest.TestCase):
+    """「従来型 METAR AUTO 全国」は RJER, RJEO, RJTQ, RJTH, RJNO, RJFC, ROKJ だけに使う（2026-12-18 12:20 JST「ok」）。
+    2026-12-18 14:03 JST「なんで関空とか福岡とか中部とか北九州とか宇部のMETARがAUTOになっちゃってるの？」"""
+    STAFFED = {
+        "RJBB": "METAR RJBB 180430Z 29010KT 9999 FEW020 BKN/// 13/05 Q1023 NOSIG",
+        "RJFF": "METAR RJFF 180430Z 29004KT 250V330 9999 FEW030 SCT040 BKN/// 13/06 Q1026 NOSIG",
+        "RJGG": "METAR RJGG 180430Z 31021KT 9999 FEW020 BKN/// 15/05 Q1020 NOSIG",
+        "RJFR": "METAR RJFR 180400Z 32010KT 9999 FEW040 BKN200 13/04 Q1026",
+        "RJDC": "METAR RJDC 180400Z 29009KT 9999 FEW035 BKN/// 13/05 Q1026",
+    }
+    AUTO = {
+        "RJBB": "METAR RJBB 180440Z AUTO 30011KT //// R24L/P2000N R24R/P2000N // ///////// 13/05 Q1023 RMK A3023 RI000",
+        "RJFF": "METAR RJFF 180440Z AUTO 29004KT 220V350 //// R16L/P2000N // ///////// 13/06 Q1025 RMK A3029 RI000",
+        "RJGG": "METAR RJGG 180440Z AUTO 31023KT //// R36/P2000N // ///////// 15/05 Q1020 RMK A3013 RI000",
+        "RJFR": "METAR RJFR 180440Z AUTO 31009KT //// R18/P2000N // ///////// 12/05 Q1026 RMK A3030 RI000",
+        "RJDC": "METAR RJDC 180440Z AUTO 29010KT 260V320 //// R07/P2000N // ///////// 13/04 Q1026 RMK A3030 RI000",
+        "RJER": "METAR RJER 180440Z AUTO 30016KT 9999 FEW032/// SCT040/// BKN044/// 01/M06 Q1003 RMK A2963 RI000",
+        "RJFC": "METAR RJFC 180440Z AUTO 31006KT 270V340 //// // ///////// 17/11 Q1023 RMK A3022 RI000",
+    }
+
+    def run_fetch(self, staffed, auto):
+        def ds(date, raws):
+            return [{"date": date, "html": "<PRE>\n" + "=\n".join(raws) + "=\n</PRE>"}]
+        pages = {
+            "RJTD,SAJP82": [],
+            "RJTD,SAXX95": ds("20261218044000", list(auto.values())),
+        }
+        dates = {"RJBB": "20261218043000", "RJFF": "20261218043000", "RJGG": "20261218043000",
+                 "RJFR": "20261218040000", "RJDC": "20261218040000"}
+        for icao, raw in staffed.items():
+            pages[icao + ",SAJP"] = ds(dates[icao], [raw]) if raw else []
+        mlist = "".join("openContentsCommon('%s', 'SAJP', this.innerHTML)" % i for i in self.STAFFED)
+        mlist += "openContentsCommon('RJER', 'SCAN', this.innerHTML) openContentsCommon('RJFC', 'SCAN', this.innerHTML)"
+
+        def fake_get(op, url, data=None, referer=None):
+            if url == metair_wx.METAR_LIST_URL:
+                return url, mlist
+            if url == metair_wx.TAF_LIST_URL:
+                return url, ""
+            if url.startswith(metair_wx.AJAX_URL):
+                k = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["dbKey"][0]
+                return url, json.dumps({"dataSet": pages.get(k, [])})
+            raise AssertionError(url)
+        saved = {n: getattr(metair_wx, n) for n in ("_get", "login", "_opener")}
+        env = {n: os.environ.get(n) for n in ("METAIR_USER", "METAIR_PASS")}
+        metair_wx._get, metair_wx.login, metair_wx._opener = fake_get, (lambda op: None), (lambda: None)
+        os.environ["METAIR_USER"], os.environ["METAIR_PASS"] = "u-test", "p-test"
+        try:
+            return metair_wx.fetch(list(self.STAFFED) + ["RJER", "RJFC"])
+        finally:
+            for n, v in saved.items():
+                setattr(metair_wx, n, v)
+            for n, v in env.items():
+                if v is None:
+                    os.environ.pop(n, None)
+                else:
+                    os.environ[n] = v
+
+    def test_staffed_airports_keep_staffed_metar(self):
+        r = self.run_fetch(self.STAFFED, self.AUTO)
+        for icao, raw in self.STAFFED.items():
+            self.assertEqual(r["metarByIcao"].get(icao), raw, icao)
+
+    def test_seven_airports_still_use_auto_bulletin(self):
+        r = self.run_fetch(self.STAFFED, self.AUTO)
+        self.assertEqual(r["metarByIcao"].get("RJER"), self.AUTO["RJER"])
+        self.assertEqual(r["metarByIcao"].get("RJFC"), self.AUTO["RJFC"])
+
+    def test_staffed_airport_without_staffed_report_does_not_take_auto_bulletin(self):
+        # 通常の METAR が MetAir に無いときは MetAir の報なし → 今までどおり次の取得先（AWC → Ogimet）へ
+        staffed = dict(self.STAFFED, RJDC="")
+        r = self.run_fetch(staffed, self.AUTO)
+        self.assertNotIn("RJDC", r["metarByIcao"])
 
 
 if __name__ == "__main__":

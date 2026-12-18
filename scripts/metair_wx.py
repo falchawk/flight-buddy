@@ -32,6 +32,9 @@ TIMEOUT_S = 15
 AJAX_URL = BASE + "/metair/ajax/CSA019/ajaxUpdate"   # 本文ページ CSA019 が電文を読むところ（js/CSA019.js）
 OTHER_KEY = ("RJTD", "SAJP82")    # METAR 一覧「空港区分別 › その他飛行場」（まとめて1つ）
 AUTO_KEY = ("RJTD", "SAXX95")     # METAR 一覧「従来型 METAR AUTO › 全国」（まとめて1つ）
+# 「従来型 METAR AUTO 全国」の報を使うのは、MetAir の一覧が SCAN 形式だけの次の7空港だけ
+# （龍斗さん 2026-12-18 12:20 JST「ok」。ほかの空港はこの一覧の AUTO の報を使わない）
+AUTO_AIRPORTS = {"RJER", "RJEO", "RJTQ", "RJTH", "RJNO", "RJFC", "ROKJ"}
 WORKERS = 4          # 同時に開く本文ページの数（MetAir に負荷をかけない）
 BUDGET_S = 120       # 全体の上限。超えたら残りは取らない（パック全体を止めない）
 NIL_RE = re.compile(r"\bNIL\s*=?\s*$")
@@ -326,6 +329,8 @@ def fetch(icaos):
                         if raw.startswith("TAF") and icao in tcand:
                             tcand[icao].append((d, raw))
                     elif not raw.startswith("TAF") and st in cand:
+                        if kind == "auto" and st not in AUTO_AIRPORTS:
+                            continue   # AUTO 全国の一覧は7空港以外には使わない（その空港の通常の METAR を使う）
                         cand[st].append((d, raw))
     for icao in want:
         raw, why = _newest(cand[icao], "metar")
