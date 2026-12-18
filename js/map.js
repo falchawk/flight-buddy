@@ -107,6 +107,7 @@
   function init(el) {
     if (map) return map;
     map = L.map(el, { zoomControl: true, preferCanvas: false, worldCopyJump: true, minZoom: 2, maxZoom: 12, attributionControl: true }).setView([36.2, 138.3], 5);
+    map.getContainer().querySelectorAll('.leaflet-control-zoom a[title]').forEach((a) => a.removeAttribute('title'));
     map.attributionControl.setPrefix('Natural Earth');
     map.createPane('land'); map.getPane('land').style.zIndex = 150;                                              // 同梱の基図（オフライン用）。背景タイルの下
     map.createPane('labels'); map.getPane('labels').style.zIndex = 250; map.getPane('labels').style.pointerEvents = 'none'; // 地名

@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.153';
+  const APP_VERSION = '1.9.154';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1106,7 +1106,7 @@
     if (fl.carrier !== 'ALL' && !have.some((c) => c.iata2 === fl.carrier)) fl.carrier = 'ALL';
     const q = $('fl-search').value;
     // 収録状況
-    $('fl-status').innerHTML = `<table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>`;
+    $('fl-status').innerHTML = `${d.note ? `<p class="hint">${esc(d.note)}</p>` : ''}<table class="tbl"><tr><th>会社</th><th>便数</th><th>出典</th></tr>${(d.carriers || []).map((c) => `<tr><td>${esc(c.name)} <span class="codes">${esc(c.iata2 || c.code)}</span></td><td>${c.count ? c.count : '<span class="badge na">未収録</span>'}</td><td class="hint">${c.count ? esc(c.sources.join('・')) + (c.stale ? ' <span class="badge stale">前回分</span>' : '') : esc(c.iata2 ? (c.fail ? '取得失敗' : '取得元なし') : '親会社の便名で運航（JL）')}</td></tr>`).join('')}</table>`;
     if (!q.trim()) { res.innerHTML = ''; meta.innerHTML = `<p class="hint">便名を入力してください。収録 ${have.map((c) => c.code).join(' ')}</p>`; return; }
     const r = window.FBFlights.search(d, q, { carrier: fl.carrier, date: fl.date });
     if (r.query?.bad) { res.innerHTML = ''; meta.innerHTML = '<p class="hint">便名の形が読み取れません（例：NH774 / 774）。</p>'; return; }
@@ -1163,6 +1163,7 @@
   function renderNotamArea() {
     const na = state.pack?.notamArea, meta = $('area-meta'), catsNav = $('area-cats'), list = $('area-list'), legend = $('area-legend'), mapEl = $('area-map');
     catsNav.innerHTML = ''; list.innerHTML = ''; legend.innerHTML = '';
+    meta.hidden = false;
     if (!state.pack) { meta.textContent = 'パックがありません。'; return; }
     if (!na) { meta.innerHTML = '<span class="hint">このパックに空域NOTAMがありません。次の更新をお待ちください。</span>'; return; }
     const now = Date.now();
@@ -1171,7 +1172,9 @@
     const all = na.items.filter((it) => areaOverlap(it, now)).map((it, i) => ({ ...it, key: `${it.id}|${it.loc}|${i}` }));
     const count = {}; all.forEach((it) => { count[it.cat] = (count[it.cat] || 0) + 1; });
     const shown = all.filter((it) => !hide.has(it.cat));
-    meta.innerHTML = `取得 ${esc(fmtJst(na.fetchedAt))}（${esc(ageText(na.fetchedAt))}）・ 出所：${esc(na.source)} ・ 表示 <b>${shown.length}</b> / ${all.length}件（いまから24時間以内に有効になる・なっているもの）${na.carriedOver || na.note ? ` <span class="badge stale">${esc(areaNoteJst(na.note) || '前回分')}</span>` : ''}`;
+    const areaBadge = na.carriedOver || na.note ? `<span class="badge stale">${esc(areaNoteJst(na.note) || '前回分')}</span>` : '';
+    meta.innerHTML = areaBadge;
+    meta.hidden = !areaBadge;
     for (const [k, v] of Object.entries(na.cats)) {
       if (!count[k]) continue;
       const b = document.createElement('button'); b.className = `chip area-chip${hide.has(k) ? ' off' : ''}`;

@@ -30,6 +30,7 @@
     if (map && map.getContainer() === el) return map;
     if (map) { map.remove(); map = null; }
     map = L.map(el, { zoomControl: true, worldCopyJump: false, minZoom: 4, maxZoom: 11, attributionControl: true }).setView([36.0, 136.5], 5);
+    map.getContainer().querySelectorAll('.leaflet-control-zoom a[title]').forEach((a) => a.removeAttribute('title'));
     map.attributionControl.setPrefix('Natural Earth');
     map.createPane('land'); map.getPane('land').style.zIndex = 150;
     map.createPane('labels'); map.getPane('labels').style.zIndex = 250; map.getPane('labels').style.pointerEvents = 'none';

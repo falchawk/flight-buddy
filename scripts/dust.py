@@ -326,5 +326,6 @@ def products(F, errors):
         fcv_ = C.variant("pm_fc", "予測", pm_fc, 0)
         pv.append(fcv_)
     pm_p = C.product("PM2.5", f"{SRC_SORA}（実況）／ {SRC_VENUS}（予測）", pv, pv[0]["id"] if pv else None,
-                     note="実況：環境省そらまめ君の全国の PM2.5 1時間値 µg/m³（速報値）。予測：VENUS 日本周辺（PM2.5 濃度と地上風の矢印）。")
+                     note="実況：環境省そらまめ君の全国の PM2.5 1時間値 µg/m³（速報値）。予測：VENUS 日本周辺（PM2.5 濃度と地上風の矢印）。"
+                          + run_txt)
     return [("kosa", "黄砂", dust), ("pm25", "PM2.5", pm_p)]
