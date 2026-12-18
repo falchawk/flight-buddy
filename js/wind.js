@@ -654,8 +654,11 @@
       : mode === 'auto' ? (reportFieldWind(rep_, mv) || { dir: null, spd: null, gust: null })
       : { dir: st.wind?.dir ?? null, spd: st.wind?.spd ?? null, gust: st.wind?.gust ?? null };
     const ev = w && w.dir != null && w.spd != null ? evaluate(lim, rwy, w, mv) : null;
-    // 見出し「風 …」：中身は今のまま（手入力なら「手入力」、それ以外は今までどおり METAR があればその METAR）
-    const headSrc = mode === 'manual' ? 'manual' : (metarW ? 'metar' : 'manual');
+    // 見出し「風 …」：手入力なら「手入力」、それ以外は早見表・判定と同じ一番新しい ATIS/METAR のラベル（早見表の上の行と同じ書き方）。
+    // 報がなければ今までどおり（METAR があればその METAR、なければ「手入力」）
+    // 龍斗さん 2026-12-18 11:42「1 見出しも実際に合わせて新しいのに変えて」、11:44「大丈夫です。お願いします。」
+    const headLabel = mode !== 'manual' && rep_?.wind && rep_?.label ? rep_.label : null;
+    const headSrc = mode === 'manual' ? 'manual' : (headLabel ? 'rep' : (metarW ? 'metar' : 'manual'));
 
     const optAp = aps.map((a) => `<option value="${esc(a.icao)}"${a.icao === st.icao ? ' selected' : ''}>${esc(a.label)}</option>`).join('');
     const optRw = rws.map((r) => `<option value="${esc(r.id)}"${r.id === st.rwy ? ' selected' : ''}>${esc(r.id)}・${d3(r.mag)}°M</option>`).join('');
@@ -670,11 +673,15 @@
       const box = (name, c) => `<div class="wl-sum"><span class="wl-lk">${name}</span><span class="wl-lv m-${markCls(c)}">${esc(c.text)}<small>kt</small></span>${tag(c)}</div>`;
       summary = `<div class="wl-sums">${box('真横 90°', c90)}${box('真後ろ 180°', c180)}${box('正面 0°', c0)}</div>
         <div class="hint wl-small">使用列：${esc(lim.tableName)} ／ ${lim.cols.map((c) => esc(COL_LABEL[c])).join(' と ')}${lim.cols.length > 1 ? '（厳しい方）' : ''}${lim.cols.includes('cat1') ? `（${REFS.cat1}）` : ''}${lim.cols.includes('cat2al') ? `（${REFS.cat2}）` : ''}${lim.fo ? ` ／ 副操縦士操縦：横風 ${lim.fo.xw}kt（RWYCC 90° 値 ${lim.fo.xw90} の 1/2）・背風 ${lim.fo.tw}kt で計算（${esc(FO.ref)}）` : ''}</div>`;
+      // 角度別の表：判定の行に、精密な値（正確な磁方位）のほうが表より厳しいときだけ、早見表と同じ「⚠ 精密 ◯kt」
+      // 龍斗さん 2026-12-18 11:42「2 角度別の表にも精密だといくつまでか書いておいて」、11:44「大丈夫です。お願いします。」
+      const tblPrec = ev?.precise?.worst?.cell && ev?.worst?.cell && ev.precise.worst.cell.v < ev.worst.cell.v ? ev.precise.worst.cell : null;
       const hiRows = ev?.tableRows?.length ? ev.tableRows : (ev?.worst ? ev.worst.cell.rows : (ev?.angle != null ? [Math.round(ev.angle / 10) * 10] : []));
       const rows = []; for (let r = 0; r <= 18; r++) {
         const c = rowCell(lim, r), a = r * 10;
         const dirs = tableWindDirs(rwy, a);
-        rows.push(`<tr class="${hiRows.includes(a) ? 'cur' : ''}${a > 90 ? ' tail' : ''}"><td>${a}°</td><td class="m-${markCls(c)}">${esc(c.text)}</td><td>${dirs}</td></tr>`);
+        const precCaut = hiRows.includes(a) && tblPrec ? `<span class="wl-qr-caut">⚠ 精密 ${esc(tblPrec.text)}</span>` : '';
+        rows.push(`<tr class="${hiRows.includes(a) ? 'cur' : ''}${a > 90 ? ' tail' : ''}"><td>${a}°</td><td class="m-${markCls(c)}">${esc(c.text)}${precCaut}</td><td>${dirs}</td></tr>`);
       }
       table = `<table class="wl-tbl"><thead><tr><th>機首から</th><th>許容 kt</th><th>風向（磁）左 ／ 右</th></tr></thead><tbody>${rows.join('')}</tbody></table>
         <p class="hint wl-small">印：<b class="m-nl">*</b> 制限なし（80 と表示）・<b class="m-t">T</b> 背風制限（15kt、CAT II/Autoland は 10kt）（${REFS.tw}・${REFS.afs}）・<b class="m-e">E</b> エンジン制限・<b class="m-h">H</b> 向かい風 30kt 制限（${REFS.afs}）・印なし＝横風制限（${REFS.rcam}）${lim.fo ? '・<b class="m-f">F</b> 副操縦士操縦の条件（OM）からアプリで計算（小数切り捨て）' : ''}。許容風速は gust 含む。判定は風向を 10° に丸めて表の行を引きます。正確な角度が行の間にあり、その計算が表より厳しいときは注意を表示します。</p>`;
@@ -693,7 +700,7 @@
         ${st.phase === 'LDG' ? `${seg('appr', [{ id: 'none', label: '通常', sub: 'CAT I 以外' }, { id: 'cat1low', label: 'CAT I', sub: 'RVR/CMV<1200m' }, { id: 'cat2', label: 'CAT II', sub: '\u3000' }], st.appr)}
         <div class="wl-checks"><label class="wl-ck"><input type="checkbox" id="wl-al"${st.autoland ? ' checked' : ''}> Autoland（CAT II/Autoland 列）</label></div>` : ''}
         <div class="wl-wind">
-          <div class="wl-h2">風 ${headSrc === 'metar' ? `<span class="hint">METAR ${esc(metarW?.raw || '')}${ap.metar?.obsTime ? `（${esc(ap.metar.obsTime.slice(11, 16))}Z）` : ''}</span>` : '<span class="hint">手入力</span>'}</div>
+          <div class="wl-h2">風 ${headSrc === 'rep' ? `<span class="hint">${esc(headLabel)}</span>` : headSrc === 'metar' ? `<span class="hint">METAR ${esc(metarW?.raw || '')}${ap.metar?.obsTime ? `（${esc(ap.metar.obsTime.slice(11, 16))}Z）` : ''}</span>` : '<span class="hint">手入力</span>'}</div>
           <div class="wl-inrow">
             <label>風向<input id="wl-wd" type="text" inputmode="numeric" maxlength="3" value="${fields.dir ?? ''}" placeholder="270"></label>
             <label>風速<input id="wl-ws" type="number" inputmode="numeric" value="${fields.spd ?? ''}" placeholder="kt"></label>
