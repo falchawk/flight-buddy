@@ -1300,3 +1300,34 @@ label.block{margin-top:14px}
 .brief-body .concl .subh{margin-top:2px}
 .brief-body .concl ul{margin-bottom:2px}
 .brief-body ul ul{margin:2px 0}
+
+/* MANUALS「BRIEFING」（v1.9.155）：AOM の DEPARTURE / ARRIVAL BRIEFING の表と解説 */
+.bf-proc{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;font-weight:700;margin:4px 0 8px}
+.bf-lead{margin:0 0 8px;font-size:13px;font-style:italic;line-height:1.5;color:var(--text)}
+.bf-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13.5px;line-height:1.5;margin:0 0 6px}
+.bf-tbl th,.bf-tbl td{border:.5px solid var(--line);padding:7px 8px;vertical-align:top;text-align:left;font-weight:400;overflow-wrap:break-word}
+.bf-tbl thead th{background:var(--bg-elev);font-weight:800;text-align:center}
+.bf-tbl .bf-step{width:3.2em;text-align:center;white-space:nowrap;font-weight:700;background:var(--bg-inset)}
+.bf-tbl td.bf-both{text-align:center}
+.bf-ref{font-size:.72em;line-height:0}
+.bf-ul{margin:3px 0 0;padding-left:1.1em;list-style:none}
+.bf-ul li{position:relative;margin:2px 0;padding-left:.9em}
+.bf-ul li::before{content:"-";position:absolute;left:0}
+.bf-h{margin:16px 0 8px;font-size:14px;font-weight:800;color:var(--text);padding-bottom:4px;border-bottom:.5px solid var(--line)}
+.bf-ex{padding:8px 0;border-top:.5px solid var(--line)}
+.bf-ex:first-of-type{border-top:none;padding-top:0}
+.bf-ex-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin-bottom:3px}
+.bf-ex-step{font-size:13px;font-weight:800}
+.bf-ex-who{font-size:11px;font-weight:800;letter-spacing:.04em;padding:1px 7px;border-radius:999px;background:var(--bg-elev);color:var(--text-dim)}
+.bf-ex-name{font-size:13.5px;font-weight:700}
+.bf-p{margin:3px 0;font-size:13.5px;line-height:1.6;color:var(--text)}
+.bf-dl{margin:6px 0 0;padding:0}
+.bf-dl dt{font-size:13px;font-weight:700;margin-top:6px}
+.bf-dl dt::before{content:"- "}
+.bf-dl dd{margin:1px 0 0 1em;font-size:13.5px;line-height:1.6;color:var(--text)}
+.bf-note{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:6px 0;border-top:.5px solid var(--line)}
+.bf-note:first-child{border-top:none;padding-top:0}
+.bf-note-n{font-size:13px;font-weight:800;min-width:2em}
+.bf-nl{margin:3px 0 0;padding-left:1.2em;font-size:13.5px;line-height:1.6}
+/* MANUALS「BRIEFING」（v1.9.155）：DEPARTURE/ARRIVAL の切り替え */
+.bf-kind{margin-top:6px}

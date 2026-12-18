@@ -193,7 +193,7 @@ assert.deepEqual(JSON.parse(JSON.stringify(load(store).FB_FPC.loadState())), { p
 
 // 既存の MANUALS（manuals.js）は手を入れない前提：index.html に一覧とサブタブが両方ある
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
-assert.ok(html.includes('<div id="manuals-list"></div>') && html.includes('id="fpc-root"') && html.includes('id="manual-sub"'));
+assert.ok(/<div id="manuals-list"( hidden)?><\/div>/.test(html) && html.includes('id="fpc-root"') && html.includes('id="manual-sub"'));
 assert.ok(/data-sub="list">揺れの強度<\/button>/.test(html), 'sub-tab renamed');
 // ---- 出典：表示される規程の文にはすべて出典があり、内部メモの文言は出さない
 let cited = 0;

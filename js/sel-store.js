@@ -20,13 +20,17 @@
     'fb.tasSwapGroups',// TAS の ⇄ 左右入れ替え
     'fb.wind',         // WIND の選択（CEO/NEO・離陸/着陸・進入など）
     'fb.theme',        // 表示テーマ（自動/ライト/ダーク）
+    'fb.briefingKind', // MANUALS「BRIEFING」の DEPARTURE/ARRIVAL（30 分）
   ]);
+  // キーごとの保存期間。書いていないキーは 12 時間（MANUALS「BRIEFING」の DEPARTURE/ARRIVAL だけ 30 分）
+  const KEY_TTL = { 'fb.briefingKind': 30 * 60000 };
+  const ttlOf = (k) => KEY_TTL[k] || TTL;
   const ls = () => { try { return root.localStorage; } catch (e) { return null; } };
   const wrapped = (o) => o && typeof o === 'object' && !Array.isArray(o) && o.__fbSel === 1 && 'v' in o && typeof o.t === 'number';
   const parse = (raw) => { try { return JSON.parse(raw); } catch (e) { return raw; } };   // fb.manualSub など JSON でない文字列もある
   const put = (k, v, t) => { const s = ls(); if (s) s.setItem(k, JSON.stringify({ __fbSel: 1, v, t })); };
   const eq = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
-  const expired = (t, now) => !(now - t < TTL) || t > now + 5 * 60000;   // 端末の時計が戻ったなどで未来の時刻になったものは期限切れ扱い
+  const expired = (t, now, k) => !(now - t < ttlOf(k)) || t > now + 5 * 60000;   // 端末の時計が戻ったなどで未来の時刻になったものは期限切れ扱い
 
   // 保存された値を返す。無い・期限切れなら undefined
   function get(k, now = Date.now()) {
@@ -35,7 +39,7 @@
     if (raw == null) return undefined;
     const o = parse(raw);
     if (wrapped(o)) {
-      if (expired(o.t, now)) { drop(s, k, o); return undefined; }
+      if (expired(o.t, now, k)) { drop(s, k, o); return undefined; }
       return o.v;
     }
     try { put(k, o, now); } catch (e) { /* 保存できなくても値は返す */ }   // 旧版の時刻なし → いまから 12 時間
@@ -49,7 +53,7 @@
       const raw = s.getItem(k);
       if (raw != null) {
         const o = parse(raw);
-        if (wrapped(o)) { if (!expired(o.t, now) && eq(o.v, v)) t = o.t; }
+        if (wrapped(o)) { if (!expired(o.t, now, k) && eq(o.v, v)) t = o.t; }
         else if (eq(o, v)) t = now;   // 時刻なしの同じ値：いまを起点にする
       }
       put(k, v, t);
@@ -70,7 +74,7 @@
       let raw; try { raw = s.getItem(k); } catch (e) { continue; }
       if (raw == null) continue;
       const o = parse(raw);
-      if (wrapped(o) && expired(o.t, now)) { drop(s, k, o); n++; }
+      if (wrapped(o) && expired(o.t, now, k)) { drop(s, k, o); n++; }
     }
     if (paExpired(now)) { paLoad(now); n++; }
     return n;
@@ -120,7 +124,7 @@
       let raw; try { raw = s.getItem(k); } catch (e) { continue; }
       if (raw == null) continue;
       const o = parse(raw);
-      if (wrapped(o) && expired(o.t, now)) return true;
+      if (wrapped(o) && expired(o.t, now, k)) return true;
     }
     return false;
   }

@@ -254,16 +254,16 @@
   function setupSub() {
     const nav = document.getElementById('manual-sub');
     if (!nav) return;
-    const panes = { list: document.getElementById('manuals-list'), fpc: document.getElementById('fpc-root'), rc: document.getElementById('rc-root') };
+    const panes = { list: document.getElementById('manuals-list'), fpc: document.getElementById('fpc-root'), rc: document.getElementById('rc-root'), briefing: document.getElementById('briefing-root') };
     const go = (k) => {
-      if (!panes[k]) k = 'list';
+      if (!panes[k]) k = 'briefing';
       nav.querySelectorAll('.chip').forEach((b) => b.classList.toggle('active', b.dataset.sub === k));
       Object.entries(panes).forEach(([key, el]) => { if (el) el.hidden = key !== k; });
       try { if (global.FBSel) global.FBSel.set(LS_SUB, k); else global.localStorage.setItem(LS_SUB, k); } catch (e) { /* ignore */ }
     };
     nav.addEventListener('click', (ev) => { const b = ev.target.closest('.chip'); if (b) go(b.dataset.sub); });
-    let k0 = 'list';
-    try { k0 = (global.FBSel ? global.FBSel.get(LS_SUB) : global.localStorage.getItem(LS_SUB)) || 'list'; } catch (e) { /* ignore */ }
+    let k0 = 'briefing';
+    try { k0 = (global.FBSel ? global.FBSel.get(LS_SUB) : global.localStorage.getItem(LS_SUB)) || 'briefing'; } catch (e) { /* ignore */ }
     go(k0);
   }
 
