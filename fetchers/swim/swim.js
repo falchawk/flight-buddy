@@ -520,8 +520,9 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
   console.log('[SWIM] 空港プロファイル取得開始 対象空港数:', requestedIcaos.length);
 
   // 2026-12-06 再開：1空港ずつ順番に（同時に問い合わせない）、空港の間に間隔をあける。再試行しない。
-  //  回路遮断：認証エラー（401/403）・サーバーエラー（5xx）・ログイン失敗が1回でも出たら、残りの空港には問い合わせずに止める。
-  //  それ以外のエラー（通信エラー・タイムアウト・応答の形式違い）は PROFILE_MAX_ERRORS 回で止める。時間が PROFILE_BUDGET_MS を超えても止める（エラーではない）。
+  //  回路遮断：どの空港でも、エラー（認証エラー・HTTP エラー・通信エラー・タイムアウト・応答の形式違いなど）が1回でも出たら、
+  //  残りの空港には問い合わせずに止め、6時間は空港プロファイル全体を止める（2026-12-20 12:13 JST 龍斗さん「１度でもエラーになったら他と同じように６時間空けてね」）。
+  //  時間が PROFILE_BUDGET_MS を超えたときはエラーではない（残りは次回）。
   const envGap = process.env.FB_SWIM_PROFILE_GAP_MS;   // テスト用（本番は既定の間隔）
   const gapMs = envGap !== undefined && envGap !== '' && Number(envGap) >= 0 ? Number(envGap) : PROFILE_GAP_MS;
   const maxErrors = Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) > 0 ? Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) : PROFILE_MAX_ERRORS;
@@ -549,8 +550,8 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
       console.error(`[SWIM] 空港プロファイル取得失敗 ${icao}:`, httpPart, label);   // メッセージ本文は出さない（認証情報を含み得る応答を避ける）
       const st = err && err.httpStatus;
       const hard = st === 401 || st === 403 || st >= 500 || LOGIN_ERROR_CODES.has(err && err.code);
-      if (hard) { stats.hard = true; stats.tripped = `${httpPart} ${label}`.trim(); }
-      else if (stats.errors >= maxErrors) stats.tripped = `エラーが${stats.errors}回重なった（${label}）`;
+      if (hard) stats.hard = true;
+      stats.tripped = `${httpPart} ${label}`.trim();   // 1回のエラーで全体を止める
     }
   }
   if (stats.tripped) console.error('[SWIM] 空港プロファイル：回路遮断。残りの空港には問い合わせません:', stats.tripped);

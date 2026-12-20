@@ -45,24 +45,25 @@ const run = (parts, plan, airports = AIRPORTS, extraEnv = {}) => {
 // 1回目：RJAA（成功歴あり）と RJXX（成功歴なし）が空港詳細でエラー
 let r = run('profile,notam', { profileErr: ['RJAA', 'RJXX'] });
 const prof1 = r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]).sort();
-assert.deepStrictEqual(prof1, ['RJAA', 'RJTT', 'RJXX'], 'RJBH（初期の除外）には問い合わせない／エラーでもやり直さない');
+assert.deepStrictEqual(prof1, ['RJAA', 'RJTT'], 'RJBH（初期の除外）には問い合わせない／エラーでもやり直さない／RJAA のエラー1回で残りの RJXX には問い合わせない');
 assert.ok(!r.calls.some((c) => c.startsWith('OTHER')), r.calls.join('\n'));
-assert.ok(r.st.exclude.profile.RJBH && r.st.exclude.profile.RJXX && !r.st.exclude.profile.RJAA);
-assert.ok(r.st.backoff.profile.RJAA && r.st.backoff.profile.RJXX);
+assert.ok(r.st.exclude.profile.RJBH && !r.st.exclude.profile.RJAA);
+assert.ok(r.st.profileBreaker && Date.parse(r.st.profileBreaker.until) - Date.parse(r.st.profileBreaker.at) === 6 * 3600 * 1000, 'エラー1回で全体を6時間止める');
+assert.ok(r.st.backoff.profile.RJAA && !r.st.backoff.profile.RJXX, 'RJXX は問い合わせていないので記録しない');
 const until = Date.parse(r.st.backoff.profile.RJAA.until) - Date.parse(r.st.backoff.profile.RJAA.at);
 assert.strictEqual(until, 6 * 3600 * 1000);
 assert.strictEqual(r.swim.profile.byIcao.RJAA.ok, true, 'RJAA は前回の成功分を残す');
 assert.strictEqual(r.swim.profile.byIcao.RJAA.fetchedAt, old, '前回分には前回の取得時刻');
 assert.strictEqual(r.swim.profile.byIcao.RJTT.metarText.includes('241000Z'), true);
 assert.ok(/提供していない/.test(r.swim.profile.byIcao.RJBH.reason), r.swim.profile.byIcao.RJBH.reason);
-assert.ok(!/HTTP|exception/.test(r.swim.profile.byIcao.RJXX.reason || ''), '画面向けはエラーの羅列でなく日本語の一言');
+assert.ok(!/HTTP|exception/.test(r.swim.profile.byIcao.RJAA.reason || ''), '画面向けはエラーの羅列でなく日本語の一言');
 assert.strictEqual(r.calls.filter((c) => c.startsWith('notam ')).length, 4 + 2, 'NOTAM は全空港＋空域2件（空港詳細の除外は NOTAM には効かない）');
 console.log('run1', r.line);
 
-// 2回目：止めた空港には問い合わせない。NOTAM で RJTT がエラー
+// 2回目：全体の停止中は、どの空港にも問い合わせない。NOTAM で RJTT がエラー
 r = run('profile,notam', { notamErr: ['RJTT'] });
 const prof2 = r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]);
-assert.deepStrictEqual(prof2, ['RJTT']);
+assert.deepStrictEqual(prof2, []);
 assert.ok(r.st.backoff.notam.RJTT);
 console.log('run2', r.line);
 
@@ -84,10 +85,17 @@ console.log('run5', r.line);
 // 6時間後は問い合わせる
 const st = JSON.parse(fs.readFileSync(state, 'utf8'));
 for (const svc of Object.keys(st.backoff)) for (const k of Object.keys(st.backoff[svc])) st.backoff[svc][k].until = '2000-01-01T00:00:00Z';
+if (st.profileBreaker) st.profileBreaker.until = '2000-01-01T00:00:00Z';
 fs.writeFileSync(state, JSON.stringify(st));
 r = run('atis,profile', {});
 assert.strictEqual(r.calls.filter((c) => c.startsWith('atis ')).length, 1);
-assert.deepStrictEqual(r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]).sort(), ['RJAA', 'RJTT'], 'RJXX は除外のまま、RJAA は再開');
+assert.deepStrictEqual(r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]).sort(), ['RJAA', 'RJTT', 'RJXX'], 'RJAA は再開');
+// 一度も成功していない空港がエラー → 除外リストへ（RJXX はここでは除外扱いにして、問い合わせないことを確かめる）
+const stX = JSON.parse(fs.readFileSync(state, 'utf8'));
+stX.exclude.profile.RJXX = { since: '2026-11-24T10:28:52Z', reason: 'テスト' };
+fs.writeFileSync(state, JSON.stringify(stX));
+r = run('profile', {});
+assert.deepStrictEqual(r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]).sort(), ['RJAA', 'RJTT'], 'RJXX は除外のまま');
 
 // 空港詳細の停止（config/swim.json profileEnabled=false）：backoff が切れていても、エラー歴が無くても一切問い合わせない
 const cfgOff = path.join(td, 'swim-off.json'); fs.writeFileSync(cfgOff, JSON.stringify({ profileEnabled: false }));
@@ -154,14 +162,16 @@ fs.writeFileSync(jar, JSON.stringify({ loggedIn: true, cookies: [{ name: 'S', va
 // エラーが重なったら止める（3回目で停止）。それまでの空港は6時間止める
 resetBackoff();
 r = run('profile', { profileErr: ['RJTT', 'RJAA', 'RJFF', 'RJCC'] }, MANY);
-assert.deepStrictEqual(profCalls(r), ['RJTT', 'RJAA', 'RJFF'], '3回エラーで停止');
-assert.ok(r.st.profileBreaker && r.st.backoff.profile.RJTT && r.st.backoff.profile.RJFF);
-assert.ok(/perr=3/.test(r.line), r.line);
-// 1回のエラーだけなら続ける（その空港だけ6時間止まる）
+assert.deepStrictEqual(profCalls(r), ['RJTT'], '1回のエラーで停止');
+assert.ok(r.st.profileBreaker && r.st.backoff.profile.RJTT);
+assert.ok(/perr=1/.test(r.line), r.line);
+// 1回のエラーでも、その回の残りには問い合わせず、全体を6時間止める（2026-12-20 12:13 JST 龍斗さん「１度でもエラーになったら他と同じように６時間空けてね」）
 resetBackoff();
 r = run('profile', { profileErr: ['RJAA'] }, MANY);
-assert.strictEqual(profCalls(r).length, 7);
-assert.ok(!r.st.profileBreaker && r.st.backoff.profile.RJAA);
+assert.deepStrictEqual(profCalls(r), ['RJTT', 'RJAA'], 'エラーの空港より後には問い合わせない');
+assert.ok(r.st.profileBreaker && Date.parse(r.st.profileBreaker.until) - Date.parse(r.st.profileBreaker.at) === 6 * 3600 * 1000 && r.st.backoff.profile.RJAA);
+r = run('profile', {}, MANY);
+assert.strictEqual(profCalls(r).length, 0, '全体の停止中は次の回も問い合わせない');
 resetBackoff();
 r = run('profile', { profileErr: ['RJAA'] }, MANY);   // 6時間以内は RJAA に問い合わせない
 r = run('profile', {}, MANY);
