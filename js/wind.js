@@ -1,9 +1,9 @@
 // WIND（Wind Limitation）。滑走路ごとに「どの風向から何ktまで」を1つの範囲で表示（背風・横風を分けない）。完全オフライン。
 // 主たる出典は Applicable Performance Table / Wind Component Table REV6（値と印は表のとおり）。AOM と食い違えば AOM が優先。
-// ほかの数値も SFJ 規程類（AOM REV32 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
+// ほかの数値も SFJ 規程類（AOM REV33 / OM REV145 / OEN 050 REV1 / OEN 104 ISSUE 04/DEC/2025）で確認済みのものだけ。推測値は入れない。
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const REV = { aom: 'AOM REV32', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
+  const REV = { aom: 'AOM REV33', om: 'OM REV145', oen050: 'OEN 050 REV1', oen104: 'OEN 104 ISSUE 04/DEC/2025', aac000: 'Attention All Crew No.000 運航Q&A（Rev.46）' };
 
   const WCT = {
     ref: 'Applicable Performance Table / Wind Component Table REV6（10/SEP/2026）',

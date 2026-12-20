@@ -1,4 +1,4 @@
-// MANUALS「BRIEFING」：AOM REV32 PRO-NOR-SOP-06-(17) DEPARTURE BRIEFING と PRO-NOR-SOP-16-(7)/(8) ARRIVAL BRIEFING の表。
+// MANUALS「BRIEFING」：AOM REV33 PRO-NOR-SOP-06-(17) DEPARTURE BRIEFING と PRO-NOR-SOP-16-(7)/(8) ARRIVAL BRIEFING の表。
 // 表の項目は AOM の英文のまま。各項目の解説と、表の下の注記の要約は日本語。
 (function (global) {
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -6,7 +6,7 @@
   const ul = (items) => `<ul class="bf-ul">${items.map((t) => `<li>${esc(t).replace(/\//g, '/<wbr>')}</li>`).join('')}</ul>`;
   const DEP = {
     id: 'dep', title: 'DEPARTURE BRIEFING',
-    source: '出典：AOM REV32 PROCEDURES - NORMAL PROCEDURES - STANDARD OPERATING PROCEDURES - COCKPIT PREPARATION「DEPARTURE BRIEFING」（PRO-NOR-SOP-06-(17)）',
+    source: '出典：AOM REV33 PROCEDURES - NORMAL PROCEDURES - STANDARD OPERATING PROCEDURES - COCKPIT PREPARATION「DEPARTURE BRIEFING」（PRO-NOR-SOP-06-(17)）',
     head: 'DEPARTURE BRIEFING', action: 'PERFORM (BOTH)', lead: '',
     rows: [
       { step: '1', both: `Cockpit door closed - Set an environment with no distraction${sup(1)}` },
@@ -58,7 +58,7 @@
 
   const ARR = {
     id: 'arr', title: 'ARRIVAL BRIEFING',
-    source: '出典：AOM REV32 PROCEDURES - NORMAL PROCEDURES - STANDARD OPERATING PROCEDURES - DESCENT PREPARATION「ARRIVAL BRIEFING」（PRO-NOR-SOP-16-(7)、注(5)は PRO-NOR-SOP-16-(8)）',
+    source: '出典：AOM REV33 PROCEDURES - NORMAL PROCEDURES - STANDARD OPERATING PROCEDURES - DESCENT PREPARATION「ARRIVAL BRIEFING」（PRO-NOR-SOP-16-(7)、注(5)は PRO-NOR-SOP-16-(8)）',
     head: 'ARRIVAL BRIEFING', action: 'PERFORM (BOTH)', lead: 'The structure and minimum items of the arrival briefing are:',
     rows: [
       { step: '1', both: `Set an environment with no distraction${sup(1)}` },
