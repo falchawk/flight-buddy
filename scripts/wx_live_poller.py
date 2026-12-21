@@ -170,6 +170,37 @@ def next_any_slot_start(now, cfg=None):
     raise RuntimeError("枠が見つからない")
 
 
+def slots_crossed(start, end, minutes):
+    """前の周期が start に始まり end に終わったとき、その間に始まった枠（JST の分 minutes）のうち、
+    end と同じ30分（毎時 00〜29 分／30〜59 分）に入る枠の名前を古い順に返す。
+    前の30分より古い枠は返さない（さかのぼって取り返さない）。"""
+    if start is None or end is None or end <= start:
+        return []
+    je = end.astimezone(JST)
+    half = je.replace(minute=0 if je.minute < 30 else 30, second=0, microsecond=0)
+    out = []
+    # 前の周期はふつう数分だが、長く止まっていた場合にも足りるよう 2 時間ぶんの枠を見る
+    base = start.astimezone(JST).replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=1)
+    for h in range(4):
+        hh = base + dt.timedelta(hours=h)
+        for m in sorted(minutes):
+            c = hh.replace(minute=m)
+            if start < c.astimezone(UTC) <= end and half <= c < half + dt.timedelta(minutes=30):
+                out.append(c.strftime("%Y-%m-%dT%H:%M"))
+    return sorted(set(out))
+
+
+def slot_in_half_hour_of(slot, now):
+    """枠の名前（JST 'YYYY-MM-DDTHH:MM'）が now と同じ30分（毎時 00〜29 分／30〜59 分）に入るか。"""
+    try:
+        c = dt.datetime.strptime(slot, "%Y-%m-%dT%H:%M").replace(tzinfo=JST)
+    except (TypeError, ValueError):
+        return False
+    je = now.astimezone(JST)
+    half = je.replace(minute=0 if je.minute < 30 else 30, second=0, microsecond=0)
+    return half <= c < half + dt.timedelta(minutes=30)
+
+
 def swim_lock_busy():
     """swim ロックを他の処理（15分ごとの auto_update など）が持っているか。待たずに調べ、すぐ離す。"""
     try:
@@ -858,7 +889,8 @@ def record_wx_slot_timing(slot, ref, profile_part, metair, awc, path=TIMING_LOG_
 
 def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip_metair=False,
           atis_override=None, awc_override=None, profile_override=None, metair_override=None,
-          cursor_path=CURSOR_PATH, kv_state_path=KV_STATE_PATH, timing_log_path=TIMING_LOG_PATH, now=None):
+          cursor_path=CURSOR_PATH, kv_state_path=KV_STATE_PATH, timing_log_path=TIMING_LOG_PATH, now=None,
+          late_atis_slot=None, late_wx_slot=None):
     t0 = time.time()
     now = now or now_utc()
     atis_list, prof_list = watched(cfg)
@@ -869,6 +901,9 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
     atis_state = "skip(wait)"
     atis_part = None
     slot = atis_slot(now, cfg)
+    if slot is None and late_atis_slot:
+        # 前の周期が :02/:32 の枠の始まりをまたいだとき、その枠を周期の終わりに行う
+        slot = late_atis_slot
 
     def mark_atis_slot_done():
         state["lastAtisSlot"] = slot
@@ -918,6 +953,9 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
     metair_state = "skip(slot)"
     metair = None
     w_slot = wx_slot(now, cfg)
+    if w_slot is None and late_wx_slot:
+        # 前の周期が :05/:35 の枠の始まりをまたいだとき、その枠を周期の終わりに行う
+        w_slot = late_wx_slot
     wx_slot_ran = False
 
     if profile_override is not None:
@@ -1047,6 +1085,7 @@ def main(argv=None):
         if args.once:
             return cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc, skip_swim=args.skip_swim)
         next_awc = None   # すぐ1回目
+        prev_start = prev_end = None   # 直前に行った周期の始まりと終わり
         while True:
             t = now_utc()
             do_awc = next_awc is None or t >= next_awc
@@ -1055,15 +1094,29 @@ def main(argv=None):
             st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
             slot_pending = slot is not None and st.get("lastAtisSlot") != slot
             wx_pending = w_slot is not None and st.get("lastWxSlot") != w_slot
-            if do_awc or slot_pending or wx_pending:
+            late_atis = late_wx = None
+            if prev_start is not None:
+                # 直前の周期が枠の始まりをまたいで終わったとき、またいだ枠がまだなら、その周期が終わり次第すぐ行う
+                # （2026-12-22 02:09 JST 承認）。枠ごとに lastAtisSlot / lastWxSlot で1回だけ。
+                st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+                la = [x for x in slots_crossed(prev_start, prev_end, atis_slot_minutes(cfg) or DEFAULT_ATIS_SLOT_MINUTES)
+                      if st.get("lastAtisSlot") != x and slot_in_half_hour_of(x, t)]
+                lw = [x for x in slots_crossed(prev_start, prev_end, wx_slot_minutes(cfg) or DEFAULT_WX_SLOT_MINUTES)
+                      if st.get("lastWxSlot") != x and slot_in_half_hour_of(x, t)]
+                late_atis = la[-1] if la else None
+                late_wx = lw[-1] if lw else None
+            if do_awc or slot_pending or wx_pending or late_atis or late_wx:
+                cyc_start = t
                 try:
                     cycle(cfg, args.out, local_only=args.local,
-                          skip_awc=args.skip_awc or (not do_awc and not wx_pending),
-                          skip_swim=args.skip_swim)
+                          skip_awc=args.skip_awc or (not do_awc and not wx_pending and not late_wx),
+                          skip_swim=args.skip_swim,
+                          late_atis_slot=late_atis, late_wx_slot=late_wx)
                 except Exception as e:  # noqa: BLE001
                     log("周期失敗:", type(e).__name__)
                     print(f"WX-LIVE FAIL {type(e).__name__}", flush=True)
-                if do_awc or wx_pending:
+                prev_start, prev_end = cyc_start, now_utc()
+                if do_awc or wx_pending or late_wx:
                     # AWC の間隔は今までどおり（周期の終わりから pollSeconds）
                     next_awc = now_utc() + dt.timedelta(seconds=max(60, interval))
             t = now_utc()
@@ -1080,7 +1133,17 @@ def main(argv=None):
                         ready = last + dt.timedelta(seconds=atis_min_seconds(cfg))
                         if t < ready < slot_end(t):
                             wake.append(ready)
-            time.sleep(max(1.0, min((w - t).total_seconds() for w in wake)))
+            sleep_s = max(1.0, min((w - t).total_seconds() for w in wake))
+            if prev_end is not None and not (late_atis or late_wx):
+                # 周期が枠の始まりをまたいで終わった直後なら、眠らずにもう一度見て、またいだ枠をすぐ行う
+                st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+                crossed = [x for x in slots_crossed(prev_start, prev_end, atis_slot_minutes(cfg) or DEFAULT_ATIS_SLOT_MINUTES)
+                           if st.get("lastAtisSlot") != x and slot_in_half_hour_of(x, t)]
+                crossed += [x for x in slots_crossed(prev_start, prev_end, wx_slot_minutes(cfg) or DEFAULT_WX_SLOT_MINUTES)
+                            if st.get("lastWxSlot") != x and slot_in_half_hour_of(x, t)]
+                if crossed:
+                    sleep_s = 0.0
+            time.sleep(sleep_s)
     finally:
         try:
             fcntl.flock(lockf, fcntl.LOCK_UN)

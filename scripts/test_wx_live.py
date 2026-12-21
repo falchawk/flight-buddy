@@ -450,5 +450,185 @@ class TestAtisSlots(unittest.TestCase):
                 w.swim_lock.LOCK = orig
 
 
+class TestLateSlotAfterCrossingCycle(unittest.TestCase):
+    """2026-12-22 02:09 JST 承認: 直前の周期が :02/:32・:05/:35 の枠の始まりをまたいだら、その周期が終わり次第すぐその枠を行う。"""
+    JST = dt.timezone(dt.timedelta(hours=9))
+
+    def jst(self, h, m, sec=0):
+        return dt.datetime(2026, 12, 22, h, m, sec, tzinfo=self.JST).astimezone(UTC)
+
+    def test_slots_crossed(self):
+        f = w.slots_crossed
+        # 02:03:40 開始 → 02:05:04 終了: 02:05 をまたいだ
+        self.assertEqual(f(self.jst(2, 3, 40), self.jst(2, 5, 4), (5, 35)), ["2026-12-22T02:05"])
+        self.assertEqual(f(self.jst(2, 3, 40), self.jst(2, 5, 4), (2, 32)), [])
+        # 枠の始まりちょうどに始まった周期はまたいでいない（その周期自身が枠を行う）
+        self.assertEqual(f(self.jst(2, 5, 0), self.jst(2, 5, 20), (5, 35)), [])
+        # 枠の始まりちょうどに終わった周期はまたいだ
+        self.assertEqual(f(self.jst(2, 4, 0), self.jst(2, 5, 0), (5, 35)), ["2026-12-22T02:05"])
+        # 02:01 開始 → 02:06 終了: ATIS 02:02 と WX 02:05
+        self.assertEqual(f(self.jst(2, 1, 0), self.jst(2, 6, 0), (2, 32)), ["2026-12-22T02:02"])
+        self.assertEqual(f(self.jst(2, 1, 0), self.jst(2, 6, 0), (5, 35)), ["2026-12-22T02:05"])
+        # 02:28 開始 → 02:36 終了: 前の30分の枠は無い。02:32 と 02:35
+        self.assertEqual(f(self.jst(2, 28, 0), self.jst(2, 36, 0), (2, 32)), ["2026-12-22T02:32"])
+        self.assertEqual(f(self.jst(2, 28, 0), self.jst(2, 36, 0), (5, 35)), ["2026-12-22T02:35"])
+        # 02:04 開始 → 02:31 終了: 02:05 は前の30分なので取り返さない
+        self.assertEqual(f(self.jst(2, 4, 0), self.jst(2, 31, 0), (5, 35)), [])
+        # 時をまたぐ 02:59 → 03:03
+        self.assertEqual(f(self.jst(2, 59, 0), self.jst(3, 3, 0), (2, 32)), ["2026-12-22T03:02"])
+        self.assertEqual(f(self.jst(2, 59, 0), self.jst(3, 3, 0), (5, 35)), [])
+        # 日をまたぐ 23:59 → 00:06
+        nxt = dt.datetime(2026, 12, 23, 0, 6, tzinfo=self.JST).astimezone(UTC)
+        self.assertEqual(f(self.jst(23, 59, 0), nxt, (2, 32)), ["2026-12-23T00:02"])
+        self.assertEqual(f(self.jst(23, 59, 0), nxt, (5, 35)), ["2026-12-23T00:05"])
+        self.assertTrue(w.slot_in_half_hour_of("2026-12-22T02:05", self.jst(2, 29, 59)))
+        self.assertFalse(w.slot_in_half_hour_of("2026-12-22T02:05", self.jst(2, 30, 0)))
+
+    def simulate(self, start, end, awc_plan, cursor0=None, lock_busy=False):
+        """main(--loop) を模擬時計で動かす。awc_plan(開始時刻JST) → その AWC 取得に掛かる秒数。"""
+        clock = {"t": start}
+        calls = []
+        cfg = w.load_cfg()
+        orig = (w.run_swim, w.fetch_awc, w.fetch_metair, w.swim_lock_busy, w.now_utc, w.time.sleep,
+                w.acquire_self_lock, w.put_kv, w.CURSOR_PATH, w.load_cfg)
+        state = {"awc_dur": 5}
+
+        def jlabel(t=None):
+            return (t or clock["t"]).astimezone(self.JST).strftime("%H:%M:%S")
+
+        def fake_awc(icaos, hours=12):
+            calls.append((jlabel(), "awc"))
+            clock["t"] += dt.timedelta(seconds=state["awc_dur"])
+            return {"fetchedAt": "x", "airports": {"RJTT": AWC_TT}, "ok": True, "error": None, "covered": list(icaos)}
+
+        def fake_swim(icaos, **k):
+            calls.append((jlabel(), "swim", k.get("parts", "atis")))
+            clock["t"] += dt.timedelta(seconds=2)
+            return {"ok": True, "atis": json.loads(FIXTURE.read_text())["atis"], "profile": {"ok": True, "byIcao": {}}}
+
+        def fake_metair(icaos):
+            calls.append((jlabel(), "metair"))
+            clock["t"] += dt.timedelta(seconds=2)
+            return {"ok": True, "metarByIcao": {}, "tafByIcao": {}}
+
+        class Stop(Exception):
+            pass
+
+        def fake_sleep(s):
+            clock["t"] += dt.timedelta(seconds=s)
+            if clock["t"] >= end:
+                raise Stop()
+
+        with tempfile.TemporaryDirectory() as td:
+            cur = os.path.join(td, "cur.json")
+            if cursor0:
+                Path(cur).write_text(json.dumps(cursor0))
+            env_keys = ("FB_WX_LIVE_FILE", "FB_WX_LIVE_KV_STATE", "FB_WX_LIVE_TIMING_LOG", "FB_WX_LIVE_LOCK",
+                        "FB_WX_LIVE_CURSOR", "FB_WX_LIVE_SWIM_DIR")
+            saved_env = {k: os.environ.get(k) for k in env_keys}
+            os.environ["FB_WX_LIVE_FILE"] = os.path.join(td, "live.json")
+            os.environ["FB_WX_LIVE_KV_STATE"] = os.path.join(td, "kv.json")
+            os.environ["FB_WX_LIVE_TIMING_LOG"] = os.path.join(td, "timing.jsonl")
+            os.environ["FB_WX_LIVE_LOCK"] = os.path.join(td, "lock")
+            # cycle() の既定引数は読み込み時に決まるので、本番の cursor を触らないよう環境変数で差し替える
+            os.environ["FB_WX_LIVE_CURSOR"] = cur
+            os.environ["FB_WX_LIVE_SWIM_DIR"] = os.path.join(td, "swim")
+            import importlib
+            ww = importlib.reload(w)
+            try:
+                ww.run_swim = fake_swim
+                ww.fetch_awc = fake_awc
+                ww.fetch_metair = fake_metair
+                ww.swim_lock_busy = lambda: lock_busy
+                ww.now_utc = lambda: clock["t"]
+                ww.time.sleep = fake_sleep
+                ww.acquire_self_lock = lambda: open(os.path.join(td, "self.lock"), "w")
+                ww.put_kv = lambda body: "ok"
+                ww.CURSOR_PATH = cur
+                ww.load_cfg = lambda *a, **k: cfg
+                orig_cycle = ww.cycle
+
+                def cycle_wrap(*a, **k):
+                    state["awc_dur"] = awc_plan(clock["t"].astimezone(self.JST))
+                    k["now"] = clock["t"]
+                    k["timing_log_path"] = os.environ["FB_WX_LIVE_TIMING_LOG"]
+                    return orig_cycle(*a, **k)
+                ww.cycle = cycle_wrap
+                import io
+                import contextlib
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        ww.main(["--loop", "--local"])
+                except Stop:
+                    pass
+                tl = os.environ["FB_WX_LIVE_TIMING_LOG"]
+                timing = Path(tl).read_text().strip().splitlines() if os.path.exists(tl) else []
+                curd = json.loads(Path(cur).read_text()) if os.path.exists(cur) else {}
+            finally:
+                for k, v in saved_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+                importlib.reload(w)
+        return calls, timing, curd
+
+    def test_wx_slot_crossed_by_awc_cycle_runs_right_after(self):
+        # AWC 周期が 02:03:40 ごろ始まり、02:05 をまたいで 02:05 過ぎに終わる
+        def plan(j):
+            return 110 if (j.hour == 2 and j.minute == 4) else 5   # 02:04:20 開始 → 02:06:10 終了
+        calls, timing, curd = self.simulate(self.jst(2, 0, 10), self.jst(2, 12), plan)
+        wx = [c for c in calls if c[1] in ("swim", "metair") and not (c[1] == "swim" and c[2] == "atis")]
+        self.assertEqual([c[1] for c in wx], ["swim", "metair"], calls)
+        self.assertTrue(wx[0][0] >= "02:06:10", calls)   # 枠の分を過ぎてから、前の周期の終わりに行う
+        self.assertEqual(curd.get("lastWxSlot"), "2026-12-22T02:05")
+        self.assertEqual(len(timing), 1)
+        self.assertEqual(json.loads(timing[0])["slot"], "2026-12-22T02:05")
+
+    def test_atis_slot_crossed_by_awc_cycle_runs_right_after(self):
+        def plan(j):
+            return 110 if (j.hour == 2 and j.minute == 1) else 5   # 02:01:20 開始 → 02:03:10 終了
+        calls, timing, curd = self.simulate(self.jst(1, 57, 10), self.jst(2, 10), plan)
+        atis = [c for c in calls if c[1] == "swim" and c[2] == "atis"]
+        self.assertEqual(len(atis), 1, calls)
+        self.assertTrue(atis[0][0] >= "02:03:10", calls)
+        self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T02:02")
+
+    def test_normal_slots_run_once_each(self):
+        calls, timing, curd = self.simulate(self.jst(1, 50), self.jst(2, 50), lambda j: 5)
+        atis = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "atis"]
+        prof = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "profile"]
+        met = [c[0][:5] for c in calls if c[1] == "metair"]
+        self.assertEqual(atis, ["02:02", "02:32"])
+        self.assertEqual(prof, ["02:05", "02:35"])
+        self.assertEqual(met, ["02:05", "02:35"])
+        self.assertEqual(len(timing), 2)
+
+    def test_restart_does_not_catch_up(self):
+        # 起動直後の最初の周期は直前の周期が無いので、過ぎた枠を取り返さない
+        calls, timing, curd = self.simulate(self.jst(2, 8), self.jst(2, 20), lambda j: 5)
+        self.assertEqual([c for c in calls if c[1] != "awc"], [])
+
+    def test_both_slots_crossed_run_once_each(self):
+        # 02:01:20 開始の周期が 02:02 と 02:05 をまたいで 02:06:20 に終わる
+        calls, timing, curd = self.simulate(self.jst(1, 57, 10), self.jst(2, 12),
+                                            lambda j: 300 if (j.hour == 2 and j.minute == 1) else 5)
+        atis = [c for c in calls if c[1] == "swim" and c[2] == "atis"]
+        prof = [c for c in calls if c[1] == "swim" and c[2] == "profile"]
+        met = [c for c in calls if c[1] == "metair"]
+        self.assertEqual(len(atis), 1, calls)
+        self.assertEqual(len(prof), 1, calls)
+        self.assertEqual(len(met), 1, calls)
+        self.assertTrue(atis[0][0] >= "02:06:20" and prof[0][0] >= "02:06:20", calls)
+
+    def test_slot_in_previous_half_hour_not_caught_up(self):
+        # 02:04:20 開始の周期が 02:05 をまたいで 02:32 過ぎに終わる → 02:05 は前の30分なので行わない
+        calls, timing, curd = self.simulate(self.jst(2, 0, 10), self.jst(2, 45),
+                                            lambda j: 1700 if (j.hour == 2 and j.minute == 4) else 5)
+        self.assertNotIn("2026-12-22T02:05", [json.loads(x)["slot"] for x in timing], calls)
+        prof = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "profile"]
+        self.assertEqual(prof, ["02:35"], calls)
+
+
 if __name__ == "__main__":
     unittest.main()
