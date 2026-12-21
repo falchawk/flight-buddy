@@ -51,6 +51,11 @@
       out += `<span class="${TOKEN_CLASS[tok.name] || ''}">${esc(segment.slice(relStart, relEnd))}</span>`;
       st.prev = tok.name;
       cursor = relEnd;
+      // FM の直後の時刻（METAR の傾向の FMhhmm 4桁、TAF の FMddhhmm 6桁）は普通の色にする。4桁の時刻が視程（m）と読み違えられて赤くなるのを防ぐ（龍斗さん 2026-12-21 23:11 JST「FM だけ緑、時刻は普通の色」）
+      if (tok.name === 'FM') {
+        const tm = segment.slice(cursor).match(/^(?:\d{6}|\d{4})(?![\dA-Z/])/);
+        if (tm) { out += esc(tm[0]); st.prev = tm[0]; cursor += tm[0].length; }
+      }
     }
     return out + ifrHtml(segment.slice(cursor), st);
   }
