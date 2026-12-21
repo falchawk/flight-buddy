@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Flight Buddy 15分ごとの自動更新を、JST の毎時 02・17・32・47 分ちょうどに起動する常駐スケジューラー。
+
+  python3 scripts/auto_update_scheduler.py --loop        （scripts/auto_update_scheduler_start.sh から起動する）
+
+- 起動するコマンドは、これまでルーティンが実行していたものと同じ:
+    python3 /workspace/flight-buddy/scripts/auto_update.py
+  多重起動の防止は auto_update.py 自身のロック（/tmp/flight-buddy-auto-update.lock）のまま。
+  すでに別の自動更新が動いていれば auto_update.py は「FLIGHT-BUDDY SKIP: 別の自動更新が実行中」を出して終わる。
+- 起動が遅れた場合（前の回が長引いた等）: 予定時刻から GRACE_S 秒以内なら、その場で起動する。
+  それより遅れていれば、その枠は起動せず missed として記録し、次の枠を待つ（既定 GRACE_S=0 なら遅れての起動はしない）。
+- 回ごとに状態ファイルを書く（ルーティンが結果の確認に使う）:
+    /workspace/fb-staging/auto-update-sched/latest.json        直近の回
+    /workspace/fb-staging/auto-update-sched/runs/<予定時刻>.json  回ごと
+    /workspace/fb-staging/auto-update-sched/heartbeat.json    スケジューラーの生存確認（30秒ごと）
+  中身: scheduledAt, startedAt, endedAt, startDelayS, exitCode, result(OK/SKIP/FAILED/missed/...), summary（auto_update の最後の1行）,
+        buildS, timeS（サマリーの build= time=）, durationS, output（出力の末尾）
+- このスクリプト自身は SWIM にも GitHub にも問い合わせない。モデルや LLM も呼ばない。
+- テスト用: FB_SCHED_CMD（起動するコマンドを差し替え）, FB_SCHED_DIR（状態ファイルの置き場）, FB_SCHED_SLOTS（例 "2,17,32,47"）,
+  FB_SCHED_GRACE_S。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import fcntl
+import json
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import time
+
+JST = dt.timezone(dt.timedelta(hours=9))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_CMD = [sys.executable or "python3", os.path.join(ROOT, "scripts", "auto_update.py")]
+STATE_DIR = os.environ.get("FB_SCHED_DIR", "/workspace/fb-staging/auto-update-sched")
+LOCK = os.environ.get("FB_SCHED_LOCK", "/tmp/flight-buddy-auto-update-scheduler.lock")
+SLOTS = sorted(int(x) for x in os.environ.get("FB_SCHED_SLOTS", "2,17,32,47").split(","))
+JITTER_S = 2.0       # sleep から起きる時刻のわずかなずれ（秒）。これ以内の遅れは予定どおりの起動とみなす
+GRACE_S = float(os.environ.get("FB_SCHED_GRACE_S", "0"))
+KEEP_RUNS = 400          # 回ごとの状態ファイルの保持数（約4日分）
+RUN_TIMEOUT_S = 1200     # auto_update.py 自身の上限は540秒。それを超えても終わらない場合の保険
+
+
+def log(*a):
+    print(dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S JST"), "[auto-update-sched]", *a, flush=True)
+
+
+def iso(t):
+    return t.astimezone(JST).isoformat(timespec="seconds")
+
+
+def next_slot(t):
+    """t より後の最初の枠（JST）。"""
+    t = t.astimezone(JST)
+    base = t.replace(second=0, microsecond=0)
+    for k in range(0, 24 * 60 + 1):
+        c = base + dt.timedelta(minutes=k)
+        if c.minute in SLOTS and c > t:
+            return c
+    raise RuntimeError("no slot")
+
+
+def prev_slot(t):
+    """t 以前の直近の枠（JST）。"""
+    c = t.astimezone(JST).replace(second=0, microsecond=0)
+    while c.minute not in SLOTS:
+        c -= dt.timedelta(minutes=1)
+    return c
+
+
+def write_json(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def heartbeat(state="idle", **extra):
+    d = {"pid": os.getpid(), "at": iso(dt.datetime.now(JST)), "state": state, "slots": SLOTS}
+    d.update(extra)
+    try:
+        write_json(os.path.join(STATE_DIR, "heartbeat.json"), d)
+    except OSError as e:
+        log("heartbeat 書き込み失敗:", type(e).__name__)
+
+
+def prune_runs():
+    d = os.path.join(STATE_DIR, "runs")
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return
+    for n in names[:-KEEP_RUNS] if len(names) > KEEP_RUNS else []:
+        try:
+            os.remove(os.path.join(d, n))
+        except OSError:
+            pass
+
+
+def record(entry):
+    name = entry["scheduledAt"].replace(":", "").replace("-", "")
+    write_json(os.path.join(STATE_DIR, "runs", name + ".json"), entry)
+    write_json(os.path.join(STATE_DIR, "latest.json"), entry)
+    prune_runs()
+
+
+def classify(rc, out):
+    lines = [ln for ln in out.splitlines() if ln.strip()]
+    summary = next((ln for ln in reversed(lines) if ln.startswith(("FLIGHT-BUDDY",))), lines[-1] if lines else "")
+    if "FLIGHT-BUDDY SKIP" in out:
+        res = "SKIP"
+    elif rc == 0 and "FLIGHT-BUDDY OK" in summary:
+        res = "OK"
+    else:
+        res = "FAILED"
+    kv = {}
+    for tok in summary.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            kv[k] = v
+    def secs(v):
+        try:
+            return int(str(v).rstrip("s"))
+        except (TypeError, ValueError):
+            return None
+    return res, summary, secs(kv.get("build")), secs(kv.get("time"))
+
+
+def run_once(scheduled):
+    cmd = shlex.split(os.environ["FB_SCHED_CMD"]) if os.environ.get("FB_SCHED_CMD") else DEFAULT_CMD
+    start = dt.datetime.now(JST)
+    entry = {"scheduledAt": iso(scheduled), "startedAt": iso(start),
+             "startDelayS": round((start - scheduled).total_seconds(), 1), "endedAt": None, "exitCode": None,
+             "result": "running", "summary": "", "buildS": None, "timeS": None, "durationS": None}
+    record(entry)
+    heartbeat("running", scheduledAt=entry["scheduledAt"])
+    log(f"起動 予定 {scheduled:%H:%M:%S} 遅れ {entry['startDelayS']}s")
+    t0 = time.time()
+    try:
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
+        rc, out = p.returncode, (p.stdout or "") + (p.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        rc = None
+        out = ((e.stdout or b"") if isinstance(e.stdout, bytes) else (e.stdout or ""))
+        out = out.decode("utf-8", "replace") if isinstance(out, bytes) else out
+        out += f"\n[auto-update-sched] {RUN_TIMEOUT_S}秒で終わらなかったため打ち切り"
+    except Exception as e:  # noqa: BLE001
+        rc, out = None, f"[auto-update-sched] 起動に失敗: {type(e).__name__}: {e}"
+    end = dt.datetime.now(JST)
+    res, summary, build_s, time_s = classify(rc, out)
+    if rc is None and res != "SKIP":
+        res = "FAILED"
+    entry.update({"endedAt": iso(end), "exitCode": rc, "result": res, "summary": summary[:1000],
+                  "buildS": build_s, "timeS": time_s, "durationS": round(time.time() - t0, 1),
+                  "output": out[-6000:]})
+    record(entry)
+    heartbeat("idle")
+    log(f"終了 rc={rc} result={res} {entry['durationS']}s {summary[:300]}")
+    return entry
+
+
+def record_missed(slot, now):
+    entry = {"scheduledAt": iso(slot), "startedAt": None, "startDelayS": None, "endedAt": None, "exitCode": None,
+             "result": "missed", "summary": f"予定時刻から {(now - slot).total_seconds():.0f}s 過ぎていたため起動しなかった",
+             "buildS": None, "timeS": None, "durationS": None}
+    record(entry)
+    log(entry["summary"], f"({slot:%H:%M})")
+
+
+def sleep_until(target):
+    """target まで待つ。待つ間 30 秒ごとに heartbeat を書く。"""
+    while True:
+        now = dt.datetime.now(JST)
+        left = (target - now).total_seconds()
+        if left <= 0:
+            return
+        heartbeat("idle", nextSlot=iso(target))
+        time.sleep(min(left, 30.0))
+
+
+def loop():
+    last_done = None
+    # 起動した時点で枠の中（予定時刻から GRACE_S 以内）なら、その枠を実行する。そうでなければ次の枠を待つ
+    now = dt.datetime.now(JST)
+    ps = prev_slot(now)
+    if (now - ps).total_seconds() <= max(GRACE_S, JITTER_S):
+        run_once(ps)
+        last_done = ps
+    while True:
+        now = dt.datetime.now(JST)
+        nxt = next_slot(now)
+        sleep_until(nxt)
+        now = dt.datetime.now(JST)
+        if last_done is not None and nxt <= last_done:
+            continue
+        late = (now - nxt).total_seconds()
+        if late > max(GRACE_S, JITTER_S):
+            record_missed(nxt, now)
+        else:
+            run_once(nxt)
+        last_done = nxt
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if "--next" in argv:
+        now = dt.datetime.now(JST)
+        print(iso(next_slot(now)))
+        return 0
+    if "--loop" not in argv:
+        print(__doc__)
+        return 2
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lf = open(LOCK, "w")
+    try:
+        fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("AUTO-UPDATE-SCHED SKIP: 別のスケジューラーが実行中")
+        return 0
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    log("開始 slots=", SLOTS, "grace=", GRACE_S)
+    try:
+        loop()
+    finally:
+        heartbeat("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -13,9 +13,11 @@ import re
 import subprocess
 import tempfile
 import threading
+import http.client
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import webp_lossless
@@ -54,6 +56,88 @@ def lbl(t):
     return f"{t.astimezone(UTC):%d}日{t.astimezone(UTC):%H:%M}Z（{j:%H:%M} JST）"
 
 
+# ----------------------------------------------------------------------------- keep-alive
+# urllib.request.urlopen は毎回新しい TLS 接続を張る（気象庁のホストでは1回あたり約0.7〜0.9秒）。
+# スレッドごとにホスト別の接続を持ち、使い回す。応答の形（status・本文・Content-Type・ヘッダー・リダイレクト・
+# 403/404/410 の扱い）は urlopen と同じになるようにしてある。
+class _Resp:
+    def __init__(self, status, body, headers, url):
+        self.status = status
+        self._body = body
+        self.headers = headers
+        self._url = url
+
+    def read(self):
+        return self._body
+
+    def geturl(self):
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+_tls = threading.local()
+_MAX_REDIRECTS = 10
+
+
+def _conns():
+    d = getattr(_tls, "conns", None)
+    if d is None:
+        d = _tls.conns = {}
+    return d
+
+
+def _drop(key):
+    c = _conns().pop(key, None)
+    if c is not None:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _keepalive_open(url, timeout, method, headers):
+    cur = url
+    meth = method
+    for _ in range(_MAX_REDIRECTS + 1):
+        u = urllib.parse.urlsplit(cur)
+        key = (u.scheme, u.netloc)
+        c = _conns().get(key)
+        if c is None:
+            cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+            c = cls(u.netloc, timeout=timeout)
+            _conns()[key] = c
+        else:
+            c.timeout = timeout
+            if c.sock is not None:
+                c.sock.settimeout(timeout)
+        path = urllib.parse.urlunsplit(("", "", u.path or "/", u.query, ""))
+        try:
+            c.request(meth, path, headers=headers)
+            r = c.getresponse()
+            body = r.read()
+        except Exception:
+            _drop(key)          # 使い回した接続が相手側で閉じられていた場合など。次の再試行は新しい接続で
+            raise
+        if (r.getheader("Connection") or "").lower() == "close" or r.will_close:
+            _drop(key)
+        loc = r.getheader("Location")
+        if r.status in (301, 302, 303, 307, 308) and loc:
+            cur = urllib.parse.urljoin(cur, loc)
+            if r.status == 303 and meth not in ("GET", "HEAD"):
+                meth = "GET"
+            continue
+        if r.status >= 400 or r.status < 200:
+            # urlopen と同じく HTTPError。_raw の except が 403/404/410 を従来どおり扱う
+            raise urllib.error.HTTPError(cur, r.status, r.reason, r.headers, None)
+        return _Resp(r.status, body, r.headers, cur)
+    raise urllib.error.HTTPError(url, 310, "too many redirects", None, None)
+
+
 class Fetcher:
     def __init__(self, data_dir, workers=16):
         self.blob_dir = os.path.join(data_dir, "blobs")
@@ -82,14 +166,15 @@ class Fetcher:
             self.webp.save()
 
     def _raw(self, url, timeout=25, retries=2, hdrs=None, method="GET"):
-        """hdrs（dict）を渡すと、応答ヘッダー（小文字キー）を入れて返す。method="HEAD" で本文なし。"""
+        """hdrs（dict）を渡すと、応答ヘッダー（小文字キー）を入れて返す。method="HEAD" で本文なし。
+        同じスレッドから同じホストへの次の取得は接続を使い回す（keep-alive）。結果・再試行・タイムアウトは従来と同じ。"""
         last = None
         for i in range(retries + 1):
             try:
                 with self.lock:
                     self.stats["requests"] += 1
-                req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Language": "ja,en;q=0.8"})
-                with urllib.request.urlopen(req, timeout=timeout) as r:
+                r = _keepalive_open(url, timeout, method, {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "ja,en;q=0.8"})
+                with r:
                     if hdrs is not None:
                         hdrs.update({k.lower(): v for k, v in r.headers.items()})
                         hdrs["x-final-url"] = r.geturl()   # リダイレクト後の URL（メンテナンス画面への転送の検出用）
