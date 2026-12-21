@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.160';
+  const APP_VERSION = '1.9.161';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1378,7 +1378,7 @@
     const sel = $('duty-airline');
     sel.innerHTML = AIRLINES.map((c) => `<option${c === d.airline ? ' selected' : ''}>${c}</option>`).join('');
     $('duty-date').onchange = (e) => { d.date = e.target.value; markDutyManual(); saveDuty(); $('airport-date').value = d.date; renderAirport(); renderDuty(); renderMap(); };
-    $('duty-buffer').onchange = (e) => { d.buffer = Number(e.target.value); saveDuty(); };
+    $('duty-buffer').onchange = (e) => { d.buffer = Number(e.target.value); saveDuty(); renderDuty(); };
     sel.onchange = (e) => { d.airline = e.target.value; saveDuty(); };
     $('duty-flight').oninput = (e) => { const v = e.target.value.replace(/[^0-9]/g, ''); if (v !== e.target.value) e.target.value = v; };
     const add = () => {
