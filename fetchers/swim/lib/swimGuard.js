@@ -101,13 +101,14 @@ function seedEverOk(st, prev, nowMs = Date.now()) {
 
 // SWIM 空港詳細（プロファイル）のスイッチ。次の2つが両方そろった時だけ問い合わせてよい（どちらかが欠けたら停止扱い）。
 //  ① config/swim.json の profileEnabled が true と明記されている
-//  ② 環境変数 FB_SWIM_PROFILE_CALLER=auto_update（15分ごとの自動更新 scripts/auto_update.py が run.js を呼ぶ時だけ付ける）。
-//     LIVE ポラー・リレー・手動実行には付かないので、①が true でも空港詳細には問い合わせない（2026-12-06 大橋さんの了承：自動更新だけで再開）。
+//  ② 環境変数 FB_SWIM_PROFILE_CALLER が auto_update（:15/:45 のパック更新）または wx_live（:05/:35 の LIVE 中継）であること。
+//     手動実行など印の無い呼び出しでは、①が true でも空港詳細には問い合わせない（2026-12-22 01:12 JST 承認）。
 const SWIM_CONFIG = process.env.FB_SWIM_CONFIG || path.join(__dirname, '..', '..', '..', 'config', 'swim.json');
 const PROFILE_DISABLED_NOTE = '空港詳細（SWIM）は現在停止中です。';
 const PROFILE_CALLER = 'auto_update';
+const PROFILE_CALLERS = new Set(['auto_update', 'wx_live']);
 function profileEnabled(p = SWIM_CONFIG) {
-  if (process.env.FB_SWIM_PROFILE_CALLER !== PROFILE_CALLER) return false;
+  if (!PROFILE_CALLERS.has(process.env.FB_SWIM_PROFILE_CALLER)) return false;
   try { return JSON.parse(fs.readFileSync(p, 'utf8')).profileEnabled === true; } catch (_e) { return false; }
 }
 

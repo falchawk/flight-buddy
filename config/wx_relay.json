@@ -1,14 +1,16 @@
 {
   "schema": "flight-buddy-wx-relay-config/1",
-  "_note": "近リアルタイム気象リレー（ATIS・METAR/SPECI・TAF）。秘密情報は書かない。2026-11-24 から METAR/SPECI・TAF は AWC（aviationweather.gov）だけ、SWIM の空港詳細はこのリレーから一切呼ばない。ATIS は SWIM（swim.js の ATIS_SUPPORTED_ICAO を locationList の1リクエスト）で、毎時 01・03・31・33 分（JST）の枠の中だけ、1つの枠につき多くても1回。前回の問い合わせから atisMinSeconds（120秒未満にはしない）経った時だけ。枠の中で swim ロックが使われていればその枠は見送る。エラーを返した空港は6時間問い合わせない（fetchers/swim/lib/swimGuard.js）。対象は国内の全空港（pack の japan_all のうち RJ**/RO**）。路線や SETTINGS 既定などの部分集合には絞らない。このポラーは箱上の通常プロセスで、モデルや LLM は呼ばない。KV への書き込みは、空港の報の内容が変わったときに限り、最短 kvMinWriteSeconds（既定180秒）ごと。UTC 日あたり kvDailyWriteBudget（既定600）を超えたらその日は書かない。",
+  "_note": "近リアルタイム気象リレー（ATIS・METAR/METAR AUTO/SPECI・TAF）。秘密情報は書かない。2026-12-22 01:12 JST 承認：ATIS は SWIM（swim.js の ATIS_SUPPORTED_ICAO を locationList の1リクエスト）で毎時 02・32 分（JST）の2回、METAR/METAR AUTO/SPECI・TAF は毎時 05・35 分（JST）の2回に SWIM 空港プロファイル→MetAir→AWC の優先順で取得し、その間は AWC のみ約2分ごとにポーリングする。SWIM の安全装置（swimGuard.js・profileBreaker・6時間停止・ログイン遮断・メンテ停止・26空港優先順・swim_lock）はすべてパックと同じく適用する。対象は国内の全空港（pack の japan_all のうち RJ**/RO**）。KV への書き込みは内容が変わったときに限り、最短 kvMinWriteSeconds（既定180秒）ごと、UTC 日あたり kvDailyWriteBudget（既定600）まで。",
   "pollSeconds": 120,
   "atisMinSeconds": 120,
   "kvMinWriteSeconds": 180,
   "kvDailyWriteBudget": 600,
   "atisSlotMinutesJst": [
-    1,
-    3,
-    31,
-    33
+    2,
+    32
+  ],
+  "wxSlotMinutesJst": [
+    5,
+    35
   ]
 }

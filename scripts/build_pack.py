@@ -869,9 +869,9 @@ def build(args):
         wx, fetched = fetch_wx(airports, prev_wx, frozenset(foreign_airports(cfg)))
         swim = swim_staging.load_swim(args.swim_dir) if args.swim_dir else None
         targets = swim_targets(cfg, airports)
-        # MetAir（2026-12-17 01:39 JST「METAIRからもMETAR,TAF,SPECIをとる。」）：国内の対象空港すべて。15分ごとのパックだけ（LIVE は AWC のまま）
+        # MetAir（2026-12-17 01:39 JST「METAIRからもMETAR,TAF,SPECIをとる。」）：国内の対象空港すべて。:15/:45 のパックと :05/:35 の LIVE
         ma_targets = [t for t in targets if t in airports and t in fetched]
-        metair = metair_wx.fetch(ma_targets) if ma_targets and not os.environ.get("FB_NO_METAIR") else None
+        metair = metair_wx.fetch(ma_targets) if ma_targets and not getattr(args, "no_metair", False) and not os.environ.get("FB_NO_METAIR") else None
         if metair:
             log(f"MetAir: METAR {len(metair['metarByIcao'])} / TAF {len(metair['tafByIcao'])} 空港" + (f"（{metair['reason']}）" if metair.get("reason") else ""))
         # AWC に METAR が無い空港（今回問い合わせた分だけ）は Ogimet を並列に1回だけ確認（報なしは60分キャッシュ）。MetAir で取れた空港は聞かない
@@ -1175,6 +1175,7 @@ def make_parser():
     ap.add_argument("--charts-dir", help="任意: 追加の図フォルダ（「その他」に表示。charts.json sidecar 可）")
     ap.add_argument("--allow-restricted", action="store_true", help="--charts-dir の restricted 図も含める")
     ap.add_argument("--no-fetch-charts", action="store_true", help="図を取得せず前回分を引き継ぐ（テスト用）")
+    ap.add_argument("--no-metair", action="store_true", help="MetAir の METAR/TAF を取得しない（:00/:30 の回。MetAir の図は取る）")
     ap.add_argument("--workers", type=int, default=16, help="図の並列取得数")
     ap.add_argument("--swim-dir", help="SWIM 取得結果のフォルダ（<dir>/swim/swim.json。fetchers/swim/run.js が書く）")
     ap.add_argument("--duty-file", help="DUTY情報JSON（任意）")

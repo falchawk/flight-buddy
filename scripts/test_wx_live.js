@@ -63,7 +63,27 @@ assert.strictEqual(m.live.atis, false);
 assert.ok(m.metar[0].raw.includes('230230Z'));
 
 m = L.mergeAirport(packWx, packAtis, { metar: [{ raw: 'METAR RJTT 230230Z', obsTime: '2026-11-23T02:30:00Z' }], taf: packWx.taf, atis: packAtis, metarSource: 'SWIM' });
-assert.strictEqual(m.live.metar, false, 'equal time stays PACK');
+assert.strictEqual(m.live.metar, false, 'equal time & same source stays PACK');
+
+// Equal time: LIVE SWIM or MetAir beats PACK AWC; PACK SWIM beats LIVE AWC
+const packAwc = {
+  metar: [{ raw: 'METAR RJTT 230230Z 05005KT', obsTime: '2026-11-23T02:30:00Z', source: 'AWC' }],
+  taf: { raw: 'TAF RJTT 222300Z 2300/2406', issueTime: '2026-11-22T23:00:00Z', source: 'AWC' },
+  metarSource: 'AWC', tafSource: 'AWC',
+};
+const liveSwimEq = {
+  metar: [{ raw: 'METAR RJTT 230230Z 05006KT', obsTime: '2026-11-23T02:30:00Z', source: 'SWIM' }],
+  taf: { raw: 'TAF RJTT 222300Z 2300/2406 SWIM', issueTime: '2026-11-22T23:00:00Z', source: 'SWIM' },
+  metarSource: 'SWIM', tafSource: 'SWIM',
+};
+m = L.mergeAirport(packAwc, packAtis, liveSwimEq);
+assert.strictEqual(m.live.metar, true, 'equal time: LIVE SWIM beats PACK AWC');
+assert.strictEqual(m.metarSource, 'SWIM');
+assert.strictEqual(m.live.taf, true, 'equal time: LIVE SWIM TAF beats PACK AWC TAF');
+assert.strictEqual(m.tafSource, 'SWIM');
+m = L.mergeAirport(packWx, packAtis, { metar: packAwc.metar, taf: packAwc.taf, metarSource: 'AWC', tafSource: 'AWC' });
+assert.strictEqual(m.live.metar, false, 'equal time: PACK SWIM beats LIVE AWC');
+assert.strictEqual(m.live.taf, false, 'equal time: PACK SWIM TAF beats LIVE AWC TAF');
 
 // Pack ATIS CLOSE (no Z time) fetched later must beat an older timestamped LIVE ATIS
 const packClose = { text: 'ATIS RJSS\nCLOSE', fetchedAt: '2026-11-29T14:03:27Z' };

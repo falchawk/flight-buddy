@@ -141,11 +141,15 @@ assert.ok(r.calls.filter((c) => c.startsWith('profile ')).every((c) => /active=1
 assert.strictEqual(profCalls(r).length, 7);
 assert.ok(/preq=7 pok=7 perr=0 pbreak=no/.test(r.line), r.line);
 resetBackoff();
-// 印（FB_SWIM_PROFILE_CALLER）が無い呼び出し（LIVE ポラー・手動実行）は、スイッチが true でも問い合わせない
+// 印（FB_SWIM_PROFILE_CALLER）が無い呼び出し（手動実行など）は、スイッチが true でも問い合わせない
 caller = null;
 r = run('atis,profile', {}, MANY);
 assert.strictEqual(profCalls(r).length, 0, '呼び出し元の印が無ければ空港詳細には問い合わせない');
 assert.ok(r.calls.some((c) => c.startsWith('atis ')), 'ATIS は従来どおり');
+// wx_live の印があれば :05/:35 の LIVE ポラーから空港詳細に問い合わせられる（同じ安全装置が効く）
+caller = 'wx_live';
+r = run('profile', {}, 'RJTT');
+assert.deepStrictEqual(profCalls(r), ['RJTT'], 'FB_SWIM_PROFILE_CALLER=wx_live は空港詳細に問い合わせ可能');
 caller = 'auto_update';
 // 回路遮断：サーバーエラー（5xx）が1回でも出たら、その回の残りの空港には問い合わせない／やり直さない／次回以降も止める
 resetBackoff();

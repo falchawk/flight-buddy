@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flight Buddy 15分ごとの自動更新を、JST の毎時 02・17・32・47 分ちょうどに起動する常駐スケジューラー。
+"""Flight Buddy 15分ごとの自動更新を、JST の毎時 00・15・30・45 分ちょうどに起動する常駐スケジューラー（:00/:30 は SWIM・MetAir METAR/TAF なし、:15/:45 はあり）。
 
   python3 scripts/auto_update_scheduler.py --loop        （scripts/auto_update_scheduler_start.sh から起動する）
 
@@ -39,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CMD = [sys.executable or "python3", os.path.join(ROOT, "scripts", "auto_update.py")]
 STATE_DIR = os.environ.get("FB_SCHED_DIR", "/workspace/fb-staging/auto-update-sched")
 LOCK = os.environ.get("FB_SCHED_LOCK", "/tmp/flight-buddy-auto-update-scheduler.lock")
-SLOTS = sorted(int(x) for x in os.environ.get("FB_SCHED_SLOTS", "2,17,32,47").split(","))
+SLOTS = sorted(int(x) for x in os.environ.get("FB_SCHED_SLOTS", "0,15,30,45").split(","))
 JITTER_S = 2.0       # sleep から起きる時刻のわずかなずれ（秒）。これ以内の遅れは予定どおりの起動とみなす
 KEEP_RUNS = 400          # 回ごとの状態ファイルの保持数（約4日分）
 RUN_TIMEOUT_S = 1200     # auto_update.py 自身の上限は540秒。それを超えても終わらない場合の保険
@@ -147,7 +147,8 @@ def run_once(scheduled, late=False):
     log(f"起動 予定 {scheduled:%H:%M:%S} 遅れ {entry['startDelayS']}s")
     t0 = time.time()
     try:
-        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
+        env = dict(os.environ, FB_SCHED_SLOT_MIN=str(scheduled.minute))
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=RUN_TIMEOUT_S, env=env)
         rc, out = p.returncode, (p.stdout or "") + (p.stderr or "")
     except subprocess.TimeoutExpired as e:
         rc = None

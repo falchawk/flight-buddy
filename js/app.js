@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.161';
+  const APP_VERSION = '1.9.162';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1463,7 +1463,9 @@
     if (!window.FBPA || !window.FBPA.setup) return;
     window.FBPA.setup(() => wantedAirports().map((icao) => {
       const w = wxOf(icao);
-      return { icao, label: `${icao} ${apName(icao)}`, metar: (w?.metar && w.metar[0]) || null, taf: w?.taf || null, atis: state.pack?.atis?.airports?.[icao] || null };
+      const aLive = liveOn() ? window.FBWxLive.mergedAtis(state.pack, icao) : null;
+      const atis = (aLive && aLive.text) ? { text: aLive.text, fetchedAt: aLive.fetchedAt || null } : (state.pack?.atis?.airports?.[icao] || null);
+      return { icao, label: `${icao} ${apName(icao)}`, metar: (w?.metar && w.metar[0]) || null, taf: w?.taf || null, atis };
     }));
   }
   function renderPa() { try { window.FBPA?.refresh?.(); } catch (e) { console.warn(e); } }

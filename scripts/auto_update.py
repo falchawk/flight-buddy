@@ -10,9 +10,10 @@ Flight Buddy 自動更新（ルーティン用の入口）
    - 図: 旧 Flight Buddy の8分類（地上天気図・衛星・レーダー・三十分大気解析・高層・下層悪天・Windy・AIRPORT）を
          気象庁 / MetAir / n-kishou から plain HTTP で並列取得（ログイン不要。ブラウザ不要）
    - 取得元ごとの頻度（scripts/schedule.py。予定時刻を過ぎて未取得なら次の回で追いつく。失敗は60分あけて再試行）:
-       毎回(15分)  METAR/TAF（SWIM 空港プロファイル→AWC→Ogimet）・ATIS・図
+       毎時 :00/:30（15分ごとのうち2回）  図（MetAir の図も含む）・AWC/Ogimet 等（SWIM・MetAir METAR/TAF は呼ばない。前回 SWIM/MetAir を引き継ぎ）
+       毎時 :15/:45（15分ごとのうち2回）  SWIM（ATIS・空港プロファイル・予定時刻の NOTAM/AIP）＋ MetAir METAR/TAF ＋ 図・AWC/Ogimet
                    2026-11-24〜 SWIM は fetchers/swim/lib/swimGuard.js：エラーを返した空港は6時間、データを返せない空港はずっと問い合わせない。
-                   ATIS は LIVE ポラーが5分以内に SWIM から取っていればそれを使う（重ねて問い合わせない）
+                   2026-12-22 01:21 JST のご指示により、:15/:45 のパックでも LIVE の ATIS を使いまわさず自分で SWIM に取りにいく
        6時間ごと   SWIM NOTAM（00/06/12/18 JST）
        1日1回      空港情報＝SWIM AIP AD 2＋Lost Comm・NOAA 空港情報（04:00 JST）／時刻表＝全ソース（04:30 JST）
    - SWIM: fetchers/swim/run.js（wx-brief main のログイン・取得コード）。国内の全空港、同時4リクエストまで → /workspace/fb-staging/swim/swim.json。
@@ -114,6 +115,22 @@ FLIGHTS_RUNNER = os.path.join(ROOT, "fetchers", "flights", "run.js")  # 時刻�
 SWIM_RUNNER = os.path.join(ROOT, "fetchers", "swim", "run.js")  # SWIM 取得（ID/パスワードは環境変数 SWIM_USER / SWIM_PASS だけ）
 
 
+SWIM_METAIR_SLOTS = (15, 45)
+
+
+def is_swim_metair_slot(now=None):
+    """この回で SWIM と MetAir METAR/TAF を取るか（毎時 :15/:45 JST のみ True、:00/:30 は False）。
+    2026-12-22 01:23 JST「やはり更新は15分ごとの４回のままにして、00と30はSWIMもmetairも使わず、15と45だけ使うようにしたい。」"""
+    v = os.environ.get("FB_SCHED_SLOT_MIN")
+    if v is not None and v.strip() != "":
+        try:
+            return int(v) in SWIM_METAIR_SLOTS
+        except ValueError:
+            pass
+    t = (now or schedule.now_utc()).astimezone(schedule.JST)
+    return (t.minute // 15) % 2 == 1
+
+
 def swim_parts_due(state, now=None):
     return [p for p in ("atis", "profile", "notam", "aip") if schedule.is_due(p, state, now)]
 
@@ -129,19 +146,14 @@ def refresh_swim(staging, parts):
     reused_atis = None
     try:
         with swim_lock.hold(timeout_s=180):
-            # LIVE ポラーが直近（LIVE_ATIS_REUSE_S 以内）に SWIM ATIS を取っていれば、それを使い ATIS は問い合わせない（同じ問い合わせを重ねない）
+            # 2026-12-22 01:21 JST: パックの :15/:45 の回は LIVE の ATIS を使いまわさず、自分で SWIM に取りにいく
             run_parts = list(parts)
-            if "atis" in run_parts:
-                reused_atis = live_atis_if_fresh()
-                if reused_atis:
-                    run_parts.remove("atis")
             if run_parts:
+                env = dict(os.environ, FB_SWIM_PROFILE_CALLER="auto_update")
                 r = subprocess.run(["node", SWIM_RUNNER, "--out", os.path.join(staging, "swim"), "--airports", ",".join(targets),
-                                    "--parts", ",".join(run_parts)], capture_output=True, text=True, timeout=240)
+                                    "--parts", ",".join(run_parts)], capture_output=True, text=True, timeout=240, env=env)
             else:
-                r = subprocess.CompletedProcess([], 0, "SWIM OK fetched=none ok=none reused=atis", "")
-            if reused_atis:
-                inject_atis(os.path.join(staging, "swim", "swim.json"), reused_atis, targets)
+                r = subprocess.CompletedProcess([], 0, "SWIM OK fetched=none ok=none", "")
     except TimeoutError:
         log("SWIM ロック待ちタイムアウト")
         return "fail(lock)", [], list(parts)
@@ -301,12 +313,16 @@ def main():
         schedule.seed(state, "flights", (build_pack.read_json(a.flights_file, {}) or {}).get("fetchedAt"))
         schedule.save(state)
         now = schedule.now_utc()
-        parts = swim_parts_due(state, now)
+        use_swim_metair = is_swim_metair_slot(now)
+        parts = swim_parts_due(state, now) if use_swim_metair else []
+        if not use_swim_metair:
+            argv.append("--no-metair")
         fl_due = schedule.is_due("flights", state, now)
         with concurrent.futures.ThreadPoolExecutor(2) as ex:
-            f_sw = ex.submit(refresh_swim, a.swim_dir, parts)
+            f_sw = ex.submit(refresh_swim, a.swim_dir, parts) if use_swim_metair else None
             f_fl = ex.submit(refresh_flights, a.flights_file) if fl_due else None
-            (sw, sw_ok, sw_tried), fl = f_sw.result(), (f_fl.result() if f_fl else f"skip(not-due,next={schedule.describe(state, now)['flights']}JST)")
+            (sw, sw_ok, sw_tried) = f_sw.result() if f_sw else ("skip(slot)", [], [])
+            fl = f_fl.result() if f_fl else f"skip(not-due,next={schedule.describe(state, now)['flights']}JST)"
         st2 = schedule.load()
         for p in sw_tried:
             schedule.mark(st2, p, p in sw_ok, now)

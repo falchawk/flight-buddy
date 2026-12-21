@@ -52,11 +52,21 @@
     return parseIso(a.fetchedAt);
   }
 
-  // live wins only when its report time is strictly newer. Equal or older → pack.
+  const SOURCE_RANK = { SWIM: 3, MetAir: 2, AWC: 1, OGIMET: 0 };
+  function sourceRank(src) { return SOURCE_RANK[src] || 0; }
+
+  // live wins when its report time is strictly newer, or at equal time when live has higher source priority (SWIM > MetAir > AWC).
   function isNewer(liveMs, packMs) {
     if (!Number.isFinite(liveMs)) return false;
     if (!Number.isFinite(packMs)) return true;
     return liveMs > packMs;
+  }
+  function shouldUseLive(liveMs, packMs, liveSrc, packSrc) {
+    if (!Number.isFinite(liveMs)) return false;
+    if (!Number.isFinite(packMs)) return true;
+    if (liveMs > packMs) return true;
+    if (liveMs === packMs) return sourceRank(liveSrc) > sourceRank(packSrc);
+    return false;
   }
 
   // パックの取得の方が新しいスナップショットなら、発表時刻が取れない LIVE 報で上書きしない
@@ -86,10 +96,14 @@
   function mergeAirport(packWx, packAtis, liveAp) {
     const packM = (packWx && packWx.metar) || [];
     const liveM = (liveAp && liveAp.metar) || [];
-    const useLiveM = isNewer(metarTime(liveM[0]), metarTime(packM[0]));
+    const packMSrc = (packWx && (packWx.metarSource || (packM[0] && packM[0].source))) || null;
+    const liveMSrc = (liveAp && (liveAp.metarSource || (liveM[0] && liveM[0].source))) || null;
+    const useLiveM = shouldUseLive(metarTime(liveM[0]), metarTime(packM[0]), liveMSrc, packMSrc);
     const packT = packWx && packWx.taf;
     const liveT = liveAp && liveAp.taf;
-    const useLiveT = isNewer(tafTime(liveT), tafTime(packT));
+    const packTSrc = (packWx && (packWx.tafSource || (packT && packT.source))) || null;
+    const liveTSrc = (liveAp && (liveAp.tafSource || (liveT && liveT.source))) || null;
+    const useLiveT = shouldUseLive(tafTime(liveT), tafTime(packT), liveTSrc, packTSrc);
     const packA = packAtis && (packAtis.text ? packAtis : null);
     const liveA0 = liveAp && liveAp.atis && liveAp.atis.text ? liveAp.atis : (liveAp && liveAp.atis) || null;
     const liveA = liveA0 ? { ...liveA0, fetchedAt: (liveAp && liveAp.atisFetchedAt) || liveA0.fetchedAt } : null;
@@ -275,7 +289,7 @@
 
   const api = {
     SCHEMA, POLL_MS, LS_KEY,
-    relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, isSpeci,
+    relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, shouldUseLive, sourceRank, isSpeci,
     mergeAirport, mergedWx, mergedAtis, loadPersisted, savePersisted,
     hydrateFromPersist, poll, start, stop, pill, tag, ageText, STALE_MS, isFresh, liveFlag,
     get data() { return state.data; },

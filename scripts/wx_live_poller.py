@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""近リアルタイム気象ポラー（ATIS / METAR / SPECI / TAF）。
+"""近リアルタイム気象ポラー（ATIS / METAR / METAR AUTO / SPECI / TAF）。
 
-2026-11-24（航空局から SWIM 空港詳細へのエラー多発の連絡を受けて）から:
-  METAR/SPECI・TAF ＝ AWC（aviationweather.gov）だけ。SWIM の空港詳細（f2appr/FLV806/LGV220）はこのポラーから一切呼ばない。
-  ATIS ＝ SWIM（f2atrq の1リクエストで全対応空港）。前回の問い合わせから atisMinSeconds（120秒未満にはしない）経った時だけ。
-  2026-12-21 から ATIS の問い合わせは毎時 01・03・31・33 分（JST）の枠の中だけ、1つの枠につき多くても1回。枠の外では問い合わせない。
-  枠の中でも swim ロックが他で使われていればその枠は見送る（待たない）。
-           エラーを返した空港は6時間問い合わせない（fetchers/swim/lib/swimGuard.js。auto_update と共通の状態ファイル）。
-           SWIM へは swim ロックの中だけで問い合わせる（15分ごとの auto_update と重ならない）。
+2026-12-22 01:12 JST 承認のスケジュール:
+  ATIS ＝ SWIM（f2atrq の1リクエストで全対応空港）。毎時 02・32 分（JST）の2回、1枠につき多くても1回（120秒ルール維持）。
+  METAR/METAR AUTO/SPECI・TAF ＝ 毎時 05・35 分（JST）の2回に SWIM 空港プロファイル → MetAir → AWC の優先順で取得し、
+                                  その間は AWC のみ約2分ごとにポーリングする。
+  SWIM への問い合わせはすべて swim ロックの中（待たずに見送る）で行い、fetchers/swim/lib/swimGuard.js の安全装置
+  （profileBreaker・空港ごとの6時間停止・ログイン遮断・サービス遮断・メンテ停止・26空港優先順）をすべて適用する。
 箱上の通常の Python + Node プロセス。モデルや LLM は呼ばない（Grok Bot の使用量も使わない）。
-pollSeconds ごとに AWC を取りに行き（今までどおり）、ATIS の枠の始まりにも起きて、ローカル JSON を書き、設定があれば Cloudflare KV へ上げる。
 対象は国内の全空港（pack の japan_all の RJ**/RO**。路線や既定空港では絞らない）。
-認証情報（SWIM / Cloudflare）は環境変数または 600 の env ファイルのみ。ログ・リポジトリ・JSON 本文に出さない。
+認証情報（SWIM / MetAir / Cloudflare）は環境変数または 600 の env ファイルのみ。ログ・リポジトリ・JSON 本文に出さない。
 """
 from __future__ import annotations
 
@@ -31,18 +29,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_pack  # noqa: E402
 import flightcat  # noqa: E402
+import metair_wx  # noqa: E402
 import swim_lock  # noqa: E402
 import swim_staging  # noqa: E402
 
 UTC = dt.timezone.utc
 JST = dt.timezone(dt.timedelta(hours=9))
-DEFAULT_ATIS_SLOT_MINUTES = (1, 3, 31, 33)
+DEFAULT_ATIS_SLOT_MINUTES = (2, 32)
+DEFAULT_WX_SLOT_MINUTES = (5, 35)
+SOURCE_RANK = {"SWIM": 3, "MetAir": 2, "AWC": 1, "OGIMET": 0}
 CFG_PATH = os.path.join(ROOT, "config", "wx_relay.json")
 SWIM_RUNNER = os.path.join(ROOT, "fetchers", "swim", "run.js")
 OUT_DEFAULT = os.environ.get("FB_WX_LIVE_FILE", "/workspace/fb-staging/wx-live.json")
 STAGING = os.environ.get("FB_WX_LIVE_SWIM_DIR", "/workspace/fb-staging/wx-live-swim")
 CURSOR_PATH = os.environ.get("FB_WX_LIVE_CURSOR", "/workspace/fb-staging/wx-live-cursor.json")
 KV_STATE_PATH = os.environ.get("FB_WX_LIVE_KV_STATE", "/workspace/fb-staging/wx-live-kv-state.json")
+TIMING_LOG_PATH = os.environ.get("FB_WX_LIVE_TIMING_LOG", "/workspace/fb-staging/wx-live-slot-timing.jsonl")
 LOCK = os.environ.get("FB_WX_LIVE_LOCK", "/tmp/flight-buddy-wx-live.lock")
 SCHEMA = "flight-buddy-wx-live/1"
 UA = "FlightBuddyWxLive/1.0 (+https://falchawk.github.io/flight-buddy/)"
@@ -107,17 +109,33 @@ def atis_min_seconds(cfg):
 
 
 def atis_slot_minutes(cfg):
-    """SWIM ATIS を問い合わせてよい毎時の分（JST）。既定は 01・03・31・33 分（2026-12-21 のご指示）。"""
+    """SWIM ATIS を問い合わせてよい毎時の分（JST）。既定は 02・32 分（2026-12-22 01:12 JST のご指示）。"""
     v = (cfg or {}).get("atisSlotMinutesJst")
     if v is None:
         return DEFAULT_ATIS_SLOT_MINUTES
     return tuple(sorted({int(x) for x in v if 0 <= int(x) <= 59}))
 
 
+def wx_slot_minutes(cfg):
+    """SWIM 空港プロファイル＋MetAir を問い合わせてよい毎時の分（JST）。既定は 05・35 分（2026-12-22 01:12 JST のご指示）。"""
+    v = (cfg or {}).get("wxSlotMinutesJst")
+    if v is None:
+        return DEFAULT_WX_SLOT_MINUTES
+    return tuple(sorted({int(x) for x in v if 0 <= int(x) <= 59}))
+
+
 def atis_slot(now, cfg=None):
-    """now が ATIS の枠の分（JST）の中なら、その枠の名前（例 '2026-12-21T22:01'）。枠の外なら None。"""
+    """now が ATIS の枠の分（JST）の中なら、その枠の名前（例 '2026-12-22T01:02'）。枠の外なら None。"""
     j = now.astimezone(JST)
     if j.minute in atis_slot_minutes(cfg):
+        return j.strftime("%Y-%m-%dT%H:%M")
+    return None
+
+
+def wx_slot(now, cfg=None):
+    """now が SWIM/MetAir METAR・TAF の枠の分（JST）の中なら、その枠の名前（例 '2026-12-22T01:05'）。枠の外なら None。"""
+    j = now.astimezone(JST)
+    if j.minute in wx_slot_minutes(cfg):
         return j.strftime("%Y-%m-%dT%H:%M")
     return None
 
@@ -137,6 +155,19 @@ def next_slot_start(now, cfg=None):
         if c.minute in mins:
             return c.astimezone(UTC)
     raise RuntimeError("ATIS の枠が見つからない")
+
+
+def next_any_slot_start(now, cfg=None):
+    """now より後で最初に来る ATIS または SWIM/MetAir 枠の始まり（UTC）。"""
+    j = now.astimezone(JST).replace(second=0, microsecond=0)
+    mins = sorted(set(atis_slot_minutes(cfg) or ()) | set(wx_slot_minutes(cfg) or ()))
+    if not mins:
+        mins = list(DEFAULT_ATIS_SLOT_MINUTES) + list(DEFAULT_WX_SLOT_MINUTES)
+    for i in range(1, 24 * 60 + 2):
+        c = j + dt.timedelta(minutes=i)
+        if c.minute in mins:
+            return c.astimezone(UTC)
+    raise RuntimeError("枠が見つからない")
 
 
 def swim_lock_busy():
@@ -327,32 +358,50 @@ def _read_swim_json(staging):
         return {}
 
 
-def run_swim(icaos, staging=STAGING, timeout=180, parts="atis", take_lock=True):
-    """SWIM ランナーを ATIS だけで呼ぶ（空港詳細＝プロファイルはこのポラーからは一切呼ばない。2026-11-24）。
+def run_swim(icaos, staging=STAGING, timeout=None, parts="atis", take_lock=True):
+    """SWIM ランナーを atis または profile の単一部品だけで呼ぶ（NOTAM・AIP 等は呼ばない）。
+    profile には環境変数 FB_SWIM_PROFILE_CALLER=wx_live を付け、swimGuard.js の安全装置をすべて通す。
     take_lock=False のときは呼び出し側が swim ロックを持つ。"""
     import subprocess
-    if parts != "atis":
-        raise ValueError("wx_live_poller は SWIM の ATIS 以外を呼ばない")
+    if parts not in ("atis", "profile"):
+        raise ValueError("wx_live_poller は SWIM の atis / profile 以外を呼ばない")
+    if timeout is None:
+        timeout = 240 if parts == "profile" else 180
     icaos = [i for i in (icaos or []) if i]
     if not icaos:
-        return {"ok": True, "reason": None, "atis": None, "line": "SWIM skip empty"}
+        return {"ok": True, "reason": None, "atis": None, "profile": None, "line": "SWIM skip empty"}
     os.makedirs(staging, exist_ok=True)
     if not os.path.exists(SWIM_RUNNER):
-        return {"ok": False, "reason": "no-runner", "atis": None}
+        return {"ok": False, "reason": "no-runner", "atis": None, "profile": None}
     if not (os.environ.get("SWIM_USER") and os.environ.get("SWIM_PASS")):
-        return {"ok": False, "reason": "no-creds", "atis": None}
+        return {"ok": False, "reason": "no-creds", "atis": None, "profile": None}
 
     def _run():
+        env = dict(os.environ)
+        if parts == "profile":
+            env["FB_SWIM_PROFILE_CALLER"] = "wx_live"
+        else:
+            env.pop("FB_SWIM_PROFILE_CALLER", None)
         r = subprocess.run(
-            ["node", SWIM_RUNNER, "--out", staging, "--airports", ",".join(icaos), "--parts", "atis"],
-            capture_output=True, text=True, timeout=timeout,
+            ["node", SWIM_RUNNER, "--out", staging, "--airports", ",".join(icaos), "--parts", parts],
+            capture_output=True, text=True, timeout=timeout, env=env,
         )
         line = next((ln for ln in reversed((r.stdout or "").strip().splitlines()) if ln.startswith("SWIM ")), "")
         # 本文や認証情報は出さない
         log(line or f"exit={r.returncode}")
         data = _read_swim_json(staging)
-        ok = r.returncode == 0 and line.startswith("SWIM OK") and " ok=atis" in line
-        return {"ok": ok, "reason": None if ok else (line or f"exit{r.returncode}"), "atis": data.get("atis"), "line": line}
+        ok_tokens = []
+        for tok in line.split():
+            if tok.startswith("ok="):
+                ok_tokens = [p for p in tok[3:].split("+") if p and p != "none"]
+        ok = r.returncode == 0 and line.startswith("SWIM OK") and parts in ok_tokens
+        return {
+            "ok": ok,
+            "reason": None if ok else (line or f"exit{r.returncode}"),
+            "atis": data.get("atis"),
+            "profile": data.get("profile"),
+            "line": line,
+        }
 
     try:
         if take_lock:
@@ -361,10 +410,24 @@ def run_swim(icaos, staging=STAGING, timeout=180, parts="atis", take_lock=True):
         return _run()
     except TimeoutError:
         log("SWIM ロック待ちタイムアウト")
-        return {"ok": False, "reason": "lock-timeout", "atis": None}
+        return {"ok": False, "reason": "lock-timeout", "atis": None, "profile": None}
     except subprocess.TimeoutExpired:
         log("SWIM タイムアウト")
-        return {"ok": False, "reason": "timeout", "atis": None}
+        return {"ok": False, "reason": "timeout", "atis": None, "profile": None}
+
+
+def fetch_metair(icaos):
+    """MetAir から国内空港の METAR/METAR AUTO/SPECI・TAF を取得する（失敗しても例外は外に出さない）。"""
+    icaos = [i for i in (icaos or []) if i]
+    if not icaos or os.environ.get("FB_NO_METAIR"):
+        return {"ok": False, "metarByIcao": {}, "tafByIcao": {}, "fetchedAt": iso(now_utc()), "reason": "disabled"}
+    try:
+        r = metair_wx.fetch(icaos)
+        r.setdefault("fetchedAt", iso(now_utc()))
+        return r
+    except Exception as e:  # noqa: BLE001
+        log("MetAir 取得失敗:", type(e).__name__)
+        return {"ok": False, "metarByIcao": {}, "tafByIcao": {}, "fetchedAt": iso(now_utc()), "reason": type(e).__name__}
 
 
 def atis_due(state, cfg, now=None):
@@ -374,26 +437,105 @@ def atis_due(state, cfg, now=None):
     return last is None or (now - last).total_seconds() >= atis_min_seconds(cfg)
 
 
-def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None):
-    """METAR/SPECI・TAF は AWC だけ、ATIS は SWIM（atis_part＝run.js が書いた swim.json の atis）。"""
+def _source_rank(src):
+    return SOURCE_RANK.get(src or "", 0)
+
+
+def _merge_metar_lists(primary, secondary):
+    """primary[0] を先頭にし、secondary のより古い報を3時間以内に揃えて履歴へ残す。"""
+    if not primary:
+        return list(secondary or [])
+    p0 = primary[0]
+    p_obs = p0.get("obsTime") or ""
+    seen = {(p_obs, p0.get("raw"))}
+    out = [p0]
+    for m in list(primary[1:]) + list(secondary or []):
+        k = (m.get("obsTime") or "", m.get("raw"))
+        if k in seen:
+            continue
+        if p_obs and m.get("obsTime") and m["obsTime"] > p_obs:
+            continue
+        seen.add(k)
+        out.append(m)
+    return swim_staging._trim_3h(out)
+
+
+def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None, profile_part=None, metair=None):
+    """METAR/METAR AUTO/SPECI・TAF は SWIM プロファイル → MetAir → AWC（パックと同じ優先順、観測が新しい AWC は採用）。
+    ATIS は SWIM（atis_part＝run.js が書いた swim.json の atis）。"""
     ref = ref or now_utc()
     if atis_list is None or prof_list is None:
         atis_list, prof_list = watched(cfg)
     awc_ap = (awc or {}).get("airports") or {}
     atis_part = atis_part or {}
     atis_by = atis_part.get("byIcao") or {}
+    profile_part = profile_part or {}
+    prof_by = profile_part.get("byIcao") or {}
+    ma_m = (metair or {}).get("metarByIcao") or {}
+    ma_t = (metair or {}).get("tafByIcao") or {}
     airports = {}
-    stats = {"metarAwc": 0, "tafAwc": 0, "atis": 0, "speci": 0}
+    stats = {"metarSwim": 0, "metarMetair": 0, "metarAwc": 0, "tafSwim": 0, "tafMetair": 0, "tafAwc": 0, "atis": 0, "speci": 0}
     for icao in prof_list:
         aw = awc_ap.get(icao) or {}
         metars = list(aw.get("metar") or [])
+        metar_src = "AWC" if metars else None
         taf = aw.get("taf") or None
+        taf_src = "AWC" if taf else None
+
+        # METAR ① SWIM 空港プロファイル（AWC の観測が厳密に新しい時だけ AWC）
+        p = prof_by.get(icao) or {}
+        sm = (p.get("metarText") or "").strip() or None
+        if sm and build_pack.is_real_report(sm):
+            sm_entry = metar_entry(sm, ref, "SWIM")
+            if sm_entry:
+                obs = sm_entry.get("obsTime")
+                awc_m0 = metars[0] if metars else None
+                if not (awc_m0 and awc_m0.get("obsTime") and obs and awc_m0["obsTime"] > obs):
+                    metars = _merge_metar_lists([sm_entry], [m for m in metars if not obs or (m.get("obsTime") or "") < obs])
+                    metar_src = "SWIM"
+
+        # METAR ② MetAir（SWIM で決まらなかった時だけ。AWC の観測が厳密に新しい時だけ AWC）
+        mm = (ma_m.get(icao) or "").strip() or None
+        if metar_src != "SWIM" and mm and build_pack.is_real_report(mm):
+            mm_entry = metar_entry(mm, ref, "MetAir")
+            if mm_entry:
+                obs = mm_entry.get("obsTime")
+                awc_m0 = metars[0] if metars else None
+                if not (awc_m0 and awc_m0.get("obsTime") and obs and awc_m0["obsTime"] > obs):
+                    metars = _merge_metar_lists([mm_entry], [m for m in metars if not obs or (m.get("obsTime") or "") < obs])
+                    metar_src = "MetAir"
+
+        # TAF ① SWIM 空港プロファイル（AWC の発表が厳密に新しい時だけ AWC）
+        st = (p.get("tafText") or "").strip() or None
+        if st and build_pack.is_real_report(st):
+            if not swim_staging._awc_taf_newer(taf, st):
+                taf = {"raw": st, "issueTime": taf_issue(st, ref), "validFrom": None, "validTo": None, "source": "SWIM"}
+                taf_src = "SWIM"
+
+        # TAF ② MetAir（SWIM で決まらなかった時だけ。AWC の発表が厳密に新しい時だけ AWC）
+        mt = (ma_t.get(icao) or "").strip() or None
+        if taf_src != "SWIM" and mt and build_pack.is_real_report(mt):
+            if not swim_staging._awc_taf_newer(taf, mt):
+                taf = {"raw": mt, "issueTime": taf_issue(mt, ref), "validFrom": None, "validTo": None, "source": "MetAir"}
+                taf_src = "MetAir"
+
         if metars:
-            stats["metarAwc"] += 1
+            if metar_src == "SWIM":
+                stats["metarSwim"] += 1
+            elif metar_src == "MetAir":
+                stats["metarMetair"] += 1
+            else:
+                stats["metarAwc"] += 1
             if metars[0].get("type") == "SPECI":
                 stats["speci"] += 1
         if taf:
-            stats["tafAwc"] += 1
+            if taf_src == "SWIM":
+                stats["tafSwim"] += 1
+            elif taf_src == "MetAir":
+                stats["tafMetair"] += 1
+            else:
+                stats["tafAwc"] += 1
+
         at = atis_by.get(icao) or {}
         atis = atis_src = atis_reason = atis_at = None
         if at.get("ok") and at.get("text"):
@@ -408,8 +550,8 @@ def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None)
             "metar": metars,
             "taf": taf,
             "atis": atis,
-            "metarSource": "AWC" if metars else None,
-            "tafSource": "AWC" if taf else None,
+            "metarSource": metar_src,
+            "tafSource": taf_src,
             "atisSource": atis_src,
             "atisReason": atis_reason,
             "atisFetchedAt": atis_at,
@@ -417,9 +559,14 @@ def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None)
     return {
         "schema": SCHEMA,
         "generatedAt": iso(ref),
-        "source": "METAR/SPECI・TAF：AWC（aviationweather.gov）／ATIS：SWIM（国交省）",
-        "fetchedAt": {"atis": atis_part.get("fetchedAt"), "awc": (awc or {}).get("fetchedAt")},
-        "swimOk": bool(atis_part.get("ok")),
+        "source": "METAR/METAR AUTO/SPECI・TAF：SWIM（国交省）→ MetAir → AWC（aviationweather.gov）／ATIS：SWIM（国交省）",
+        "fetchedAt": {
+            "atis": atis_part.get("fetchedAt"),
+            "profile": profile_part.get("fetchedAt"),
+            "metair": (metair or {}).get("fetchedAt"),
+            "awc": (awc or {}).get("fetchedAt"),
+        },
+        "swimOk": bool(atis_part.get("ok") or profile_part.get("ok")),
         "swimReason": None,
         "airports": airports,
         "stats": stats,
@@ -570,11 +717,68 @@ def mark_kv_written(state, payload, now=None):
     return st
 
 
-def merge_airports(prev, payload, awc_covered, atis_fresh):
-    """AWC が応答した空港だけ METAR/TAF を、今回 ATIS を取った時だけ ATIS を上書き。それ以外は前回を残す。"""
+def _pick_metar(old_ap, fresh_ap, now, awc_only=False):
+    """前回と今回の METAR を比較し、新しい観測を採用。同時刻なら SWIM > MetAir > AWC の優先順（2分ごとの AWC で SWIM/MetAir を潰さない）。"""
+    old_m = [m for m in (old_ap.get("metar") or [])
+             if not now or not m.get("obsTime") or (now - (parse_iso_utc(m.get("obsTime")) or now)).total_seconds() <= build_pack.CARRY_METAR_MAX_H * 3600]
+    o_src = old_ap.get("metarSource") or (old_m[0].get("source") if old_m else None)
+    new_m = list(fresh_ap.get("metar") or [])
+    if not new_m:
+        if awc_only and o_src in ("SWIM", "MetAir") and old_m:
+            return old_m, o_src
+        return [], None
+    if not old_m:
+        return new_m, fresh_ap.get("metarSource")
+    o0, n0 = old_m[0], new_m[0]
+    o_t, n_t = o0.get("obsTime") or "", n0.get("obsTime") or ""
+    n_src = fresh_ap.get("metarSource") or n0.get("source")
+    if n_t and o_t:
+        if n_t > o_t:
+            return _merge_metar_lists(new_m, old_m), n_src
+        if n_t < o_t:
+            return old_m, o_src
+        if _source_rank(n_src) >= _source_rank(o_src):
+            return _merge_metar_lists(new_m, old_m), n_src
+        return old_m, o_src
+    if n_t or (not o_t and _source_rank(n_src) >= _source_rank(o_src)):
+        return new_m, n_src
+    return old_m, o_src
+
+
+def _pick_taf(old_ap, fresh_ap, ref, awc_only=False):
+    """前回と今回の TAF を比較し、新しい発表を採用。同時刻なら SWIM > MetAir > AWC の優先順。"""
+    old_t = old_ap.get("taf")
+    o_src = old_ap.get("tafSource") or (old_t.get("source") if old_t else None)
+    new_t = fresh_ap.get("taf")
+    if not new_t:
+        if awc_only and o_src in ("SWIM", "MetAir") and old_t:
+            return old_t, o_src
+        return None, None
+    if not old_t:
+        return new_t, fresh_ap.get("tafSource")
+    n_src = fresh_ap.get("tafSource") or new_t.get("source")
+    o_iss = old_t.get("issueTime") or taf_issue(old_t.get("raw"), ref) or ""
+    n_iss = new_t.get("issueTime") or taf_issue(new_t.get("raw"), ref) or ""
+    if n_iss and o_iss:
+        if n_iss > o_iss:
+            return new_t, n_src
+        if n_iss < o_iss:
+            return old_t, o_src
+        if _source_rank(n_src) >= _source_rank(o_src):
+            return new_t, n_src
+        return old_t, o_src
+    if n_iss or (not o_iss and _source_rank(n_src) >= _source_rank(o_src)):
+        return new_t, n_src
+    return old_t, o_src
+
+
+def merge_airports(prev, payload, awc_covered, atis_fresh, profile_fresh=False, metair_fresh=False, now=None):
+    """前回と今回の空港データを統合。2分ごとの AWC で :05/:35 の SWIM/MetAir を上書きせず、より新しい報・上位ソースを残す。"""
+    now = now or parse_iso_utc((payload or {}).get("generatedAt")) or now_utc()
     prev_ap = (prev or {}).get("airports") or {}
     new_ap = (payload or {}).get("airports") or {}
     awc_covered = set(awc_covered or [])
+    wx_updated = bool(profile_fresh or metair_fresh)
     out = {}
     for icao, fresh in new_ap.items():
         old = prev_ap.get(icao)
@@ -582,9 +786,13 @@ def merge_airports(prev, payload, awc_covered, atis_fresh):
             out[icao] = fresh
             continue
         merged = dict(old)
-        if icao in awc_covered:
-            for k in ("metar", "taf", "metarSource", "tafSource"):
-                merged[k] = fresh.get(k)
+        if icao in awc_covered or wx_updated:
+            m_list, m_src = _pick_metar(old, fresh, now, awc_only=not wx_updated)
+            t_obj, t_src = _pick_taf(old, fresh, now, awc_only=not wx_updated)
+            merged["metar"] = m_list
+            merged["metarSource"] = m_src
+            merged["taf"] = t_obj
+            merged["tafSource"] = t_src
         if atis_fresh:
             for k in ("atis", "atisSource", "atisReason", "atisFetchedAt"):
                 merged[k] = fresh.get(k)
@@ -595,26 +803,74 @@ def merge_airports(prev, payload, awc_covered, atis_fresh):
     pf = (prev or {}).get("fetchedAt") or {}
     if not atis_fresh and pf.get("atis"):
         fetched["atis"] = pf.get("atis")
+    if not profile_fresh and pf.get("profile"):
+        fetched["profile"] = pf.get("profile")
+    if not metair_fresh and pf.get("metair"):
+        fetched["metair"] = pf.get("metair")
     if not awc_covered and pf.get("awc"):
         fetched["awc"] = pf.get("awc")
     payload["fetchedAt"] = fetched
     return payload
 
 
-def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis_override=None, awc_override=None,
-          cursor_path=CURSOR_PATH, kv_state_path=KV_STATE_PATH, now=None):
+def record_wx_slot_timing(slot, ref, profile_part, metair, awc, path=TIMING_LOG_PATH):
+    """:05/:35 枠で SWIM・MetAir・AWC に :00/:30 観測が間に合っていたかを計測用に記録する（認証情報は書かない）。"""
+    if not path or not slot:
+        return
+    try:
+        j = ref.astimezone(JST)
+        target_min = 0 if j.minute < 30 else 30
+        target_obs = iso(j.replace(minute=target_min, second=0, microsecond=0).astimezone(UTC))
+        swim_obs = {}
+        for icao, p in ((profile_part or {}).get("byIcao") or {}).items():
+            sm = (p or {}).get("metarText")
+            if sm and build_pack.is_real_report(sm):
+                swim_obs[icao] = swim_staging._metar_obs_iso(sm, ref)
+        metair_obs = {}
+        for icao, mm in ((metair or {}).get("metarByIcao") or {}).items():
+            if mm and build_pack.is_real_report(mm):
+                metair_obs[icao] = swim_staging._metar_obs_iso(mm, ref)
+        awc_obs = {}
+        for icao, aw in ((awc or {}).get("airports") or {}).items():
+            ms = (aw or {}).get("metar") or []
+            if ms:
+                awc_obs[icao] = ms[0].get("obsTime")
+        entry = {
+            "slot": slot,
+            "recordedAt": iso(ref),
+            "targetObs": target_obs,
+            "swimOk": bool((profile_part or {}).get("ok")),
+            "swimFetchedAt": (profile_part or {}).get("fetchedAt"),
+            "metairOk": bool((metair or {}).get("ok")),
+            "metairFetchedAt": (metair or {}).get("fetchedAt"),
+            "awcOk": bool((awc or {}).get("ok")),
+            "awcFetchedAt": (awc or {}).get("fetchedAt"),
+            "swimObs": swim_obs,
+            "metairObs": metair_obs,
+            "awcObs": awc_obs,
+        }
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+    except Exception as e:  # noqa: BLE001
+        log("計測ログ書き込み失敗:", type(e).__name__)
+
+
+def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip_metair=False,
+          atis_override=None, awc_override=None, profile_override=None, metair_override=None,
+          cursor_path=CURSOR_PATH, kv_state_path=KV_STATE_PATH, timing_log_path=TIMING_LOG_PATH, now=None):
     t0 = time.time()
     now = now or now_utc()
     atis_list, prof_list = watched(cfg)
     prev = read_json(out_path) if os.path.isfile(out_path) else {}
     state = read_json(cursor_path) if cursor_path and os.path.isfile(cursor_path) else {}
-    # ATIS（SWIM）：毎時 01・03・31・33 分（JST）の枠の中で、1つの枠につき多くても1回。
-    # 前回の問い合わせから 120 秒以上経った時だけ。空港ごとの6時間停止は run.js（lib/swimGuard.js）
+
+    # ① ATIS（SWIM）：毎時 02・32 分（JST）の枠の中で、1つの枠につき多くても1回（120秒ルール・swim_lock 非待機）
     atis_state = "skip(wait)"
     atis_part = None
     slot = atis_slot(now, cfg)
 
-    def mark_slot_done():
+    def mark_atis_slot_done():
         state["lastAtisSlot"] = slot
         if cursor_path:
             write_json(cursor_path, state)
@@ -624,28 +880,26 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis
     elif skip_swim:
         atis_state = "skip(flag)"
     elif slot is None:
-        atis_state = "skip(slot)"          # 枠の外では問い合わせない
+        atis_state = "skip(slot)"
     elif state.get("lastAtisSlot") == slot:
-        atis_state = "skip(slot-done)"     # この枠ではもう問い合わせた（または見送った）
+        atis_state = "skip(slot-done)"
     elif not atis_due(state, cfg, now):
-        # 120 秒ルール。120 秒たった時がまだ同じ枠の分の中なら、その枠の中で待つ。枠を越えるならこの枠は見送り
         last = parse_iso_utc(state.get("lastAtisRequestAt"))
         ready = last + dt.timedelta(seconds=atis_min_seconds(cfg)) if last else now
         if ready >= slot_end(now):
-            mark_slot_done()
+            mark_atis_slot_done()
         atis_state = "skip(wait)"
     elif swim_lock_busy():
-        mark_slot_done()                   # ロックが使われていれば待たず、この枠は見送る
+        mark_atis_slot_done()
         atis_state = "skip(lock)"
     else:
-        mark_slot_done()
-        state["lastAtisRequestAt"] = iso(now)      # 問い合わせ前に記録（失敗しても 120 秒は空ける）
+        mark_atis_slot_done()
+        state["lastAtisRequestAt"] = iso(now)
         if cursor_path:
             write_json(cursor_path, state)
         try:
-            # 待たずにロックを取る（取れなければこの枠は見送る）
             with swim_lock.hold(timeout_s=0):
-                res = run_swim(atis_list, take_lock=False)
+                res = run_swim(atis_list, parts="atis", take_lock=False)
         except TimeoutError:
             res = None
             atis_state = "skip(lock)"
@@ -657,7 +911,58 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis
     if atis_part is None:
         atis_part = _read_swim_json(STAGING).get("atis") if atis_override is None and not skip_swim else None
     atis_fresh = atis_state in ("ok", "override")
-    # METAR/SPECI・TAF：AWC だけ（SWIM の空港詳細は呼ばない）
+
+    # ② METAR/METAR AUTO/SPECI・TAF の :05/:35 枠（SWIM 空港プロファイル → MetAir → AWC）
+    prof_state = "skip(slot)"
+    profile_part = None
+    metair_state = "skip(slot)"
+    metair = None
+    w_slot = wx_slot(now, cfg)
+    wx_slot_ran = False
+
+    if profile_override is not None:
+        profile_part, prof_state = profile_override, "override"
+    if metair_override is not None:
+        metair, metair_state = metair_override, "override"
+
+    if w_slot is not None and state.get("lastWxSlot") != w_slot:
+        state["lastWxSlot"] = w_slot
+        if cursor_path:
+            write_json(cursor_path, state)
+        wx_slot_ran = True
+        if profile_override is None:
+            if skip_swim:
+                prof_state = "skip(flag)"
+            elif swim_lock_busy():
+                prof_state = "skip(lock)"
+            else:
+                try:
+                    with swim_lock.hold(timeout_s=0):
+                        pres = run_swim(prof_list, parts="profile", take_lock=False)
+                except TimeoutError:
+                    pres = None
+                    prof_state = "skip(lock)"
+                if pres is not None:
+                    profile_part = pres.get("profile")
+                    prof_state = "ok" if pres.get("ok") else "fail"
+                    if pres.get("reason") == "lock-timeout":
+                        prof_state = "skip(lock)"
+        if metair_override is None:
+            if skip_metair or os.environ.get("FB_NO_METAIR"):
+                metair_state = "skip(flag)"
+            else:
+                metair = fetch_metair(prof_list)
+                metair_state = "ok" if metair.get("ok") else f"fail({metair.get('reason') or 'err'})"
+    elif w_slot is not None and state.get("lastWxSlot") == w_slot:
+        if profile_override is None:
+            prof_state = "skip(slot-done)"
+        if metair_override is None:
+            metair_state = "skip(slot-done)"
+
+    profile_fresh = prof_state in ("ok", "override")
+    metair_fresh = metair_state in ("ok", "override")
+
+    # ③ AWC（約2分ごと、および :05/:35 の枠）
     if awc_override is not None:
         awc = awc_override
     elif skip_awc:
@@ -667,9 +972,20 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis
     covered = awc.get("covered")
     if covered is None:
         covered = list((awc.get("airports") or {}).keys())
-    payload, stats = build_payload(cfg, atis_part, awc, ref=now, atis_list=atis_list, prof_list=prof_list)
+
+    if wx_slot_ran and timing_log_path:
+        record_wx_slot_timing(w_slot, now, profile_part, metair, awc, path=timing_log_path)
+
+    payload, stats = build_payload(
+        cfg, atis_part, awc, ref=now, atis_list=atis_list, prof_list=prof_list,
+        profile_part=profile_part if profile_fresh else None,
+        metair=metair if metair_fresh else None,
+    )
     if prev.get("airports"):
-        payload = merge_airports(prev, payload, covered, atis_fresh=atis_fresh)
+        payload = merge_airports(
+            prev, payload, covered,
+            atis_fresh=atis_fresh, profile_fresh=profile_fresh, metair_fresh=metair_fresh, now=now,
+        )
     write_json(out_path, payload)
     kv = "skip(local)"
     kv_state = load_kv_write_state(kv_state_path) if kv_state_path else kv_state_for_day({})
@@ -687,13 +1003,17 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis
             write_json(kv_state_path, kv_state)
         writes_today = int(kv_state.get("writesToday") or 0)
     dt_s = time.time() - t0
+    metar_n = stats["metarSwim"] + stats["metarMetair"] + stats["metarAwc"]
+    taf_n = stats["tafSwim"] + stats["tafMetair"] + stats["tafAwc"]
     # 値に空白を入れない1行サマリー（途中で切れても読める）
-    print(f"WX-LIVE {'OK' if stats['metarAwc'] or stats['atis'] else 'FAIL'} "
-          f"airports={len(payload['airports'])} metarTaf=AWC awc={'ok' if awc.get('ok') else awc.get('error') or 'fail'} "
-          f"awcAirports={len(covered)} metar={stats['metarAwc']} taf={stats['tafAwc']} speci={stats['speci']} "
-          f"swimAtis={atis_state} atis={stats['atis']} lastAtisReq={state.get('lastAtisRequestAt')} swimProfile=none "
+    print(f"WX-LIVE {'OK' if metar_n or stats['atis'] else 'FAIL'} "
+          f"airports={len(payload['airports'])} awc={'ok' if awc.get('ok') else awc.get('error') or 'fail'} "
+          f"awcAirports={len(covered)} metar={metar_n}(swim:{stats['metarSwim']},metair:{stats['metarMetair']},awc:{stats['metarAwc']}) "
+          f"taf={taf_n}(swim:{stats['tafSwim']},metair:{stats['tafMetair']},awc:{stats['tafAwc']}) speci={stats['speci']} "
+          f"swimAtis={atis_state} atis={stats['atis']} lastAtisReq={state.get('lastAtisRequestAt')} "
+          f"swimProfile={prof_state} metair={metair_state} "
           f"kv={kv} writesToday={writes_today} t={dt_s:.0f}s", flush=True)
-    return 0 if (stats["metarAwc"] or stats["atis"] or payload.get("airports")) else 1
+    return 0 if (metar_n or stats["atis"] or payload.get("airports")) else 1
 
 
 def acquire_self_lock():
@@ -731,20 +1051,23 @@ def main(argv=None):
             t = now_utc()
             do_awc = next_awc is None or t >= next_awc
             slot = atis_slot(t, cfg)
+            w_slot = wx_slot(t, cfg)
             st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
             slot_pending = slot is not None and st.get("lastAtisSlot") != slot
-            if do_awc or slot_pending:
+            wx_pending = w_slot is not None and st.get("lastWxSlot") != w_slot
+            if do_awc or slot_pending or wx_pending:
                 try:
-                    cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc or not do_awc,
+                    cycle(cfg, args.out, local_only=args.local,
+                          skip_awc=args.skip_awc or (not do_awc and not wx_pending),
                           skip_swim=args.skip_swim)
                 except Exception as e:  # noqa: BLE001
                     log("周期失敗:", type(e).__name__)
                     print(f"WX-LIVE FAIL {type(e).__name__}", flush=True)
-                if do_awc:
+                if do_awc or wx_pending:
                     # AWC の間隔は今までどおり（周期の終わりから pollSeconds）
                     next_awc = now_utc() + dt.timedelta(seconds=max(60, interval))
             t = now_utc()
-            wake = [next_slot_start(t, cfg)]
+            wake = [next_any_slot_start(t, cfg)]
             if next_awc is not None:
                 wake.append(next_awc)
             slot = atis_slot(t, cfg)
