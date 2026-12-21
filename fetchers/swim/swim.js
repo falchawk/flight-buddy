@@ -494,6 +494,41 @@ function unavailableAirportProfileByIcao(icaos, reason) {
  * @param {string[]} icaoCodes 対象空港のICAOコード一覧（メイン空港）
  * @returns {Promise<{ok:boolean, byIcao:object, metarByIcao:object, tafByIcao:object, attempted:boolean}>}
  */
+// 空港プロファイル（空港詳細）に問い合わせる順番（2026-12-21 龍斗さんの決定。変えるのは順番だけで、対象・間隔・上限・停止の決まりは変えない）。
+//  ①優先の16空港（暦年の乗降客数の多い順）②残りの、数字のある空港（暦年の乗降客数の多い順）
+//  ③乗降客数 0 の3空港（ICAO 順）④空港管理状況調書に載っていない空港（ICAO 順）。①〜③に無い空港は④として扱う。
+//  龍斗さん 2026-12-21 21:14 JST カード回答：規模は「年間の乗降客数（国交省の空港管理状況調書）」「乗降客数の多い順で」
+//  21:18 JST「新千歳、仙台、新潟、羽田、成田、中部、茨城、松山、関空、伊丹、広島、福岡、北九州、山口宇部、那覇神戸はもし順位が低くても優先順位高くして」
+//  21:19 JST「16空港の中も乗降客数の多い順で」
+//  21:24 JST カード回答：「暦年で」「35空港は最後に ICAO 順で」「0人の3空港は数字のある空港の最後に ICAO 順で」
+//  数字の出典：空港管理状況調書（国土交通省航空局）「令和7年空港管理状況調書」の暦年（令和7年＝2025年1〜12月）の乗降客数（合計）
+//    https://www.mlit.go.jp/koku/content/002016480.xlsx （掲載ページ https://www.mlit.go.jp/koku/15_bf_000185.html ）
+// ①優先の16空港（コメントの数字＝暦年の乗降客数）
+const PROFILE_ORDER_PRIORITY = [
+  'RJTT',  /* 91542534 */, 'RJAA',  /* 41140408 */, 'RJBB',  /* 34062645 */, 'RJFF',  /* 28396908 */, 'RJCC',  /* 25849752 */, 'ROAH',  /* 23174996 */, 'RJOO',  /* 16175048 */, 'RJGG',  /* 11643095 */
+  'RJBE',  /* 4059867 */, 'RJSS',  /* 3969910 */, 'RJOM',  /* 3283785 */, 'RJOA',  /* 2933923 */, 'RJFR',  /* 1236950 */, 'RJSN',  /* 1143193 */, 'RJDC',  /* 886411 */, 'RJAH',  /* 828870 */
+];
+// ②残りの、数字のある空港
+const PROFILE_ORDER_BY_PASSENGERS = [
+  'RJFK',  /* 5820535 */, 'RJFT',  /* 3854269 */, 'RJFM',  /* 3354099 */, 'RJFU',  /* 3215977 */, 'ROIG',  /* 2871083 */, 'RJOT',  /* 2238459 */, 'ROMY',  /* 2023023 */, 'RJCH',  /* 2020921 */
+  'RJFO',  /* 1940837 */, 'RJOK',  /* 1634699 */, 'RJNK',  /* 1509415 */, 'RJOB',  /* 1470690 */, 'RJSA',  /* 1329031 */, 'RJSK',  /* 1290305 */, 'RJEC',  /* 1223151 */, 'RJOC',  /* 1137979 */
+  'RJOS',  /* 1116425 */, 'RJKA',  /* 876044 */, 'RJCM',  /* 843324 */, 'RJCK',  /* 788641 */, 'RJOH',  /* 735625 */, 'RJNS',  /* 734490 */, 'RJCB',  /* 694945 */, 'RJFS',  /* 628786 */
+  'RJCO',  /* 585892 */, 'RJOI',  /* 543964 */, 'RJSI',  /* 499766 */, 'RORS',  /* 493544 */, 'RJOR',  /* 417082 */, 'RJNT',  /* 382610 */, 'RJSM',  /* 375049 */, 'RJSY',  /* 374368 */
+  'RJSC',  /* 368401 */, 'RJSF',  /* 280420 */, 'RJAF',  /* 259841 */, 'RJBD',  /* 247604 */, 'RJDT',  /* 244795 */, 'RJCN',  /* 238339 */, 'ROKJ',  /* 218936 */, 'RJTH',  /* 214081 */
+  'RJFC',  /* 202028 */, 'RJSR',  /* 199618 */, 'RJKN',  /* 199574 */, 'RJCW',  /* 187273 */, 'RJFE',  /* 175098 */, 'RJOW',  /* 145458 */, 'RJNW',  /* 122729 */, 'ROYN',  /* 117340 */
+  'RJFG',  /* 113312 */, 'RJKB',  /* 112068 */, 'RJTF',  /* 102611 */, 'RORY',  /* 92980 */, 'RJKI',  /* 83466 */, 'RJNO',  /* 75915 */, 'RJEB',  /* 75566 */, 'RJER',  /* 60021 */
+  'RORT',  /* 51153 */, 'RJBT',  /* 39946 */, 'ROMD',  /* 38659 */, 'RJDB',  /* 30859 */, 'RJTQ',  /* 28408 */, 'RJTO',  /* 25606 */, 'RORK',  /* 20243 */, 'RJEO',  /* 15159 */
+  'RJNF',  /* 53 */
+];
+// ③乗降客数 0 の3空港
+const PROFILE_ORDER_ZERO = ['RJOY', 'RJSD', 'RJTI'];
+const PROFILE_ORDER_RANK = new Map([...PROFILE_ORDER_PRIORITY, ...PROFILE_ORDER_BY_PASSENGERS, ...PROFILE_ORDER_ZERO].map((c, i) => [c, i]));
+function orderProfileTargets(icaos) {
+  const ranked = icaos.filter((c) => PROFILE_ORDER_RANK.has(c)).sort((a, b) => PROFILE_ORDER_RANK.get(a) - PROFILE_ORDER_RANK.get(b));
+  const rest = icaos.filter((c) => !PROFILE_ORDER_RANK.has(c)).sort();
+  return [...ranked, ...rest];
+}
+
 async function fetchAirportProfilesFromSwim(icaoCodes) {
   const requestedIcaos = Array.isArray(icaoCodes) ? [...new Set(icaoCodes.filter(Boolean))] : [];
 
@@ -527,7 +562,8 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
   const gapMs = envGap !== undefined && envGap !== '' && Number(envGap) >= 0 ? Number(envGap) : PROFILE_GAP_MS;
   const maxErrors = Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) > 0 ? Number(process.env.FB_SWIM_PROFILE_MAX_ERRORS) : PROFILE_MAX_ERRORS;
   const t0 = Date.now();
-  for (const icao of requestedIcaos) {
+  const profileOrder = orderProfileTargets(requestedIcaos);   // 問い合わせる順番だけを並べ替える（上の PROFILE_ORDER_*）
+  for (const icao of profileOrder) {
     if (stats.tripped) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は問い合わせを止めています。', notQueried: true }; stats.notQueried++; continue; }
     if (Date.now() - t0 > PROFILE_BUDGET_MS) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は時間内に取り切れませんでした。', notQueried: true }; stats.notQueried++; continue; }
     if (stats.requested > 0 && gapMs > 0) await new Promise((r) => setTimeout(r, gapMs));
@@ -794,4 +830,4 @@ function buildSwimFallback(label) {
 }
 
 // Flight Buddy: 部品ごとに取得間隔を変えるため（fetchers/swim/run.js）、内部関数も公開する（中身は wx-brief main のまま）。
-module.exports = { fetchSwimDocuments, fetchSwimAtisAndProfile, buildSwimFallback, fetchNotamFromSwim, fetchNotamArea, fetchAirportProfilesFromSwim, fetchSwimAtisPart, ATIS_SUPPORTED_ICAO };
+module.exports = { orderProfileTargets, fetchSwimDocuments, fetchSwimAtisAndProfile, buildSwimFallback, fetchNotamFromSwim, fetchNotamArea, fetchAirportProfilesFromSwim, fetchSwimAtisPart, ATIS_SUPPORTED_ICAO };
