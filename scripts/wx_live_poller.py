@@ -4,10 +4,12 @@
 2026-11-24（航空局から SWIM 空港詳細へのエラー多発の連絡を受けて）から:
   METAR/SPECI・TAF ＝ AWC（aviationweather.gov）だけ。SWIM の空港詳細（f2appr/FLV806/LGV220）はこのポラーから一切呼ばない。
   ATIS ＝ SWIM（f2atrq の1リクエストで全対応空港）。前回の問い合わせから atisMinSeconds（120秒未満にはしない）経った時だけ。
+  2026-12-21 から ATIS の問い合わせは毎時 01・03・31・33 分（JST）の枠の中だけ、1つの枠につき多くても1回。枠の外では問い合わせない。
+  枠の中でも swim ロックが他で使われていればその枠は見送る（待たない）。
            エラーを返した空港は6時間問い合わせない（fetchers/swim/lib/swimGuard.js。auto_update と共通の状態ファイル）。
            SWIM へは swim ロックの中だけで問い合わせる（15分ごとの auto_update と重ならない）。
 箱上の通常の Python + Node プロセス。モデルや LLM は呼ばない（Grok Bot の使用量も使わない）。
-pollSeconds ごとに走らせ、ローカル JSON を書き、設定があれば Cloudflare KV へ上げる。
+pollSeconds ごとに AWC を取りに行き（今までどおり）、ATIS の枠の始まりにも起きて、ローカル JSON を書き、設定があれば Cloudflare KV へ上げる。
 対象は国内の全空港（pack の japan_all の RJ**/RO**。路線や既定空港では絞らない）。
 認証情報（SWIM / Cloudflare）は環境変数または 600 の env ファイルのみ。ログ・リポジトリ・JSON 本文に出さない。
 """
@@ -33,6 +35,8 @@ import swim_lock  # noqa: E402
 import swim_staging  # noqa: E402
 
 UTC = dt.timezone.utc
+JST = dt.timezone(dt.timedelta(hours=9))
+DEFAULT_ATIS_SLOT_MINUTES = (1, 3, 31, 33)
 CFG_PATH = os.path.join(ROOT, "config", "wx_relay.json")
 SWIM_RUNNER = os.path.join(ROOT, "fetchers", "swim", "run.js")
 OUT_DEFAULT = os.environ.get("FB_WX_LIVE_FILE", "/workspace/fb-staging/wx-live.json")
@@ -100,6 +104,56 @@ def atis_min_seconds(cfg):
     v = (cfg or {}).get("atisMinSeconds")
     return max(120, int(v if v is not None else 120))
 
+
+
+def atis_slot_minutes(cfg):
+    """SWIM ATIS を問い合わせてよい毎時の分（JST）。既定は 01・03・31・33 分（2026-12-21 のご指示）。"""
+    v = (cfg or {}).get("atisSlotMinutesJst")
+    if v is None:
+        return DEFAULT_ATIS_SLOT_MINUTES
+    return tuple(sorted({int(x) for x in v if 0 <= int(x) <= 59}))
+
+
+def atis_slot(now, cfg=None):
+    """now が ATIS の枠の分（JST）の中なら、その枠の名前（例 '2026-12-21T22:01'）。枠の外なら None。"""
+    j = now.astimezone(JST)
+    if j.minute in atis_slot_minutes(cfg):
+        return j.strftime("%Y-%m-%dT%H:%M")
+    return None
+
+
+def slot_end(now):
+    """now が入っている分（JST）の終わり。"""
+    j = now.astimezone(JST)
+    return (j.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)).astimezone(UTC)
+
+
+def next_slot_start(now, cfg=None):
+    """now より後で最初に来る ATIS の枠の始まり（UTC）。"""
+    j = now.astimezone(JST).replace(second=0, microsecond=0)
+    mins = atis_slot_minutes(cfg) or DEFAULT_ATIS_SLOT_MINUTES
+    for i in range(1, 24 * 60 + 2):
+        c = j + dt.timedelta(minutes=i)
+        if c.minute in mins:
+            return c.astimezone(UTC)
+    raise RuntimeError("ATIS の枠が見つからない")
+
+
+def swim_lock_busy():
+    """swim ロックを他の処理（15分ごとの auto_update など）が持っているか。待たずに調べ、すぐ離す。"""
+    try:
+        f = open(swim_lock.LOCK, "a")
+    except OSError:
+        return False
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    else:
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+    finally:
+        f.close()
 
 
 def kv_min_write_seconds(cfg):
@@ -554,20 +608,52 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, atis
     atis_list, prof_list = watched(cfg)
     prev = read_json(out_path) if os.path.isfile(out_path) else {}
     state = read_json(cursor_path) if cursor_path and os.path.isfile(cursor_path) else {}
-    # ATIS（SWIM）：前回の問い合わせから 120 秒以上経った時だけ。空港ごとの6時間停止は run.js（lib/swimGuard.js）
+    # ATIS（SWIM）：毎時 01・03・31・33 分（JST）の枠の中で、1つの枠につき多くても1回。
+    # 前回の問い合わせから 120 秒以上経った時だけ。空港ごとの6時間停止は run.js（lib/swimGuard.js）
     atis_state = "skip(wait)"
     atis_part = None
+    slot = atis_slot(now, cfg)
+
+    def mark_slot_done():
+        state["lastAtisSlot"] = slot
+        if cursor_path:
+            write_json(cursor_path, state)
+
     if atis_override is not None:
         atis_part, atis_state = atis_override, "override"
     elif skip_swim:
         atis_state = "skip(flag)"
-    elif atis_due(state, cfg, now):
+    elif slot is None:
+        atis_state = "skip(slot)"          # 枠の外では問い合わせない
+    elif state.get("lastAtisSlot") == slot:
+        atis_state = "skip(slot-done)"     # この枠ではもう問い合わせた（または見送った）
+    elif not atis_due(state, cfg, now):
+        # 120 秒ルール。120 秒たった時がまだ同じ枠の分の中なら、その枠の中で待つ。枠を越えるならこの枠は見送り
+        last = parse_iso_utc(state.get("lastAtisRequestAt"))
+        ready = last + dt.timedelta(seconds=atis_min_seconds(cfg)) if last else now
+        if ready >= slot_end(now):
+            mark_slot_done()
+        atis_state = "skip(wait)"
+    elif swim_lock_busy():
+        mark_slot_done()                   # ロックが使われていれば待たず、この枠は見送る
+        atis_state = "skip(lock)"
+    else:
+        mark_slot_done()
         state["lastAtisRequestAt"] = iso(now)      # 問い合わせ前に記録（失敗しても 120 秒は空ける）
         if cursor_path:
             write_json(cursor_path, state)
-        res = run_swim(atis_list)
-        atis_part = res.get("atis")
-        atis_state = "ok" if res.get("ok") else "fail"
+        try:
+            # 待たずにロックを取る（取れなければこの枠は見送る）
+            with swim_lock.hold(timeout_s=0):
+                res = run_swim(atis_list, take_lock=False)
+        except TimeoutError:
+            res = None
+            atis_state = "skip(lock)"
+        if res is not None:
+            atis_part = res.get("atis")
+            atis_state = "ok" if res.get("ok") else "fail"
+            if res.get("reason") == "lock-timeout":
+                atis_state = "skip(lock)"
     if atis_part is None:
         atis_part = _read_swim_json(STAGING).get("atis") if atis_override is None and not skip_swim else None
     atis_fresh = atis_state in ("ok", "override")
@@ -640,13 +726,38 @@ def main(argv=None):
     try:
         if args.once:
             return cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc, skip_swim=args.skip_swim)
+        next_awc = None   # すぐ1回目
         while True:
-            try:
-                cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc, skip_swim=args.skip_swim)
-            except Exception as e:  # noqa: BLE001
-                log("周期失敗:", type(e).__name__)
-                print(f"WX-LIVE FAIL {type(e).__name__}", flush=True)
-            time.sleep(max(60, interval))
+            t = now_utc()
+            do_awc = next_awc is None or t >= next_awc
+            slot = atis_slot(t, cfg)
+            st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+            slot_pending = slot is not None and st.get("lastAtisSlot") != slot
+            if do_awc or slot_pending:
+                try:
+                    cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc or not do_awc,
+                          skip_swim=args.skip_swim)
+                except Exception as e:  # noqa: BLE001
+                    log("周期失敗:", type(e).__name__)
+                    print(f"WX-LIVE FAIL {type(e).__name__}", flush=True)
+                if do_awc:
+                    # AWC の間隔は今までどおり（周期の終わりから pollSeconds）
+                    next_awc = now_utc() + dt.timedelta(seconds=max(60, interval))
+            t = now_utc()
+            wake = [next_slot_start(t, cfg)]
+            if next_awc is not None:
+                wake.append(next_awc)
+            slot = atis_slot(t, cfg)
+            if slot is not None:
+                st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+                if st.get("lastAtisSlot") != slot:
+                    # 枠の中で 120 秒待ちのときだけ、120 秒たった時に同じ枠の中でもう一度見る
+                    last = parse_iso_utc(st.get("lastAtisRequestAt"))
+                    if last is not None:
+                        ready = last + dt.timedelta(seconds=atis_min_seconds(cfg))
+                        if t < ready < slot_end(t):
+                            wake.append(ready)
+            time.sleep(max(1.0, min((w - t).total_seconds() for w in wake)))
     finally:
         try:
             fcntl.flock(lockf, fcntl.LOCK_UN)

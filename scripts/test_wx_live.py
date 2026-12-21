@@ -86,11 +86,13 @@ class TestAtisIntervalAndCycle(unittest.TestCase):
             cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT", "RJDC"]}
             with tempfile.TemporaryDirectory() as td:
                 out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
-                t0 = dt.datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
+                # 2026-12-21 から ATIS は毎時 01・03・31・33 分（JST）の枠の中だけ。19:01 JST = 10:01 UTC
+                base = dt.datetime(2026, 11, 24, 10, 1, tzinfo=UTC)
                 for sec in (0, 60, 119, 120, 200, 240):
-                    w.cycle(cfg, out, local_only=True, cursor_path=cur, kv_state_path=None, now=t0 + dt.timedelta(seconds=sec))
+                    w.cycle(cfg, out, local_only=True, cursor_path=cur, kv_state_path=None, now=base + dt.timedelta(seconds=sec))
+                # 0s=19:01（枠）, 60s=19:02（枠外）, 119s=19:02（枠外）, 120s=19:03（枠）, 200s=19:04（枠外）, 240s=19:05（枠外）
                 swim_calls = [c for c in calls if c[0] == "swim"]
-                self.assertEqual(len(swim_calls), 3)   # 0s, 120s, 240s
+                self.assertEqual(len(swim_calls), 2)   # 19:01 と 19:03
                 self.assertTrue(all(c[2] == "atis" for c in swim_calls))
                 self.assertEqual(len([c for c in calls if c[0] == "awc"]), 6)
                 d = json.loads(Path(out).read_text())
@@ -264,6 +266,147 @@ class TestKvWriteGate(unittest.TestCase):
             self.assertEqual(rolled["utcDay"], "2026-11-25")
             self.assertEqual(rolled["writesToday"], 0)
             self.assertEqual(rolled["lastWrittenHash"], loaded["lastWrittenHash"])
+
+
+class TestAtisSlots(unittest.TestCase):
+    """2026-12-21 21:53 JST「120秒は守って、毎時 01,03,31,33 の4回で再開して」"""
+    JST = dt.timezone(dt.timedelta(hours=9))
+
+    def jst(self, h, m, sec=0):
+        return dt.datetime(2026, 12, 21, h, m, sec, tzinfo=self.JST).astimezone(UTC)
+
+    def run_cycle(self, cfg, out, cur, now, calls):
+        w.cycle(cfg, out, local_only=True, cursor_path=cur, kv_state_path=None, now=now)
+
+    def test_slot_minutes(self):
+        cfg = w.load_cfg()
+        self.assertEqual(tuple(cfg["atisSlotMinutesJst"]), (1, 3, 31, 33))
+        for m in range(60):
+            got = w.atis_slot(self.jst(22, m, 30), cfg)
+            if m in (1, 3, 31, 33):
+                self.assertEqual(got, f"2026-12-21T22:{m:02d}")
+            else:
+                self.assertIsNone(got)
+        # UTC で見ても JST の分で判定する（13:01 UTC = 22:01 JST）
+        self.assertEqual(w.atis_slot(dt.datetime(2026, 12, 21, 13, 1, tzinfo=UTC), cfg), "2026-12-21T22:01")
+        self.assertIsNone(w.atis_slot(dt.datetime(2026, 12, 21, 22, 2, tzinfo=UTC), cfg))  # 07:02 JST は枠の外
+
+    def test_next_slot_start(self):
+        cfg = {}
+        self.assertEqual(w.next_slot_start(self.jst(22, 0, 10), cfg), self.jst(22, 1))
+        self.assertEqual(w.next_slot_start(self.jst(22, 1, 10), cfg), self.jst(22, 3))
+        self.assertEqual(w.next_slot_start(self.jst(22, 3, 0), cfg), self.jst(22, 31))
+        self.assertEqual(w.next_slot_start(self.jst(22, 33, 59), cfg), self.jst(23, 1))
+        self.assertEqual(w.next_slot_start(self.jst(23, 40), cfg), self.jst(0, 1) + dt.timedelta(days=1))
+
+    def _patched(self):
+        calls = []
+        orig = (w.run_swim, w.fetch_awc, w.swim_lock_busy)
+        w.run_swim = lambda icaos, **k: calls.append("swim") or {"ok": True, "atis": json.loads(FIXTURE.read_text())["atis"]}
+        w.fetch_awc = lambda icaos, hours=12: {"fetchedAt": "x", "airports": {"RJTT": AWC_TT}, "ok": True, "error": None, "covered": list(icaos)}
+        w.swim_lock_busy = lambda: False
+        return calls, orig
+
+    def _restore(self, orig):
+        w.run_swim, w.fetch_awc, w.swim_lock_busy = orig
+
+    def test_four_slots_per_hour_once_each(self):
+        calls, orig = self._patched()
+        try:
+            cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
+            with tempfile.TemporaryDirectory() as td:
+                out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
+                # 21:50 から 23:00 まで 20 秒ごとに周期を回す
+                t = self.jst(21, 50)
+                hits = []
+                while t < self.jst(23, 0):
+                    before = len(calls)
+                    self.run_cycle(cfg, out, cur, t, calls)
+                    if len(calls) > before:
+                        hits.append(t.astimezone(self.JST).strftime("%H:%M:%S"))
+                    t += dt.timedelta(seconds=20)
+                self.assertEqual(hits, ["22:01:00", "22:03:00", "22:31:00", "22:33:00"])
+        finally:
+            self._restore(orig)
+
+    def test_late_first_slot_keeps_120s_and_skips_second_if_impossible(self):
+        calls, orig = self._patched()
+        try:
+            cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
+            with tempfile.TemporaryDirectory() as td:
+                out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
+                self.run_cycle(cfg, out, cur, self.jst(22, 1, 50), calls)   # 枠の途中
+                self.assertEqual(len(calls), 1)
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 0), calls)    # 70 秒しか経っていない
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 49), calls)   # 119 秒
+                self.assertEqual(len(calls), 1)
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 50), calls)   # 120 秒、まだ :03 の中
+                self.assertEqual(len(calls), 2)
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 55), calls)   # 同じ枠では2回目なし
+                self.assertEqual(len(calls), 2)
+        finally:
+            self._restore(orig)
+
+    def test_gap_crossing_slot_end_skips_slot_without_later_retry(self):
+        calls, orig = self._patched()
+        try:
+            cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
+            with tempfile.TemporaryDirectory() as td:
+                out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
+                Path(cur).write_text(json.dumps({"lastAtisRequestAt": w.iso(self.jst(22, 2, 30))}))
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 5), calls)    # 120 秒たつのは 22:04:30 で枠の外
+                self.assertEqual(len(calls), 0)
+                self.assertEqual(json.loads(Path(cur).read_text()).get("lastAtisSlot"), "2026-12-21T22:03")
+                self.run_cycle(cfg, out, cur, self.jst(22, 4, 40), calls)   # 枠の外では取り返さない
+                self.assertEqual(len(calls), 0)
+        finally:
+            self._restore(orig)
+
+    def test_lock_busy_skips_slot_and_does_not_retry_in_slot(self):
+        calls, orig = self._patched()
+        try:
+            cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
+            with tempfile.TemporaryDirectory() as td:
+                out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
+                w.swim_lock_busy = lambda: True
+                self.run_cycle(cfg, out, cur, self.jst(22, 31, 0), calls)
+                self.assertEqual(len(calls), 0)
+                w.swim_lock_busy = lambda: False
+                self.run_cycle(cfg, out, cur, self.jst(22, 31, 30), calls)  # 同じ枠では見直さない
+                self.assertEqual(len(calls), 0)
+                self.run_cycle(cfg, out, cur, self.jst(22, 33, 0), calls)   # 次の枠は普通に問い合わせる
+                self.assertEqual(len(calls), 1)
+                st = json.loads(Path(cur).read_text())
+                self.assertEqual(st.get("lastAtisRequestAt"), w.iso(self.jst(22, 33, 0)))
+        finally:
+            self._restore(orig)
+
+    def test_outside_slots_never_calls_swim(self):
+        calls, orig = self._patched()
+        try:
+            cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
+            with tempfile.TemporaryDirectory() as td:
+                out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
+                for m in (0, 2, 4, 30, 32, 34, 59):
+                    self.run_cycle(cfg, out, cur, self.jst(22, m, 5), calls)
+                self.assertEqual(calls, [])
+        finally:
+            self._restore(orig)
+
+    def test_swim_lock_busy_detects_held_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as td:
+            lock = os.path.join(td, "swim.lock")
+            orig = w.swim_lock.LOCK
+            w.swim_lock.LOCK = lock
+            try:
+                self.assertFalse(w.swim_lock_busy())
+                with open(lock, "w") as f:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self.assertTrue(w.swim_lock_busy())
+                self.assertFalse(w.swim_lock_busy())
+            finally:
+                w.swim_lock.LOCK = orig
 
 
 if __name__ == "__main__":
