@@ -266,6 +266,12 @@ def main():
         print("[alt-trend]", alt_trend.ensure_running(), flush=True)
     except Exception as e:  # noqa: BLE001
         print("[alt-trend] 起動確認に失敗:", e, flush=True)
+    # LIVE 中継ポラー（ATIS・METAR/TAF）が動いていなければ起動（ボックス再起動後の自動再開。失敗してもパック作成は続ける）
+    try:
+        import wx_live_ensure  # noqa: E402
+        print("[wx-live]", wx_live_ensure.ensure_running(), flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("[wx-live] 起動確認に失敗:", type(e).__name__, flush=True)
     lockf = open(LOCK, "w")
     try:
         fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
