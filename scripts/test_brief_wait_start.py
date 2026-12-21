@@ -244,6 +244,36 @@ class WaitTests(Base):
         self.assertEqual(rc2, 10, out2)
         self.assertIn("SKIP claimed", out2)
 
+    def test_retry_next_check_if_not_published(self):
+        # GO のあと公開（記録）されなければ、約15分後の次の回は GO を出し直す
+        self.old_tafs()
+        self.tafs_23z(TAF24)
+        rc1, out1 = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        rc2, out2 = self.wait_start("2026-12-22 08:20:00", "--no-wait")
+        self.assertEqual(rc1, 0, out1)
+        self.assertEqual(rc2, 0, out2)
+
+    def test_no_retry_if_published(self):
+        self.old_tafs()
+        self.tafs_23z(TAF24)
+        rc1, out1 = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        self.wj(self.state, dict(json.load(open(self.state)), lastAutoAt="2026-12-22T08:25:00+09:00"))
+        rc2, out2 = self.wait_start("2026-12-22 08:32:00", "--no-wait")
+        self.assertEqual(rc1, 0, out1)
+        self.assertEqual(rc2, 10, out2)
+        self.assertIn("SKIP auto-done", out2)
+
+    def test_taf_before_0745_not_counted(self):
+        self.old_tafs()
+        for a in TAF24:
+            self.pack_ap(a, f"TAF {a} 212240Z 2121/2224 36008KT 9999 FEW020", "2026-12-21T22:40:00.000Z")   # 07:40 JST
+        rc, out = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        self.assertEqual(rc, 10, out)
+        for a in TAF24:
+            self.pack_ap(a, f"TAF {a} 212245Z 2121/2224 36008KT 9999 FEW020", "2026-12-21T22:45:00.000Z")   # 07:45 JST
+        rc, out = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        self.assertEqual(rc, 0, out)
+
 
 class SkipTests(Base):
     def test_manual_after_0300(self):

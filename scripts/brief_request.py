@@ -18,7 +18,7 @@
                               そろわなくても 08:30 JST になれば届いた分で成立。
                            A・B の早く成立した方で書き始める。成立してもパック更新が動いていれば終わるまで待つ。
                            書き始めが遠いときはすぐ NOT-YET。近いとき（A の枠の15分前以降、または 07:47 以降）は30秒ごとに確かめ、最大22分待つ。
-                           GO（終了コード 0）を出したら brief_state.json に autoGoAt を書き、publish/record で記録されるまで（最大60分）ほかの回は SKIP claimed。
+                           GO（終了コード 0）を出したら brief_state.json に autoGoAt を書き、14分の間ほかの回は SKIP claimed。公開されなければ次のルーティン回（約15分後）が GO を出し直す。
                            今日 03:00 JST 以降に手動があるか、今日すでに自動を作っていれば SKIP（10）。
   wx-merged [--icao ...] [--text]
                            空港ごとに、最新パックと /workspace/fb-staging/wx-live.json のうち発出時刻が新しい METAR/SPECI・TAF・ATIS を出す
@@ -384,7 +384,7 @@ TAF_WINDOW_FROM = (7, 47)  # B の待ち受けは 08:00 の前のルーティン
 NEAR_MIN = 15              # A の枠の 15 分前からの回は待ち受ける
 MAX_WAIT_MIN = 22          # 1回のルーティンが待つ上限
 POLL_S = 30
-CLAIM_MIN = 60             # GO を出したあと、記録（publish/record）が無い間ほかの回を止める時間
+CLAIM_MIN = 14             # GO を出したあと、ほかの回を止める時間（分）。次のルーティン回（約15分後）は GO を出し直せる（途中で失敗したら15分後にやり直す）
 SLOT_GIVEUP_MIN = 15       # 枠の更新の記録が無いまま次の枠の時刻になっても更新が動いていなければ、その枠は終わったものとして扱う
 SOURCE_RANK = {"SWIM": 3, "MetAir": 2, "AWC": 1, "OGIMET": 0}
 
@@ -644,9 +644,9 @@ def slot_finished(slot, t):
 
 # ---- 条件 B（8時のTAF）
 def taf_cycle_start(t):
-    """今日の 08:00 JST（＝23Z）の TAF の発表時刻の下限。23:00Z より少し早い発表も拾うよう 22:30Z から。"""
+    """今日の 08:00 JST（＝23Z）の TAF とみなす発表時刻の下限＝07:45 JST（龍斗さん 2026-12-22 02:20 JST「7:45以降」）。"""
     j = t.astimezone(JST)
-    return j.replace(hour=8, minute=0, second=0, microsecond=0) - dt.timedelta(minutes=30)
+    return j.replace(hour=7, minute=45, second=0, microsecond=0)
 
 
 def taf_status(t):
@@ -673,7 +673,7 @@ def skip_reason(t):
     claim = parse(st.get("autoGoAt"))
     if claim and claim >= midnight and claim <= j and (j - claim).total_seconds() < CLAIM_MIN * 60 \
             and not (la and la >= claim) and not (lm and lm >= claim):
-        return f"SKIP claimed autoGoAt={jst(claim)}（先の回が GO を出して作成中。{CLAIM_MIN}分たっても記録が無ければ解除）"
+        return f"SKIP claimed autoGoAt={jst(claim)}（先の回が GO を出して作成中。{CLAIM_MIN}分たてば解除し、公開されていなければ次の回がやり直す）"
     return None
 
 

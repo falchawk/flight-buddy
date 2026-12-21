@@ -180,12 +180,16 @@ python3 -m http.server 8000   # → http://localhost:8000/
   告示が出たら `js/vmc-designated.js` の `strict` に ICAO を足すだけで、地図・バッジ・IFR 赤・パック分類（scripts/flightcat.py が同じファイルを読む）・凡例が切り替わる。
 
 ## BRIEF の作り方（自動／手動）
-- 自動：15分ごとの更新が毎回 `python3 scripts/brief_request.py should-run-auto` を呼び、終了コード 0 なら本文を書いて `publish --kind auto`（10 は SKIP）。
-  - 狙い時刻 ＝ 今日の最初の運航便（FLT）の STD − 3 時間（JST）。例：SFJ72 が 07:00 発なら 04:00。
-  - 今日の便が無い日、狙い時刻が 08:30 より遅い日（午後便）、今日の `duty_default.json` が無い日は 08:30。
-  - 現在が「狙い時刻 − 13 分」以降で、今日まだ自動を作っていなければ作る（04:00 狙いなら 03:47 の回）。
+- 自動：15分ごとのルーティン（:02/:17/:32/:47）が毎回 `python3 scripts/brief_request.py wait-start` を呼び、`GO`（終了コード 0）なら本文を書いて `publish --kind auto`（`NOT-YET`・`SKIP` は終了コード 10 で書かない）。書き始めは次の2つの条件のうち早く満たされた方。
+  - 乗務便がある日：その日の最初の運航便（FLT）の STD の 2 時間 30 分前にアプリで見られるようにする。書き始めは、「見たい時刻（初便 STD − 2 時間 30 分）− 45 分」以前で最も近い :00/:15/:30/:45 のパック更新が終わった後。例：SFJ72 が 07:00 発なら見たい時刻は 04:30、03:45 の更新の後に書き始める（07:10 発でも 03:45）。
+  - 8時のTAF：優先26空港から RJDC（山口宇部）・RJBE（神戸）を除いた24空港すべてに、07:45 JST 以降に発表された今日のTAF（23Z＝08:00 JST 発表）がそろったら書き始める。TAF はパックと LIVE（`/workspace/fb-staging/wx-live.json`）の両方で確かめる。そろわない空港がある日は、08:30 になったらそこまでに届いた分で書く。乗務便が無い日はこの条件だけ。
+  - 今日の `duty_default.json` が無い、または今日の分でない日は、8時のTAFの条件だけで判定する。
+  - 書き始めの条件を満たしても、パック更新が動いていれば、その更新が終わってから `GO` を返す。
+  - 書き始めが遠いときはすぐ `NOT-YET`。近いとき（待つ更新の15分前以降、または 07:47 以降）は30秒ごとに確かめ、最大22分待つ。
+  - `GO` を出した回から14分の間は、ほかの回は `SKIP claimed`。公開できずに失敗したら、次のルーティン回（約15分後）が `GO` を出し直す。
   - 今日 03:00 JST 以降に手動（`publish --kind manual`）があれば作らない。今日すでに自動を作っていても作らない。
-  - `should-run-auto --explain` で狙い時刻と理由を表示（個人情報は出ない）。`duty_default.json` は 00:02 の更新で取得（05:02 に再確認）。
+  - BRIEF の METAR/SPECI・TAF・ATIS は、パックと LIVE のうち発出時刻が新しい方を使う（同時刻は SWIM ＞ MetAir ＞ AWC）。`python3 scripts/brief_request.py wx-merged [--icao ...] [--text]` で空港ごとの新しい方を出せる。
+  - `duty_default.json` は 00:02 の更新で取得（05:02 に再確認）。古い `should-run-auto` は以前の判定（初便の3時間前）のまま残っている。
 - 本文は Markdown。見出し・箇条書き・太字・`コード`・**表（Markdown 表）**・**画像**に対応。表は幅が広ければ横スクロール（小さめの文字）。
 - **画像の書き方**：図（PNG/JPG）を `/workspace/fb-staging/brief-img/NAME.png` に置き、本文に `![説明](brief-img/NAME.png)` と1行で書く（NAME は英数字と `. _ -` だけ）。
   `publish` は本文が参照する画像だけをパックに入れる（図と同じ内容アドレス blob＝`data/blobs/<sha256>.png`。オフラインで見られる）。参照されない古い画像は publish のたびに削除。
