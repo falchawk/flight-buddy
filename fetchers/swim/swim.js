@@ -551,12 +551,19 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
   const byIcao = {};
   const metarByIcao = {};
   const tafByIcao = {};
-  const stats = { requested: 0, ok: 0, errors: 0, tripped: null, notQueried: 0 };
+  const stats = { requested: 0, ok: 0, errors: 0, tripped: null, stoppedAirport: null, notQueried: 0 };
   console.log('[SWIM] 空港プロファイル取得開始 対象空港数:', requestedIcaos.length);
 
   // 2026-12-06 再開：1空港ずつ順番に（同時に問い合わせない）、空港の間に間隔をあける。再試行しない。
-  //  回路遮断：どの空港でも、エラー（認証エラー・HTTP エラー・通信エラー・タイムアウト・応答の形式違いなど）が1回でも出たら、
-  //  残りの空港には問い合わせずに止め、6時間は空港プロファイル全体を止める（2026-12-20 12:13 JST 龍斗さん「１度でもエラーになったら他と同じように６時間空けてね」）。
+  //  エラーが1回でも出たら、その回の残りの空港には問い合わせずに止める（エラーになった回は、エラーの空港以降を改めて取らない）。
+  //  止め方（2026-12-21 龍斗さん。12/20 12:13 の「１度でもエラーになったら…６時間空けてね」を一部置き換え）：
+  //   ・ログイン失敗・認証エラー（401/403）・サーバーエラー（5xx）は、どこで出ても6時間は空港プロファイル全体を止める（stats.tripped）。
+  //   ・この回で最初に問い合わせた空港（空港ごとの停止などで飛ばした空港は数えない）でエラーなら、同じく全体を6時間止める。
+  //   ・それ以外のエラー（通信エラー・タイムアウト・応答の形式違い・その他の HTTP エラーなど）が2空港目以降で出たら、
+  //     全体は止めず、エラーになった空港だけを6時間止める（run.js が既存の空港ごとの backoff に記録する。stats.stoppedAirport）。
+  //     次の回は、その空港以外をいつも通り取る。
+  //  龍斗さん 2026-12-21 21:31 JST「空港プロファイルは、途中で止まった場合(最初の方のいくつかの空港は取れている場合)は、止まった(エラーになった)該当空港のみ６時間停止して、あとは次回も通常通りとって。エラーになった回においてはエラーになった空港以降は改めて取らなくていい。」
+  //  21:33 JST カード回答「1空港目でエラーなら全体を6時間止める」／21:34 JST カード回答「ログイン・認証・5xx は全体を6時間止める」
   //  時間が PROFILE_BUDGET_MS を超えたときはエラーではない（残りは次回）。
   const envGap = process.env.FB_SWIM_PROFILE_GAP_MS;   // テスト用（本番は既定の間隔）
   const gapMs = envGap !== undefined && envGap !== '' && Number(envGap) >= 0 ? Number(envGap) : PROFILE_GAP_MS;
@@ -564,7 +571,7 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
   const t0 = Date.now();
   const profileOrder = orderProfileTargets(requestedIcaos);   // 問い合わせる順番だけを並べ替える（上の PROFILE_ORDER_*）
   for (const icao of profileOrder) {
-    if (stats.tripped) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は問い合わせを止めています。', notQueried: true }; stats.notQueried++; continue; }
+    if (stats.tripped || stats.stoppedAirport) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は問い合わせを止めています。', notQueried: true }; stats.notQueried++; continue; }
     if (Date.now() - t0 > PROFILE_BUDGET_MS) { byIcao[icao] = { ok: false, reason: 'SWIM 空港詳細：今回は時間内に取り切れませんでした。', notQueried: true }; stats.notQueried++; continue; }
     if (stats.requested > 0 && gapMs > 0) await new Promise((r) => setTimeout(r, gapMs));
     stats.requested++;
@@ -587,10 +594,12 @@ async function fetchAirportProfilesFromSwim(icaoCodes) {
       const st = err && err.httpStatus;
       const hard = st === 401 || st === 403 || st >= 500 || LOGIN_ERROR_CODES.has(err && err.code);
       if (hard) stats.hard = true;
-      stats.tripped = `${httpPart} ${label}`.trim();   // 1回のエラーで全体を止める
+      if (hard || stats.requested === 1) stats.tripped = `${httpPart} ${label}`.trim();   // 全体を6時間止める（ログイン失敗・認証・5xx、またはこの回で最初に問い合わせた空港のエラー）
+      else stats.stoppedAirport = icao;   // 2空港目以降のそれ以外のエラー：全体は止めず、この空港だけ6時間（run.js）
     }
   }
   if (stats.tripped) console.error('[SWIM] 空港プロファイル：回路遮断。残りの空港には問い合わせません:', stats.tripped);
+  if (stats.stoppedAirport) console.error('[SWIM] 空港プロファイル：エラーのため、この回の残りの空港には問い合わせません（この空港だけ6時間止めます）:', stats.stoppedAirport);
   console.log(`[SWIM] 空港プロファイル取得終了 requests=${stats.requested} ok=${stats.ok} errors=${stats.errors} notQueried=${stats.notQueried}`);
 
   const anyOk = stats.ok > 0;

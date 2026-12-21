@@ -48,7 +48,7 @@ const prof1 = r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split
 assert.deepStrictEqual(prof1, ['RJAA', 'RJTT'], 'RJBH（初期の除外）には問い合わせない／エラーでもやり直さない／RJAA のエラー1回で残りの RJXX には問い合わせない');
 assert.ok(!r.calls.some((c) => c.startsWith('OTHER')), r.calls.join('\n'));
 assert.ok(r.st.exclude.profile.RJBH && !r.st.exclude.profile.RJAA);
-assert.ok(r.st.profileBreaker && Date.parse(r.st.profileBreaker.until) - Date.parse(r.st.profileBreaker.at) === 6 * 3600 * 1000, 'エラー1回で全体を6時間止める');
+assert.ok(!r.st.profileBreaker, '2空港目以降（RJAA）のエラーでは全体は止めない（2026-12-21 21:31）');
 assert.ok(r.st.backoff.profile.RJAA && !r.st.backoff.profile.RJXX, 'RJXX は問い合わせていないので記録しない');
 const until = Date.parse(r.st.backoff.profile.RJAA.until) - Date.parse(r.st.backoff.profile.RJAA.at);
 assert.strictEqual(until, 6 * 3600 * 1000);
@@ -63,7 +63,8 @@ console.log('run1', r.line);
 // 2回目：全体の停止中は、どの空港にも問い合わせない。NOTAM で RJTT がエラー
 r = run('profile,notam', { notamErr: ['RJTT'] });
 const prof2 = r.calls.filter((c) => c.startsWith('profile ')).map((c) => c.split(' ')[1]);
-assert.deepStrictEqual(prof2, []);
+assert.deepStrictEqual(prof2, ['RJTT', 'RJXX'], '次の回は RJAA（6時間停止中）以外をいつも通り取る');
+assert.ok(!r.st.profileBreaker);
 assert.ok(r.st.backoff.notam.RJTT);
 console.log('run2', r.line);
 
@@ -163,19 +164,54 @@ fs.writeFileSync(jar, JSON.stringify({ loggedIn: true, cookies: [{ name: 'S', va
 resetBackoff();
 r = run('profile', { profileErr: ['RJTT', 'RJAA', 'RJFF', 'RJCC'] }, MANY);
 assert.deepStrictEqual(profCalls(r), ['RJTT'], '1回のエラーで停止');
-assert.ok(r.st.profileBreaker && r.st.backoff.profile.RJTT);
+assert.ok(r.st.profileBreaker && r.st.backoff.profile.RJTT, '1空港目のエラーは全体を6時間止める');
 assert.ok(/perr=1/.test(r.line), r.line);
-// 1回のエラーでも、その回の残りには問い合わせず、全体を6時間止める（2026-12-20 12:13 JST 龍斗さん「１度でもエラーになったら他と同じように６時間空けてね」）
+// ---- 2026-12-21 エラー時の止め方の変更（龍斗さん 21:31 JST／21:33・21:34 JST カード回答）----
+// 2空港目以降の、ログイン失敗・認証・5xx 以外のエラー：その回の残りには問い合わせず、エラーの空港だけ6時間。全体は止めない。次の回は他の空港をいつも通り取る
 resetBackoff();
 r = run('profile', { profileErr: ['RJAA'] }, MANY);
 assert.deepStrictEqual(profCalls(r), ['RJTT', 'RJAA'], 'エラーの空港より後には問い合わせない');
-assert.ok(r.st.profileBreaker && Date.parse(r.st.profileBreaker.until) - Date.parse(r.st.profileBreaker.at) === 6 * 3600 * 1000 && r.st.backoff.profile.RJAA);
+assert.ok(!r.st.profileBreaker, '全体は止めない');
+assert.ok(r.st.backoff.profile.RJAA && Date.parse(r.st.backoff.profile.RJAA.until) - Date.parse(r.st.backoff.profile.RJAA.at) === 6 * 3600 * 1000, 'エラーの空港だけ6時間');
+assert.deepStrictEqual(Object.keys(r.st.backoff.profile), ['RJAA'], '他の空港は止めない');
+assert.ok(/perr=1/.test(r.line) && /pbreak=no/.test(r.line), r.line);
+assert.ok(r.swim.profile.byIcao.RJAA && !/HTTP|exception/.test(r.swim.profile.byIcao.RJAA.reason || ''), 'エラーの空港には画面向けの日本語の一言');
+r = run('profile', {}, MANY);
+assert.strictEqual(profCalls(r).length, MANY.split(',').length - 1, '次の回は RJAA 以外の全空港を取る');
+assert.ok(!profCalls(r).includes('RJAA'));
+// 1空港目（この回で最初に問い合わせた空港）のエラー：全体を6時間止める
+resetBackoff();
+r = run('profile', { profileErr: ['RJTT'] }, MANY);
+assert.deepStrictEqual(profCalls(r), ['RJTT']);
+assert.ok(r.st.profileBreaker && Date.parse(r.st.profileBreaker.until) - Date.parse(r.st.profileBreaker.at) === 6 * 3600 * 1000, '1空港目のエラーは全体を6時間');
 r = run('profile', {}, MANY);
 assert.strictEqual(profCalls(r).length, 0, '全体の停止中は次の回も問い合わせない');
+// 先頭の空港が空港ごとの停止で飛ばされている時は、実際に最初に問い合わせた空港が「1空港目」
 resetBackoff();
-r = run('profile', { profileErr: ['RJAA'] }, MANY);   // 6時間以内は RJAA に問い合わせない
+{ const s0 = JSON.parse(fs.readFileSync(state, 'utf8')); const t = Date.now(); s0.backoff.profile.RJTT = { at: new Date(t).toISOString(), until: new Date(t + 3600e3).toISOString(), reason: 'テスト', count: 1 }; fs.writeFileSync(state, JSON.stringify(s0)); }
+r = run('profile', { profileErr: ['RJAA'] }, MANY);
+assert.deepStrictEqual(profCalls(r), ['RJAA'], 'RJTT は飛ばされ、RJAA が最初に問い合わせた空港');
+assert.ok(r.st.profileBreaker, '最初に問い合わせた空港のエラーなので全体を止める');
+// 2空港目以降の 404（その他の HTTP エラー）・通信エラーも空港だけ。5xx・403 は2空港目以降でも全体
+resetBackoff();
+r = run('profile', { profileStatus: { RJAA: 404 } }, MANY);
+assert.deepStrictEqual(profCalls(r), ['RJTT', 'RJAA']);
+assert.ok(!r.st.profileBreaker && r.st.backoff.profile.RJAA, '404 は空港だけ');
+for (const code of [503, 403]) {
+  resetBackoff();
+  r = run('profile', { profileStatus: { RJAA: code } }, MANY);
+  assert.deepStrictEqual(profCalls(r), ['RJTT', 'RJAA'], `${code}: 残りには問い合わせない`);
+  assert.ok(r.st.profileBreaker, `${code}: 2空港目以降でも全体を6時間`);
+  fs.writeFileSync(jar, JSON.stringify({ loggedIn: true, cookies: [{ name: 'S', value: 'stub', domain: 'web.swim.mlit.go.jp', hostOnly: true }] }));
+}
+resetBackoff();
+// 今かかっている全体の停止（テスト用に同じ形で置く）は、空港ごとのエラーが起きない間、書き換えない・消さない
+{ const s0 = JSON.parse(fs.readFileSync(state, 'utf8')); s0.profileBreaker = { at: '2026-12-21T11:43:06Z', until: new Date(Date.now() + 5 * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z'), reason: 'HTTP不明 通信エラー' }; fs.writeFileSync(state, JSON.stringify(s0)); }
+const brkBefore = JSON.stringify(JSON.parse(fs.readFileSync(state, 'utf8')).profileBreaker);
 r = run('profile', {}, MANY);
-assert.ok(!profCalls(r).includes('RJAA') && !profCalls(r).includes('RJBH'));
+assert.strictEqual(profCalls(r).length, 0, '全体の停止中は問い合わせない');
+assert.strictEqual(JSON.stringify(r.st.profileBreaker), brkBefore, '全体の停止はそのまま');
+resetBackoff();
 // 認証情報はログにもスイッチの出力にも出ない
 assert.ok(!JSON.stringify(r).includes('SWIM_PASS'));
 
