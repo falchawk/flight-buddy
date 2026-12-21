@@ -17,6 +17,10 @@ const RUN = path.join(ROOT, 'fetchers', 'swim', 'run.js');
 const STUB = path.join(__dirname, 'fixtures', 'swim_fetch_stub.js');
 const guard = require(path.join(ROOT, 'fetchers', 'swim', 'lib', 'swimGuard.js'));
 const td = fs.mkdtempSync(path.join(os.tmpdir(), 'swimguard-'));
+// 実際のメンテナンス予定（/workspace/fb-staging/swim-maintenance.json）に左右されないよう、空の予定を使う（メンテナンス中の停止は test_swim_maintenance.js で確かめる）
+const maintNone = path.join(td, 'swim-maintenance.json');
+fs.writeFileSync(maintNone, JSON.stringify({ windows: [] }));
+process.env.FB_SWIM_MAINTENANCE_FILE = maintNone;
 const out = path.join(td, 'swim');
 const state = path.join(td, 'state.json');
 const jar = path.join(td, 'jar', 'cookies.json');
