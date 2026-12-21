@@ -7,8 +7,11 @@
     python3 /workspace/flight-buddy/scripts/auto_update.py
   多重起動の防止は auto_update.py 自身のロック（/tmp/flight-buddy-auto-update.lock）のまま。
   すでに別の自動更新が動いていれば auto_update.py は「FLIGHT-BUDDY SKIP: 別の自動更新が実行中」を出して終わる。
-- 起動が遅れた場合（前の回が長引いた等）: 予定時刻から GRACE_S 秒以内なら、その場で起動する。
-  それより遅れていれば、その枠は起動せず missed として記録し、次の枠を待つ（既定 GRACE_S=0 なら遅れての起動はしない）。
+- 前の回が長引いて次の予定時刻を過ぎた場合: 前の回が終わったらすぐ、過ぎた枠のうちいちばん新しい枠を1回だけ起動する
+  （過ぎた枠が複数あっても、さかのぼって何度も起動しない）。記録には遅れ（startDelayS）と late=true を残す。
+  龍斗さん 2026-12-22 00:45 JST「前の回が終わったらすぐ始める」。
+- スケジューラー自身が止まっていたあと（ボックスの再起動など）の起動時: 直近の枠が15分以内で、その枠の成功（OK）または
+  スキップ（SKIP）の記録がなければ、すぐその枠を起動する。
 - 回ごとに状態ファイルを書く（ルーティンが結果の確認に使う）:
     /workspace/fb-staging/auto-update-sched/latest.json        直近の回
     /workspace/fb-staging/auto-update-sched/runs/<予定時刻>.json  回ごと
@@ -17,7 +20,7 @@
         buildS, timeS（サマリーの build= time=）, durationS, output（出力の末尾）
 - このスクリプト自身は SWIM にも GitHub にも問い合わせない。モデルや LLM も呼ばない。
 - テスト用: FB_SCHED_CMD（起動するコマンドを差し替え）, FB_SCHED_DIR（状態ファイルの置き場）, FB_SCHED_SLOTS（例 "2,17,32,47"）,
-  FB_SCHED_GRACE_S。
+  FB_SCHED_NOW（テスト用の現在時刻、ISO 形式）。
 """
 from __future__ import annotations
 
@@ -38,13 +41,16 @@ STATE_DIR = os.environ.get("FB_SCHED_DIR", "/workspace/fb-staging/auto-update-sc
 LOCK = os.environ.get("FB_SCHED_LOCK", "/tmp/flight-buddy-auto-update-scheduler.lock")
 SLOTS = sorted(int(x) for x in os.environ.get("FB_SCHED_SLOTS", "2,17,32,47").split(","))
 JITTER_S = 2.0       # sleep から起きる時刻のわずかなずれ（秒）。これ以内の遅れは予定どおりの起動とみなす
-GRACE_S = float(os.environ.get("FB_SCHED_GRACE_S", "0"))
 KEEP_RUNS = 400          # 回ごとの状態ファイルの保持数（約4日分）
 RUN_TIMEOUT_S = 1200     # auto_update.py 自身の上限は540秒。それを超えても終わらない場合の保険
 
 
 def log(*a):
     print(dt.datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S JST"), "[auto-update-sched]", *a, flush=True)
+
+
+def now_jst():
+    return dt.datetime.now(JST)
 
 
 def iso(t):
@@ -129,12 +135,13 @@ def classify(rc, out):
     return res, summary, secs(kv.get("build")), secs(kv.get("time"))
 
 
-def run_once(scheduled):
+def run_once(scheduled, late=False):
     cmd = shlex.split(os.environ["FB_SCHED_CMD"]) if os.environ.get("FB_SCHED_CMD") else DEFAULT_CMD
     start = dt.datetime.now(JST)
     entry = {"scheduledAt": iso(scheduled), "startedAt": iso(start),
              "startDelayS": round((start - scheduled).total_seconds(), 1), "endedAt": None, "exitCode": None,
-             "result": "running", "summary": "", "buildS": None, "timeS": None, "durationS": None}
+             "result": "running", "summary": "", "buildS": None, "timeS": None, "durationS": None,
+             "late": bool(late)}
     record(entry)
     heartbeat("running", scheduledAt=entry["scheduledAt"])
     log(f"起動 予定 {scheduled:%H:%M:%S} 遅れ {entry['startDelayS']}s")
@@ -162,12 +169,31 @@ def run_once(scheduled):
     return entry
 
 
-def record_missed(slot, now):
-    entry = {"scheduledAt": iso(slot), "startedAt": None, "startDelayS": None, "endedAt": None, "exitCode": None,
-             "result": "missed", "summary": f"予定時刻から {(now - slot).total_seconds():.0f}s 過ぎていたため起動しなかった",
-             "buildS": None, "timeS": None, "durationS": None}
-    record(entry)
-    log(entry["summary"], f"({slot:%H:%M})")
+def run_name(slot):
+    return iso(slot).replace(":", "").replace("-", "") + ".json"
+
+
+def slot_done(slot):
+    """その枠の記録が成功（OK）かスキップ（SKIP）なら True。"""
+    try:
+        with open(os.path.join(STATE_DIR, "runs", run_name(slot)), encoding="utf-8") as f:
+            return json.load(f).get("result") in ("OK", "SKIP")
+    except (OSError, ValueError):
+        return False
+
+
+def catch_up_after(last_done):
+    """回が終わった時点で、その回より後の枠を過ぎていれば、いちばん新しい枠をすぐ1回だけ起動する。
+    戻り値: 起動した枠（起動しなければ None）。"""
+    now = now_jst()
+    ps = prev_slot(now)
+    if last_done is not None and ps <= last_done:
+        return None
+    if slot_done(ps):
+        return None
+    log(f"予定 {ps:%H:%M} を過ぎているので、前の回の終了後すぐ起動する")
+    run_once(ps, late=(now - ps).total_seconds() > JITTER_S)
+    return ps
 
 
 def sleep_until(target):
@@ -183,25 +209,33 @@ def sleep_until(target):
 
 def loop():
     last_done = None
-    # 起動した時点で枠の中（予定時刻から GRACE_S 以内）なら、その枠を実行する。そうでなければ次の枠を待つ
-    now = dt.datetime.now(JST)
+    now = now_jst()
     ps = prev_slot(now)
-    if (now - ps).total_seconds() <= max(GRACE_S, JITTER_S):
+    age = (now - ps).total_seconds()
+    if age <= JITTER_S:
         run_once(ps)
         last_done = ps
+    elif age <= 15 * 60 and not slot_done(ps):
+        # 止まっていた間に過ぎた直近の枠（15分以内）で、成功・スキップの記録がないもの → すぐ起動
+        log(f"起動時: 直近の枠 {ps:%H:%M} に成功・スキップの記録がないので、すぐ起動する")
+        run_once(ps, late=True)
+        last_done = ps
+    if last_done is not None:
+        cu = catch_up_after(last_done)
+        if cu is not None:
+            last_done = cu
     while True:
-        now = dt.datetime.now(JST)
-        nxt = next_slot(now)
-        sleep_until(nxt)
-        now = dt.datetime.now(JST)
+        nxt = next_slot(now_jst())
         if last_done is not None and nxt <= last_done:
-            continue
-        late = (now - nxt).total_seconds()
-        if late > max(GRACE_S, JITTER_S):
-            record_missed(nxt, now)
-        else:
-            run_once(nxt)
+            nxt = next_slot(last_done)
+        sleep_until(nxt)
+        run_once(nxt)
         last_done = nxt
+        while True:
+            cu = catch_up_after(last_done)
+            if cu is None:
+                break
+            last_done = cu
 
 
 def main(argv=None):
@@ -221,7 +255,7 @@ def main(argv=None):
         print("AUTO-UPDATE-SCHED SKIP: 別のスケジューラーが実行中")
         return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    log("開始 slots=", SLOTS, "grace=", GRACE_S)
+    log("開始 slots=", SLOTS)
     try:
         loop()
     finally:
