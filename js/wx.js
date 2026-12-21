@@ -98,50 +98,179 @@
     if (!found.length) return colorizeText(text, 0, [], limitsFor(icao));   // 変化群が無い TAF も、IFR/LIFR の要因は赤（2026-12-08）
     return rows.map((r) => r.html).join('\n');
   }
-  // DUTY 用：ETD/ETA ± バッファの時間帯に重なる変化群の行を taf-line-relevant で強調（旧版と同じ判定）
+  // ---- DUTY 用：定刻±バッファの時間帯に有効な要素（風・視程・天気・雲）ごとに印を付ける
+  // 決まり（龍斗さん 2026-12-21 22:35〜23:58 JST）：
+  // ・行ではなく要素ごとに付ける。項目ごとに印の元は1種類、優先は TEMPO ＞ BECMG ＞ 基本の予報（FM の後は FM が基本の予報）。
+  // ・同じ項目を持つ TEMPO が2つ（または BECMG が2つ）あれば両方に付ける。
+  // ・BECMG の変化中に時間帯がかかれば、変わる前と後の両方に付ける。
+  // ・FM 以降は FM 群が新しい基本の予報。FM より前の要素はもう有効ではない。
+  // ・PROB30/PROB40（PROB TEMPO を含む）の要素は、群が時間帯に重なれば別の色（taf-el-prob）で付ける。優先とは関係しない。
+  // ・CAVOK は視程・天気・雲、NSC は雲、NSW は天気。雲は1つの群の全層で1つの項目。
+  // ・群の端が時間帯の端に触れるだけでも重なりと数える（今までと同じ、両端を含む）。
+  const WIND_RE = /^(?:\d{5,6}|VRB\d{2,3})(?:G\d{2,3})?(?:KT|MPS)$|^\d{3}V\d{3}$/;
+  const VIS_RE = /^(?:\d{4}|\d{1,3}KM|[MP]?\d{1,2}SM|[MP]?\d\/\dSM)$/;
+  const CLOUD_RE = /^(?:FEW|SCT|BKN|OVC)\d{3}(?:[A-Z]{2,3}|\/{2,3})?$|^VV(?:\d{3}|\/{3})(?:[A-Z]{2,3})?$/;
+  const WX_RE = /^(?:\+|-|VC)?(?:MI|PR|BC|DR|BL|SH|TS|FZ|DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)+$/;
+  const TYPES = ['wind', 'vis', 'wx', 'cloud'];
+  // 1つの群の本文トークン（位置つき）を要素に分ける。戻り値 { wind:[tok], vis:[tok], wx:[tok], cloud:[tok] }
+  function parseElements(toks) {
+    const el = {};
+    const add = (k, tk) => { (el[k] = el[k] || []).push(tk); };
+    let visDone = false; let prev = '';
+    for (const tk of toks) {
+      const t = tk.t;
+      if (t === 'RMK') break;
+      if (/^(TX|TN)/.test(t) || /^\d{2}\/\d{4}Z$/.test(t)) { prev = t; continue; }
+      if (WIND_RE.test(t)) { add('wind', tk); prev = t; continue; }
+      if (t === 'CAVOK') { add('vis', tk); add('wx', tk); add('cloud', tk); visDone = true; prev = t; continue; }
+      if (t === 'NSW') { add('wx', tk); prev = t; continue; }
+      if (t === 'NSC' || t === 'NCD' || t === 'SKC' || t === 'CLR') { add('cloud', tk); prev = t; continue; }
+      if (CLOUD_RE.test(t)) { add('cloud', tk); prev = t; continue; }
+      if (!visDone && /^\d$/.test(t)) { add('vis', tk); prev = t; continue; }   // 「1 1/2SM」の 1
+      if (!visDone && VIS_RE.test(t)) { add('vis', tk); if (!(/^\d$/.test(prev) && /SM$/.test(t))) visDone = true; prev = t; continue; }
+      if (WX_RE.test(t)) { add('wx', tk); prev = t; continue; }
+      prev = t;
+    }
+    if (el.vis && el.vis.length > 1) el.vis = el.vis.filter((x, i, a) => !(a.length > 1 && false));
+    return el;
+  }
+  const tokensWithPos = (text, from, to) => {
+    const out = []; const re = /\S+/g; re.lastIndex = from; let m;
+    while ((m = re.exec(text)) && m.index < to) out.push({ t: m[0], s: m.index, e: Math.min(m.index + m[0].length, to) });
+    return out;
+  };
   function tafLinesWithWindow(raw, win, icao) {
     const text = oneLine(raw);
     if (!text) return '';
     const { found, rows } = tafRows(text, icao);
-    if (!found.length) return colorizeText(text, 0, [], limitsFor(icao));   // 変化群が無い TAF も赤は付ける（2026-12-08）
+    const lim = limitsFor(icao);
     const has = win && Number.isFinite(win.startEpoch) && Number.isFinite(win.endEpoch) && Number.isFinite(win.anchorEpoch);
-    const lead = (seg) => { const mm = seg.match(/^(BECMG|TEMPO|PROB30|PROB40|FM(?=\d))/); return mm ? mm[1] : null; };
-    const resolve = (day, hour, minute, anchorEpoch) => {
-      if (!Number.isFinite(day) || !Number.isFinite(hour) || !Number.isFinite(anchorEpoch)) return null;
-      const anchor = new Date(anchorEpoch);
+    const rowEnd = (i) => (i + 1 < rows.length ? rows[i + 1].start : text.length);
+    if (!has) {
+      if (!found.length) return colorizeText(text, 0, [], lim);
+      return rows.map((r) => `<div class="taf-line">${r.html}</div>`).join('');
+    }
+    const resolve = (day, hour, minute) => {
+      if (!Number.isFinite(day) || !Number.isFinite(hour)) return null;
+      const anchor = new Date(win.anchorEpoch);
       const c = [-1, 0, 1].map((dm) => {
         let year = anchor.getUTCFullYear(); let month = anchor.getUTCMonth() + dm;
         if (month < 0) { month += 12; year -= 1; }
         if (month > 11) { month -= 12; year += 1; }
         return Date.UTC(year, month, day, hour, minute || 0, 0, 0);
       });
-      c.sort((x, y) => Math.abs(x - anchorEpoch) - Math.abs(y - anchorEpoch));
+      c.sort((x, y) => Math.abs(x - win.anchorEpoch) - Math.abs(y - win.anchorEpoch));
       return c[0];
     };
-    let headerEnd = null;
-    if (has) { const hm = rows[0].trimmed.match(/(\d{2})(\d{2})\/(\d{2})(\d{2})/); if (hm) headerEnd = resolve(+hm[3], +hm[4], 0, win.anchorEpoch); }
-    const overlaps = (aS, aE, bS, bE) => aS <= bE && bS <= aE;
-    return rows.map((r, i) => {
-      let relevant = false; const tk = lead(r.trimmed);
-      if (has && tk) {
-        let s0 = null; let e0 = null;
-        if (tk === 'FM') {
-          const fm = r.trimmed.match(/^FM(\d{2})(\d{2})(\d{2})/);
-          if (fm) {
-            s0 = resolve(+fm[1], +fm[2], +fm[3], win.anchorEpoch); e0 = headerEnd;
-            for (let j = i + 1; j < rows.length; j++) {
-              const nt = lead(rows[j].trimmed);
-              if (nt === 'FM') { const n = rows[j].trimmed.match(/^FM(\d{2})(\d{2})(\d{2})/); if (n) e0 = resolve(+n[1], +n[2], +n[3], win.anchorEpoch); break; }
-              if (nt === 'BECMG') { const b = rows[j].trimmed.match(/(\d{2})(\d{2})\/(\d{2})(\d{2})/); if (b) e0 = resolve(+b[1], +b[2], 0, win.anchorEpoch); break; }
-            }
-          }
-        } else {
-          const rm = r.trimmed.match(/(\d{2})(\d{2})\/(\d{2})(\d{2})/);
-          if (rm) { s0 = resolve(+rm[1], +rm[2], 0, win.anchorEpoch); e0 = resolve(+rm[3], +rm[4], 0, win.anchorEpoch); }
-        }
-        if (s0 !== null && e0 !== null) relevant = overlaps(s0, e0, win.startEpoch, win.endEpoch);
+    const W0 = win.startEpoch, W1 = win.endEpoch;
+    const overlaps = (aS, aE, bS, bE) => aS !== null && aE !== null && aS <= bE && bS <= aE;
+    const lead = (seg) => { const mm = seg.match(/^(BECMG|TEMPO|PROB30|PROB40|FM(?=\d))/); return mm ? mm[1] : null; };
+    const hm = rows[0].trimmed.match(/(\d{2})(\d{2})\/(\d{2})(\d{2})/);
+    const vFrom = hm ? resolve(+hm[1], +hm[2], 0) : null;
+    const vTo = hm ? resolve(+hm[3], +hm[4], 0) : null;
+    const groups = rows.map((r, i) => {
+      let kind = i === 0 ? 'BASE' : lead(r.trimmed);
+      const toks = tokensWithPos(text, r.start, rowEnd(i));
+      const g = { kind, row: i, start: null, end: null };
+      let body;
+      if (kind === 'BASE') {
+        const vi = toks.findIndex((x) => /^\d{4}\/\d{4}$/.test(x.t));
+        body = vi >= 0 ? toks.slice(vi + 1) : [];
+        g.start = vFrom; g.end = vTo;
+      } else if (kind === 'FM') {
+        const fm = r.trimmed.match(/^FM(\d{2})(\d{2})(\d{2})/);
+        if (fm) { g.start = resolve(+fm[1], +fm[2], +fm[3]); g.end = vTo; }
+        body = toks.filter((x) => !/^FM/.test(x.t) && !/^\d{6}$/.test(x.t));
+      } else {
+        const p = r.trimmed.match(/(\d{2})(\d{2})\/(\d{2})(\d{2})/);
+        if (p) { g.start = resolve(+p[1], +p[2], 0); g.end = resolve(+p[3], +p[4], 0); }
+        if (kind === 'PROB30' || kind === 'PROB40') g.kind = 'PROB';
+        body = toks.filter((x) => !/^(BECMG|TEMPO|PROB30|PROB40)$/.test(x.t) && !/^\d{4}\/\d{4}$/.test(x.t));
       }
-      return `<div class="taf-line${relevant ? ' taf-line-relevant' : ''}">${r.html}</div>`;
+      g.el = parseElements(body);
+      return g;
+    });
+    const marks = new Map();
+    const markToks = (list, cls) => { for (const tk of list || []) { if (cls === 'rel' || !marks.has(tk.s)) marks.set(tk.s, cls); } };
+    if (vFrom !== null && vTo !== null) {
+      // 基本の予報の並び：BASE と FM。区間 [start, end)。FM で前の基本は終わる
+      const bases = [];
+      groups.forEach((g, gi) => {
+        if (g.kind === 'BASE') bases.push({ g, gi, start: vFrom, end: vTo, becmgs: [] });
+        else if (g.kind === 'FM' && g.start !== null) {
+          if (bases.length) bases[bases.length - 1].end = g.start;
+          bases.push({ g, gi, start: g.start, end: vTo, becmgs: [] });
+        }
+      });
+      const ownerOf = (gi) => { let b = bases[0]; for (const x of bases) if (x.gi < gi) b = x; return b; };
+      groups.forEach((g, gi) => { if (g.kind === 'BECMG' && g.start !== null) ownerOf(gi).becmgs.push(g); });
+      for (const b of bases) {
+        b.becmgs.sort((x, y) => x.start - y.start || x.row - y.row);
+        b.hist = {};
+        for (const ty of TYPES) {
+          const h = [{ src: b.g, from: b.start, until: b.end }];
+          for (const bc of b.becmgs) {
+            if (!bc.el[ty]) continue;
+            h[h.length - 1].until = bc.end;   // 前の値は変化の終わりまで有効
+            h.push({ src: bc, from: bc.start, until: b.end, trans: [bc.start, bc.end] });
+          }
+          b.hist[ty] = h;
+        }
+      }
+      for (const ty of TYPES) {
+        const tempos = new Set(); const becmgSrc = new Set(); const baseSrc = new Set(); const beforeSrc = new Set();
+        bases.forEach((b, bi) => {
+          const isLast = bi === bases.length - 1;
+          // 時間帯がこの基本の区間に重なるか。FM の時刻ちょうど（次の基本の始まり）は新しい基本だけ
+          const inBase = isLast ? (b.start <= W1 && W0 <= b.end) : (b.start <= W1 && W0 < b.end);
+          if (!inBase) return;
+          const hi = isLast ? W1 : Math.min(W1, b.end - 1);
+          groups.forEach((g, gi) => {
+            if (g.kind !== 'TEMPO' || g.start === null || !g.el[ty] || ownerOf(gi) !== b) return;
+            if (overlaps(g.start, g.end, W0, hi)) tempos.add(g);
+          });
+          const h = b.hist[ty];
+          h.forEach((st, k) => {
+            const stLast = k === h.length - 1;
+            const active = stLast ? (st.from <= W1 && W0 <= st.until) : (st.from <= W1 && W0 < st.until);
+            if (!active || !st.src.el[ty]) { /* 前の値が無い項目でも下の変化中判定は続ける */ }
+            if (active && st.src.el[ty]) (st.src.kind === 'BECMG' ? becmgSrc : baseSrc).add(st.src);
+            if (st.trans && k > 0 && overlaps(st.trans[0], st.trans[1], W0, hi)) {
+              const pv = h[k - 1].src;
+              if (pv.el[ty]) beforeSrc.add(pv);
+            }
+          });
+        });
+        // BECMG の変化中にかかるときは、優先で選ばれた元に加えて「変わる前」の値も付ける（TEMPO が選ばれたときも）
+        const chosen = [...(tempos.size ? tempos : becmgSrc.size ? becmgSrc : baseSrc), ...beforeSrc];
+        for (const g of chosen) markToks(g.el[ty], 'rel');
+      }
+      for (const g of groups) {
+        if (g.kind !== 'PROB' || g.start === null || !overlaps(g.start, g.end, W0, W1)) continue;
+        for (const ty of TYPES) markToks(g.el[ty], 'prob');
+      }
+    }
+    return rows.map((r, i) => {
+      const end = rowEnd(i);
+      const allToks = tokensWithPos(text, r.start, end);
+      const pieces = [];
+      let k = 0;
+      while (k < allToks.length) {
+        const cls = marks.get(allToks[k].s);
+        if (!cls) { k++; continue; }
+        let j = k;
+        while (j + 1 < allToks.length && marks.get(allToks[j + 1].s) === cls) j++;
+        pieces.push({ s: allToks[k].s, e: allToks[j].e, cls });
+        k = j + 1;
+      }
+      let html = ''; let cursor = r.start;
+      for (const p of pieces) {
+        html += colorizeText(text.slice(cursor, p.s), cursor, found, lim);
+        html += `<span class="${p.cls === 'rel' ? 'taf-el-relevant' : 'taf-el-prob'}">${colorizeText(text.slice(p.s, p.e), p.s, found, lim)}</span>`;
+        cursor = p.e;
+      }
+      html += colorizeText(text.slice(cursor, end), cursor, found, lim);
+      return `<div class="taf-line">${html.trim()}</div>`;
     }).join('');
   }
   // フライトカテゴリ（pack に fltCat が無い時用）。scripts/flightcat.py の classify_metar と同じ判定。判定できなければ null。
