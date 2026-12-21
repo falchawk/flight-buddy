@@ -504,10 +504,12 @@ label.block{margin-top:14px}
 .taf-token-prob{color:var(--taf-prob,var(--o-prob));font-weight:700}
 .taf-line{padding:1px 4px;margin:0 -4px;border-radius:4px}
 .taf-line-relevant{background:rgba(216,179,74,.18);box-shadow:inset 3px 0 0 var(--o-yellow)}
-/* DUTY の TAF：要素ごとの印（見本のとおり背景＋左の縦線）。PROB30/40 の要素は別の色 taf-el-prob。色は --taf-prob-mark-* の1組だけで決まり、差し替えられる（色は未決） */
+/* DUTY の TAF：要素ごとの印（見本のとおり背景＋左の縦線）。PROB30/40 の要素は別の色 taf-el-prob、青緑（シアン）（龍斗さん 2026-12-22 00:14 JST「B：青緑（シアン）」） */
 .taf-el-relevant,.taf-el-prob{border-radius:4px;padding:1px 4px;margin:0 -1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .taf-el-relevant{background:rgba(216,179,74,.18);box-shadow:inset 3px 0 0 var(--o-yellow)}
-:root{--taf-prob-mark:var(--o-prob);--taf-prob-mark-bg:rgba(232,207,154,.22)}
+:root{--taf-prob-mark:#4fc3f7;--taf-prob-mark-bg:rgba(79,195,247,.18)}
+:root[data-theme="light"]{--taf-prob-mark:#0875a5;--taf-prob-mark-bg:rgba(8,117,165,.14)}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--taf-prob-mark:#0875a5;--taf-prob-mark-bg:rgba(8,117,165,.14)}}
 .taf-el-prob{background:var(--taf-prob-mark-bg);box-shadow:inset 3px 0 0 var(--taf-prob-mark)}
 /* 天候区分バッジ（旧 .flight-category-badge：枠線＋文字色） */
 .badge.VFR,.badge.MVFR,.badge.IFR,.badge.LIFR,.badge.NODATA{background:transparent;border:1px solid currentColor;letter-spacing:.04em}

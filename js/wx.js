@@ -241,8 +241,8 @@
             }
           });
         });
-        // BECMG の変化中にかかるときは、優先で選ばれた元に加えて「変わる前」の値も付ける（TEMPO が選ばれたときも）
-        const chosen = [...(tempos.size ? tempos : becmgSrc.size ? becmgSrc : baseSrc), ...beforeSrc];
+        // BECMG の変化中にかかるときは、変わる前の値も付ける。ただし TEMPO がその項目で優先されるときは付けない（その項目は TEMPO だけ。龍斗さん 2026-12-22 00:14 JST「付けない（その項目は TEMPO の1つだけ）」）
+        const chosen = tempos.size ? [...tempos] : [...(becmgSrc.size ? becmgSrc : baseSrc), ...beforeSrc];
         for (const g of chosen) markToks(g.el[ty], 'rel');
       }
       for (const g of groups) {

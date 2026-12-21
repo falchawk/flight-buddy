@@ -18,9 +18,12 @@ let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 
 const EX = 'TAF RJTT 211105Z 2112/2218 36008KT 9999 FEW020 BECMG 2203/2206 10006KT 3000 TEMPO 2207/2209 34006KT';
 t('例 RJTT 22日08Z BUFFER 0：34006KT・3000・FEW020', () => { const r = marks(EX, 22, 8, 0); eq(r.rel, ['34006KT', '3000', 'FEW020']); eq(r.prob, []); });
-t('例 BUFFER 2（06〜10Z）：TEMPO 34006KT・BECMG 3000・FEW020、加えて BECMG の終わり 06Z に触れるので変化前の 36008KT・9999', () => {
-  const r = marks(EX, 22, 8, 2); eq(r.rel, ['34006KT', '3000', 'FEW020', '36008KT', '9999']);
+t('例 BUFFER 2（06〜10Z）：TEMPO 34006KT・BECMG 3000・FEW020、BECMG の終わり 06Z に触れるので変化前の 9999。風は TEMPO が優先なので変化前の 36008KT は付けない', () => {
+  const r = marks(EX, 22, 8, 2); eq(r.rel, ['34006KT', '3000', 'FEW020', '9999']);
 });
+t('BECMG の終わり 06Z ちょうど（BUFFER 0）で TEMPO はまだ：変化前と後の両方', () => { eq(marks(EX, 22, 6, 0).rel, ['36008KT', '9999', 'FEW020', '10006KT', '3000']); });
+const TR = 'TAF RJTT 211105Z 2112/2218 36008KT 9999 FEW020 BECMG 2203/2206 10006KT 3000 TEMPO 2204/2205 34006KT';
+t('BECMG 変化中に TEMPO がその項目で優先：風は TEMPO だけ（変化前 36008KT も変化後 10006KT も付けない）', () => { eq(marks(TR, 22, 4, 0).rel, ['34006KT', '9999', '3000', 'FEW020']); });
 t('BUFFER 0 で BECMG の変化中（04Z）：変わる前と後の両方', () => { eq(marks(EX, 22, 4, 0).rel, ['36008KT', '9999', 'FEW020', '10006KT', '3000']); });
 t('BUFFER 0 で BECMG の始まり 03Z（端）も変化中', () => { eq(marks(EX, 22, 3, 0).rel, ['36008KT', '9999', 'FEW020', '10006KT', '3000']); });
 t('BECMG より前（02Z）：基本の予報', () => { eq(marks(EX, 22, 2, 0).rel, ['36008KT', '9999', 'FEW020']); });
