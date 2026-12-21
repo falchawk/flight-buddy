@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.157';
+  const APP_VERSION = '1.9.158';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -38,7 +38,17 @@
     downloading: null,
     imgJob: null,      // 図の画像の裏取得 { packId, running, text, error, abort }
     airports: resolveInitialAirports(),
-    duty: lsGet(LS.duty, { date: todayJst(), buffer: 2, airline: 'SFJ', flights: [], source: null, manualOn: null }),
+    duty: (() => {
+      const dd = lsGet(LS.duty, { date: todayJst(), buffer: 0, airline: 'SFJ', flights: [], source: null, manualOn: null });
+      // BUFFER の初期値を 0 にする一度きりの移行（龍斗さん 2026-12-21 22:40 JST「全部の端末で一度 0 にする」）。保存済みの DUTY があれば buffer を一度だけ 0 にし、印を残す。以後に選んだ値はそのまま保存・使用する
+      try {
+        if (!localStorage.getItem('fb.dutyBufferZero')) {
+          if (dd && typeof dd === 'object' && localStorage.getItem(LS.duty) != null) { dd.buffer = 0; lsSet(LS.duty, dd); }
+          localStorage.setItem('fb.dutyBufferZero', '1');
+        }
+      } catch {}
+      return dd;
+    })(),
     notamHours: lsGet(LS.notamH, 24),
     notamMode: lsGet(LS.notamMode, 'ap'),
   };
@@ -1364,7 +1374,7 @@
   function setupDuty() {
     const d = state.duty;
     $('duty-date').value = d.date || todayJst();
-    $('duty-buffer').value = String(d.buffer || 2);
+    $('duty-buffer').value = String(d.buffer == null ? 0 : d.buffer);
     const sel = $('duty-airline');
     sel.innerHTML = AIRLINES.map((c) => `<option${c === d.airline ? ' selected' : ''}>${c}</option>`).join('');
     $('duty-date').onchange = (e) => { d.date = e.target.value; markDutyManual(); saveDuty(); $('airport-date').value = d.date; renderAirport(); renderDuty(); renderMap(); };
@@ -1387,9 +1397,9 @@
   // anchor＝その時刻の UTC epoch（js/duty-time.js で各空港の現地時刻から換算。夏時間も考慮）。換算できない空港は強調なし
   function tafWindow(icao, anchor, hhmm, label) {
     const e = wxOf(icao);
-    const buf = Number(state.duty.buffer || 2);
+    const buf = state.duty.buffer == null ? 0 : Number(state.duty.buffer);   // 0 もそのまま使う（|| だと 0 が初期値に化ける）
     const win = hhmm ? (() => { const [h, m] = hhmm.split(':').map(Number); const t = h * 60 + m; const f = (x) => { x = ((x % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; }; return `${f(t - buf * 60)}〜${f(t + buf * 60)}`; })() : '';
-    const head = `<div class="sub-label">${esc(label)} ${esc(apCodes(icao))}${win ? ` ・ 時間帯 ${esc(win)}（現地）` : ''}</div>`;
+    const head = `<div class="sub-label">${esc(label)} ${esc(apCodes(icao))}${win ? (buf === 0 ? ` ・ 時刻 ${esc(hhmm)}（現地）` : ` ・ 時間帯 ${esc(win)}（現地）`) : ''}</div>`;
     if (!e) return head + naBox(missText(icao));
     // 旧版 buildLegTafBlock と同じ：定刻±バッファに重なる変化群の行を強調
     const wi = Number.isFinite(anchor) ? { startEpoch: anchor - buf * 3600000, endEpoch: anchor + buf * 3600000, anchorEpoch: anchor } : null;
