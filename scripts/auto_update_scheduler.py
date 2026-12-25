@@ -43,6 +43,8 @@ SLOTS = sorted(int(x) for x in os.environ.get("FB_SCHED_SLOTS", "0,15,30,45").sp
 JITTER_S = 2.0       # sleep から起きる時刻のわずかなずれ（秒）。これ以内の遅れは予定どおりの起動とみなす
 KEEP_RUNS = 400          # 回ごとの状態ファイルの保持数（約4日分）
 RUN_TIMEOUT_S = 1200     # auto_update.py 自身の上限は540秒。それを超えても終わらない場合の保険
+TERM_GRACE_S = 15        # 1200秒で打ち切るとき、まず SIGTERM（auto_update.py が後始末して終わる）。それでも終わらなければ SIGKILL
+KILL_GRACE_S = 5
 
 
 def log(*a):
@@ -135,6 +137,159 @@ def classify(rc, out):
     return res, summary, secs(kv.get("build")), secs(kv.get("time"))
 
 
+def wall_clock():
+    """パソコンが止まっていた（一時停止していた）時間も含めて進む時計（秒）。"""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
+        return time.time()
+
+
+def _proc_table():
+    out = {}
+    for n in os.listdir("/proc"):
+        if not n.isdigit():
+            continue
+        try:
+            with open(f"/proc/{n}/stat") as f:
+                rest = f.read().rsplit(")", 1)[1].split()
+            out[int(n)] = (int(rest[1]), rest[0])
+        except (OSError, IndexError, ValueError):
+            pass
+    return out
+
+
+# 常駐プロセス（この回が起動したとしても止めない）
+RESIDENT_MARKERS = ("wx_live_poller.py", "alt_trend.py", "auto_update_scheduler.py")
+
+
+def _is_resident(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            cmd = f.read().replace(b"\0", b" ").decode("utf-8", "replace")
+    except OSError:
+        return False
+    return any(m in cmd for m in RESIDENT_MARKERS)
+
+
+def _descendants(pid):
+    table = _proc_table()
+    kids = {}
+    for c, (pp, _st) in table.items():
+        kids.setdefault(pp, []).append(c)
+    out, stack = [], [pid]
+    while stack:
+        for c in kids.get(stack.pop(), []):
+            if _is_resident(c):
+                continue   # 常駐プロセスとその子孫は止めない
+            out.append(c)
+            stack.append(c)
+    return out
+
+
+def _alive(pid):
+    st = _proc_table().get(pid)
+    return st is not None and st[1] != "Z"
+
+
+def _signal(pids, sig):
+    for p in pids:
+        try:
+            os.kill(p, sig)
+        except OSError:
+            pass
+
+
+def _wait_exit(exited, seconds):
+    end = wall_clock() + seconds
+    while wall_clock() < end:
+        if exited():
+            return True
+        time.sleep(0.1)
+    return exited()
+
+
+def stop_run(p, exited):
+    """上限を超えた auto_update を止める。まず SIGTERM で後始末（作りかけのパックの削除など）をして終わらせ、
+    終わらなければ子孫（gh・node など）ごと SIGKILL。戻り値は SIGKILL したか。
+    exited() は本体が終わっていれば True（出力は読み出し用スレッドが集めているので poll は使わない）。"""
+    kids = _descendants(p.pid)
+    _signal([p.pid], signal.SIGTERM)
+    if _wait_exit(exited, TERM_GRACE_S):
+        killed = False
+    else:
+        killed = True
+        _signal([p.pid], signal.SIGSTOP)
+        kids = sorted(set(kids) | set(_descendants(p.pid)))
+        try:
+            import auto_update  # noqa: E402  強制終了した回の data/ を次の回の最初に控えから戻す印
+            auto_update._mark_snapshot_for_restore()
+        except Exception:  # noqa: BLE001
+            pass
+        _signal(kids, signal.SIGKILL)
+        _signal([p.pid], signal.SIGKILL)
+        _wait_exit(exited, KILL_GRACE_S)
+    # 残った子孫（gh のアップロードなど）を止める
+    left = [k for k in sorted(set(kids) | set(_descendants(p.pid))) if _alive(k)]
+    _signal(left, signal.SIGTERM)
+    end = wall_clock() + KILL_GRACE_S
+    while left and wall_clock() < end and any(_alive(k) for k in left):
+        time.sleep(0.1)
+    _signal([k for k in left if _alive(k)], signal.SIGKILL)
+    return killed
+
+
+def run_with_wall_timeout(cmd, timeout_s, env):
+    """cmd を実行し、(returncode, 出力, 打ち切ったか) を返す。上限は一時停止を含む実時間で数える
+    （subprocess.run の timeout は time.monotonic で、パソコンが止まっていた時間を数えない）。"""
+    import threading
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    chunks = {"out": [], "err": []}
+
+    def drain(f, key):
+        try:
+            chunks[key].append(f.read())
+        except (OSError, ValueError):
+            pass
+
+    readers = [threading.Thread(target=drain, args=(p.stdout, "out"), daemon=True),
+               threading.Thread(target=drain, args=(p.stderr, "err"), daemon=True)]
+    for t in readers:
+        t.start()
+
+    def exited():
+        return p.returncode is not None
+
+    def output():
+        for t in readers:
+            t.join(timeout=10)
+        for f in (p.stdout, p.stderr):
+            try:
+                f.close()
+            except OSError:
+                pass
+        return b"".join(chunks["out"]) + b"".join(chunks["err"])
+
+    deadline = wall_clock() + timeout_s
+    while True:
+        try:
+            p.wait(timeout=0.5)
+            return p.returncode, output(), False
+        except subprocess.TimeoutExpired:
+            pass
+        if wall_clock() >= deadline:
+            break
+    killed = stop_run(p, exited)
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+    note = f"\n[auto-update-sched] {timeout_s}秒（パソコンの停止時間を含む）で終わらなかったため打ち切り"
+    if killed:
+        note += "（SIGTERM で終わらなかったため SIGKILL）"
+    return None, output() + note.encode(), True
+
+
 def run_once(scheduled, late=False):
     cmd = shlex.split(os.environ["FB_SCHED_CMD"]) if os.environ.get("FB_SCHED_CMD") else DEFAULT_CMD
     start = dt.datetime.now(JST)
@@ -148,13 +303,10 @@ def run_once(scheduled, late=False):
     t0 = time.time()
     try:
         env = dict(os.environ, FB_SCHED_SLOT_MIN=str(scheduled.minute))
-        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=RUN_TIMEOUT_S, env=env)
-        rc, out = p.returncode, (p.stdout or "") + (p.stderr or "")
-    except subprocess.TimeoutExpired as e:
-        rc = None
-        out = ((e.stdout or b"") if isinstance(e.stdout, bytes) else (e.stdout or ""))
-        out = out.decode("utf-8", "replace") if isinstance(out, bytes) else out
-        out += f"\n[auto-update-sched] {RUN_TIMEOUT_S}秒で終わらなかったため打ち切り"
+        rc, raw, timed_out = run_with_wall_timeout(cmd, RUN_TIMEOUT_S, env)
+        out = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
+        if timed_out:
+            rc = None
     except Exception as e:  # noqa: BLE001
         rc, out = None, f"[auto-update-sched] 起動に失敗: {type(e).__name__}: {e}"
     end = dt.datetime.now(JST)
