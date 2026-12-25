@@ -1,6 +1,6 @@
 // Flight Buddy main
 (function () {
-  const APP_VERSION = '1.9.166';
+  const APP_VERSION = '1.9.167';
   const $ = (id) => document.getElementById(id);
   const esc = window.FBWx.esc;
   const SUN_SRC = 'NOAA Solar Calculator（Meeus『Astronomical Algorithms』）';   // js/sun.js の式の出典
@@ -1222,11 +1222,26 @@
     if (mode === 'area') { renderNotamArea(); window.FBAreaMap && window.FBAreaMap.invalidate(); }
     if (mode === 'ground') renderNotamGround();
   }
+  // NOTAM 地上図の初期空港（龍斗さん 2026-12-26 07:53 JST「ほかの画面と同じ決まり（DUTYの最初の便の出発空港、なければ東京駅に一番近い空港）にして。出発空港の地上図がない時は東京駅に一番近い空港で」）
+  //   ほかの画面と同じ dutyFirstDep / nearestCenterAirport を使う。地上図がある空港＝表示する空港のうち、パックに地上図が入っている空港（宇部・広島は地上図側で外れる）。
+  //   DUTY の一番早い出発空港に地上図があればそれ。DUTY が無い、または出発空港の地上図が無いときは、地上図がある空港のうち東京駅に一番近い空港。
+  //   ref はほかの画面の defaultAirport と同じ「DUTY の一番早い出発空港」（無ければ null）。手で選んだ空港は、これが変わるまで覚えておく。
+  const GROUND_SKIP_APP = new Set(['RJDC', 'RJOA']);
+  function groundChartAirports() {
+    const g = state.pack?.ground || {};
+    return displayAirports().filter((i) => !GROUND_SKIP_APP.has(i) && g[i]);
+  }
+  function groundInitialAirport() {
+    const ref = dutyFirstDep(displayAirports());
+    const list = groundChartAirports();
+    if (!list.length) return { id: null, ref };
+    return { id: ref && list.includes(ref) ? ref : nearestCenterAirport(list), ref };
+  }
   function renderNotamGround() {
     const el = $('notam-ground'); if (!el || !window.FBGround) return;
     const names = {};
     for (const icao of displayAirports()) names[icao] = `${apName(icao)} ${apCodes(icao)}`;
-    window.FBGround.render(el, state.pack, { airports: displayAirports(), names });
+    window.FBGround.render(el, state.pack, { airports: displayAirports(), names, initial: groundInitialAirport() });
   }
   function renderNotam() {
     applyNotamMode();

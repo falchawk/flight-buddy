@@ -19,7 +19,7 @@
     activity: ['uas', 'balloon', 'fireworks', 'pg', 'acro', 'coord'],
   };
   const ui = {
-    icao: null, on: true,
+    icao: null, picked: false, pickRef: null, on: true,
     filter: { closed: true, restr: true, other: true, obst: true, activity: true },
     time: 'now', at: '', sel: null, hi: [],
     scope: 'airport', photo: true,
@@ -1222,7 +1222,13 @@
     const GROUND_SKIP = new Set(['RJDC', 'RJOA']);
     const airports = ((ctx && ctx.airports) || []).filter((i) => !GROUND_SKIP.has(i));
     const names = (ctx && ctx.names) || {};
-    if (!ui.icao || !airports.includes(ui.icao)) ui.icao = airports[0] || ui.icao;
+    // 初期空港：app.js の groundInitialAirport（DUTY の一番早い出発空港、なければ地上図がある空港のうち東京駅に一番近い空港）。
+    // 手で選んだ空港はアプリを開いているあいだ覚える。DUTY の一番早い出発空港が変わったら初期空港に戻す（ほかの画面の initialAirport と同じ）。
+    const init = ctx && ctx.initial;
+    if (init) {
+      const keep = ui.picked && ui.icao && airports.includes(ui.icao) && ui.pickRef === init.ref;
+      if (!keep) { ui.picked = false; ui.icao = (init.id && airports.includes(init.id)) ? init.id : (airports[0] || ui.icao); }
+    } else if (!ui.icao || !airports.includes(ui.icao)) ui.icao = airports[0] || ui.icao;
     const icao = ui.icao;
     const g = pack?.ground?.[icao];
     const chips = airports.map((i) => `<button type="button" class="chip${i === icao ? ' active' : ''}" data-icao="${esc(i)}">${esc(i)}</button>`).join('');
@@ -1395,7 +1401,7 @@
   function bindChrome(el) {
     el.querySelectorAll('.gc-airports .chip').forEach((b) => {
       b.onclick = () => {
-        ui.icao = b.dataset.icao; ui.sel = null; ui.hi = [];
+        ui.icao = b.dataset.icao; ui.picked = true; ui.pickRef = (lastCtx && lastCtx.initial) ? lastCtx.initial.ref : null; ui.sel = null; ui.hi = [];
         ui.viewA = { x: 0, y: 0, s: 1 }; ui.viewW = { x: 0, y: 0, s: 1 };
         rerender();
       };
