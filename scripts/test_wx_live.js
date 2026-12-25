@@ -99,10 +99,25 @@ assert.strictEqual(m.live.atis, false);
 assert.strictEqual(m.atisFetchedAt, '2026-11-29T14:03:27Z');
 assert.ok(L.atisTime(packClose) === L.parseIso('2026-11-29T14:03:27Z'), 'CLOSE uses fetchedAt');
 
-// No pack ATIS, only a 4-day-old live ATIS → show it but mark STALE, not LIVE
+// No pack ATIS, only a 4-day-old live ATIS → 取得から1時間を超えた LIVE の ATIS は出さない
+// （龍斗さん 2026-12-25 14:01 JST「パックと同じく1時間を超えたら出さない」）
 m = L.mergeAirport(packWx, null, liveStaleAtis);
-assert.ok(m.atis.text.includes('250319Z'));
-assert.strictEqual(m.live.atis, 'stale');
+assert.strictEqual(m.atis, null);
+assert.strictEqual(m.live.atis, false);
+
+// 1時間の境目：ちょうど1時間は出す、1時間を超えたら出さない（パックの MAX_AGE_H["atis"] = 1.0 と同じ）
+const ago = (ms) => new Date(Date.now() - ms).toISOString();
+const liveAt = (fetchedAt) => ({ metar: [], atis: { text: 'ATIS RJTT B 0100Z', time: null }, atisSource: 'SWIM', atisFetchedAt: fetchedAt });
+m = L.mergeAirport(packWx, null, liveAt(ago(59 * 60 * 1000)));
+assert.ok(m.atis && m.atis.text.includes('ATIS RJTT B'), '59分前に取得した LIVE ATIS は出す');
+m = L.mergeAirport(packWx, null, liveAt(ago(61 * 60 * 1000)));
+assert.strictEqual(m.atis, null, '61分前に取得した LIVE ATIS は出さない');
+m = L.mergeAirport(packWx, null, liveAt(null));
+assert.strictEqual(m.atis, null, '取得時刻が読めない LIVE ATIS は出さない（パックと同じ）');
+// 古い LIVE ATIS でもパックの ATIS があればパックを出す
+m = L.mergeAirport(packWx, { text: 'ATIS RJTT A 0000Z', fetchedAt: ago(10 * 60 * 1000) }, liveAt(ago(3 * 3600 * 1000)));
+assert.strictEqual(m.atis.text, 'ATIS RJTT A 0000Z');
+assert.strictEqual(m.live.atis, false);
 assert.strictEqual(L.STALE_MS, 90 * 60 * 1000, 'ATIS LIVE/STALE is 90 minutes');
 assert.ok(L.tag('stale').includes('STALE'));
 assert.ok(![L.tag('stale'), L.tag(true), L.tag(false)].some((t) => t.includes('title=')), 'no title tooltips');

@@ -492,7 +492,7 @@ def _merge_metar_lists(primary, secondary):
 
 
 def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None, profile_part=None, metair=None):
-    """METAR/METAR AUTO/SPECI・TAF は SWIM プロファイル → MetAir → AWC（パックと同じ優先順、観測が新しい AWC は採用）。
+    """METAR/METAR AUTO/SPECI・TAF は発出時刻が新しい報、同じ時刻なら SWIM → MetAir → AWC（パックと同じ選び方）。
     ATIS は SWIM（atis_part＝run.js が書いた swim.json の atis）。"""
     ref = ref or now_utc()
     if atis_list is None or prof_list is None:
@@ -513,42 +513,43 @@ def build_payload(cfg, atis_part, awc, ref=None, atis_list=None, prof_list=None,
         taf = aw.get("taf") or None
         taf_src = "AWC" if taf else None
 
-        # METAR ① SWIM 空港プロファイル（AWC の観測が厳密に新しい時だけ AWC）
+        # METAR：発出（観測）時刻が新しい報。同じ時刻なら SWIM > MetAir > AWC（龍斗さん 2026-12-25 14:01 JST「直していい」）
         p = prof_by.get(icao) or {}
+        awc_list = list(metars)
+        awc_m0 = awc_list[0] if awc_list else None
+        cands = []   # (source, rank, time, entry)
         sm = (p.get("metarText") or "").strip() or None
         if sm and build_pack.is_real_report(sm):
             sm_entry = metar_entry(sm, ref, "SWIM")
             if sm_entry:
-                obs = sm_entry.get("obsTime")
-                awc_m0 = metars[0] if metars else None
-                if not (awc_m0 and awc_m0.get("obsTime") and obs and awc_m0["obsTime"] > obs):
-                    metars = _merge_metar_lists([sm_entry], [m for m in metars if not obs or (m.get("obsTime") or "") < obs])
-                    metar_src = "SWIM"
-
-        # METAR ② MetAir（SWIM で決まらなかった時だけ。AWC の観測が厳密に新しい時だけ AWC）
+                cands.append(("SWIM", 3, sm_entry.get("obsTime"), sm_entry))
         mm = (ma_m.get(icao) or "").strip() or None
-        if metar_src != "SWIM" and mm and build_pack.is_real_report(mm):
+        if mm and build_pack.is_real_report(mm):
             mm_entry = metar_entry(mm, ref, "MetAir")
             if mm_entry:
-                obs = mm_entry.get("obsTime")
-                awc_m0 = metars[0] if metars else None
-                if not (awc_m0 and awc_m0.get("obsTime") and obs and awc_m0["obsTime"] > obs):
-                    metars = _merge_metar_lists([mm_entry], [m for m in metars if not obs or (m.get("obsTime") or "") < obs])
-                    metar_src = "MetAir"
+                cands.append(("MetAir", 2, mm_entry.get("obsTime"), mm_entry))
+        if awc_m0:
+            cands.append(("AWC", 1, awc_m0.get("obsTime"), awc_m0))
+        best = swim_staging._best_candidate(cands, swim_staging._time_newer)
+        if best and best[0] != "AWC":
+            obs = best[2]
+            metars = _merge_metar_lists([best[3]], [m for m in awc_list if not obs or (m.get("obsTime") or "") < obs])
+            metar_src = best[0]
 
-        # TAF ① SWIM 空港プロファイル（AWC の発表が厳密に新しい時だけ AWC）
+        # TAF：発表時刻が新しい報。同じ時刻なら SWIM > MetAir > AWC
+        tcands = []   # (source, rank, ddhhmm, raw)
         st = (p.get("tafText") or "").strip() or None
         if st and build_pack.is_real_report(st):
-            if not swim_staging._awc_taf_newer(taf, st):
-                taf = {"raw": st, "issueTime": taf_issue(st, ref), "validFrom": None, "validTo": None, "source": "SWIM"}
-                taf_src = "SWIM"
-
-        # TAF ② MetAir（SWIM で決まらなかった時だけ。AWC の発表が厳密に新しい時だけ AWC）
+            tcands.append(("SWIM", 3, swim_staging._taf_ddhhmm(st), st))
         mt = (ma_t.get(icao) or "").strip() or None
-        if taf_src != "SWIM" and mt and build_pack.is_real_report(mt):
-            if not swim_staging._awc_taf_newer(taf, mt):
-                taf = {"raw": mt, "issueTime": taf_issue(mt, ref), "validFrom": None, "validTo": None, "source": "MetAir"}
-                taf_src = "MetAir"
+        if mt and build_pack.is_real_report(mt):
+            tcands.append(("MetAir", 2, swim_staging._taf_ddhhmm(mt), mt))
+        if taf:
+            tcands.append(("AWC", 1, swim_staging._taf_ddhhmm(taf.get("raw")), taf.get("raw")))
+        tbest = swim_staging._best_candidate(tcands, swim_staging._ddhhmm_newer)
+        if tbest and tbest[0] != "AWC":
+            taf = {"raw": tbest[3], "issueTime": taf_issue(tbest[3], ref), "validFrom": None, "validTo": None, "source": tbest[0]}
+            taf_src = tbest[0]
 
         if metars:
             if metar_src == "SWIM":
@@ -941,6 +942,9 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
         if res is not None:
             atis_part = res.get("atis")
             atis_state = "ok" if res.get("ok") else "fail"
+            if not res.get("ok") and "SWIM SKIP maintenance" in str(res.get("reason") or res.get("line") or ""):
+                # メンテナンス時間帯の見送りを失敗と書かない（動作記録だけ）
+                atis_state = "skip(maintenance-file-invalid)" if "maintenance-file-invalid" in str(res.get("reason") or res.get("line") or "") else "skip(maintenance)"
             if res.get("reason") == "lock-timeout":
                 atis_state = "skip(lock)"
     if atis_part is None:
@@ -983,6 +987,8 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
                 if pres is not None:
                     profile_part = pres.get("profile")
                     prof_state = "ok" if pres.get("ok") else "fail"
+                    if not pres.get("ok") and "SWIM SKIP maintenance" in str(pres.get("reason") or pres.get("line") or ""):
+                        prof_state = "skip(maintenance-file-invalid)" if "maintenance-file-invalid" in str(pres.get("reason") or pres.get("line") or "") else "skip(maintenance)"
                     if pres.get("reason") == "lock-timeout":
                         prof_state = "skip(lock)"
         if metair_override is None:
@@ -1048,7 +1054,7 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
           f"airports={len(payload['airports'])} awc={'ok' if awc.get('ok') else awc.get('error') or 'fail'} "
           f"awcAirports={len(covered)} metar={metar_n}(swim:{stats['metarSwim']},metair:{stats['metarMetair']},awc:{stats['metarAwc']}) "
           f"taf={taf_n}(swim:{stats['tafSwim']},metair:{stats['tafMetair']},awc:{stats['tafAwc']}) speci={stats['speci']} "
-          f"swimAtis={atis_state} atis={stats['atis']} lastAtisReq={state.get('lastAtisRequestAt')} "
+          f"swimAtis={atis_state} atis={stats['atis'] if atis_fresh else 0} lastAtisReq={state.get('lastAtisRequestAt')} "
           f"swimProfile={prof_state} metair={metair_state} "
           f"kv={kv} writesToday={writes_today} t={dt_s:.0f}s", flush=True)
     return 0 if (metar_n or stats["atis"] or payload.get("airports")) else 1

@@ -204,6 +204,35 @@ def _fresh(wx, e):
         e["fetchedAt"] = wx.get("fetchedAt")
 
 
+def _taf_ddhhmm(raw):
+    m = re.search(r"\b(\d{6})Z\b", raw or "")
+    return m.group(1) if m else ""
+
+
+def _time_newer(a, b):
+    """ISO 時刻 a が b より新しいか（どちらか不明なら False）。"""
+    return bool(a and b and a > b)
+
+
+def _ddhhmm_newer(a, b):
+    """TAF の発表 ddhhmmZ の a が b より新しいか（SWIM と同じ比べ方。どちらか不明なら False）。"""
+    return bool(a and b and a > b and abs(int(a[:2]) - int(b[:2])) < 2)
+
+
+def _best_candidate(cands, newer):
+    """cands＝(source, rank, time, raw)。時刻が新しいものを採り、同じ時刻（新旧を決められない時を含む）なら rank の高い出典。"""
+    best = None
+    for c in cands:
+        if best is None:
+            best = c
+            continue
+        if newer(c[2], best[2]):
+            best = c
+        elif not newer(best[2], c[2]) and c[1] > best[1]:
+            best = c
+    return best
+
+
 def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None, metair=None):
     """wx-brief main と同じ優先順位で、targets（SWIM 対象空港）の METAR/TAF の出典を決める。
     SWIM の空港プロファイルは SWIM への負荷を抑えるため30分ごとの取得なので、AWC の観測（発表）の方が
@@ -236,36 +265,33 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None, metair=None)
         else:
             why = "SWIM 空港プロファイルを取得できませんでした"
         sm, st = _clean(p.get("metarText")), _clean(p.get("tafText"))
-        awc_m = (e.get("metar") or [None])[0]
-        # METAR
+        mm = _clean(((metair or {}).get("metarByIcao") or {}).get(icao))
+        mt = _clean(((metair or {}).get("tafByIcao") or {}).get(icao))
+        # METAR：発出（観測）時刻が新しい報。同じ時刻なら SWIM > MetAir > AWC（龍斗さん 2026-12-25 14:01 JST「直していい」）
+        awc_list = list(e.get("metar") or [])
+        awc_m = awc_list[0] if awc_list else None
+        cands = []   # (source, rank, time, raw)
         if sm:
-            obs = _metar_obs_iso(sm, now)
-            if awc_m and awc_m.get("obsTime") and obs and awc_m["obsTime"] > obs:
-                e["swimFailReason"] = f"SWIM の METAR（{obs[8:10]}日{obs[11:16]}Z）より AWC の観測が新しいため AWC を表示"
-            else:
-                e["metar"] = [{"raw": sm, "obsTime": obs, "source": "SWIM", "fltCat": classify_metar(sm, icao)}] + [
-                    m for m in (e.get("metar") or []) if not obs or (m.get("obsTime") or "") < obs]
-                e["metarSource"] = "SWIM"
-                e["metar"] = _trim_3h(e["metar"])   # 最新（SWIM）の観測時刻から 3 時間以内に揃える
-                e["ok"] = True
-                if e.get("carriedOver"):   # 今回 SWIM から新しい報が取れたので「前回の値」ではない
-                    e.pop("carriedOver", None)
-                    e["error"] = None
-                    e["fetchedAt"] = wx.get("fetchedAt")
+            cands.append(("SWIM", 3, _metar_obs_iso(sm, now), sm))
         else:
             e["swimFailReason"] = why
-        # METAR ② MetAir（SWIM で決まらなかった時だけ。AWC の観測の方が新しければ AWC）
-        mm = _clean(((metair or {}).get("metarByIcao") or {}).get(icao))
-        if e.get("metarSource") != "SWIM" and mm:
-            obs = _metar_obs_iso(mm, now)
-            awc_m = (e.get("metar") or [None])[0]
-            if awc_m and awc_m.get("obsTime") and obs and awc_m["obsTime"] > obs:
-                e["metairFailReason"] = f"MetAir の METAR（{obs[8:10]}日{obs[11:16]}Z）より AWC の観測が新しいため AWC を表示"
-            else:
-                e["metar"] = _trim_3h([{"raw": mm, "obsTime": obs, "source": "MetAir", "fltCat": classify_metar(mm, icao)}] + [
-                    m for m in (e.get("metar") or []) if not obs or (m.get("obsTime") or "") < obs])
-                e["metarSource"] = "MetAir"
-                _fresh(wx, e)
+        if mm:
+            cands.append(("MetAir", 2, _metar_obs_iso(mm, now), mm))
+        if awc_m:
+            cands.append(("AWC", 1, awc_m.get("obsTime"), awc_m.get("raw")))
+        best = _best_candidate(cands, _time_newer)
+        if best and best[0] != "AWC":
+            src, _, obs, raw = best
+            e["metar"] = _trim_3h([{"raw": raw, "obsTime": obs, "source": src, "fltCat": classify_metar(raw, icao)}] + [
+                m for m in awc_list if not obs or (m.get("obsTime") or "") < obs])
+            e["metarSource"] = src
+            _fresh(wx, e)
+        sm_obs = _metar_obs_iso(sm, now) if sm else None
+        mm_obs = _metar_obs_iso(mm, now) if mm else None
+        if sm and best and best[0] != "SWIM" and awc_m and awc_m.get("obsTime") and sm_obs and awc_m["obsTime"] > sm_obs:
+            e["swimFailReason"] = f"SWIM の METAR（{sm_obs[8:10]}日{sm_obs[11:16]}Z）より AWC の観測が新しいため AWC を表示"
+        if mm and best and best[0] == "AWC" and awc_m and awc_m.get("obsTime") and mm_obs and awc_m["obsTime"] > mm_obs:
+            e["metairFailReason"] = f"MetAir の METAR（{mm_obs[8:10]}日{mm_obs[11:16]}Z）より AWC の観測が新しいため AWC を表示"
         if not e.get("metar") and ogimet_fn:
             og = ogimet_fn(icao) or {"ok": False, "reason": "未確認"}
             if og.get("ok"):
@@ -275,33 +301,26 @@ def apply_priority(wx, swim, targets, ogimet_fn=None, fetched=None, metair=None)
                 e["ok"] = True
             else:
                 e["ogimetFailReason"] = og.get("reason")
-        # TAF
+        # TAF：発表時刻が新しい報。同じ時刻なら SWIM > MetAir > AWC
+        awc_t = e.get("taf") if e.get("tafSource") == "AWC" else None
+        tcands = []   # (source, rank, ddhhmm, raw)
         if st:
-            m = re.search(r"\b(\d{2})(\d{2})(\d{2})Z\b", st)
-            awc_t = e.get("taf") or {}
-            swim_issue = f"{m[1]}{m[2]}{m[3]}" if m else ""
-            awc_issue = re.search(r"\b(\d{6})Z\b", awc_t.get("raw") or "")
-            if awc_issue and swim_issue and awc_issue[1] > swim_issue and abs(int(awc_issue[1][:2]) - int(swim_issue[:2])) < 2:
-                e["swimTafFailReason"] = "SWIM の TAF より AWC の発表が新しいため AWC を表示"
-            else:
-                e["taf"] = {"raw": st, "issueTime": None, "validFrom": None, "validTo": None, "source": "SWIM"}
-                e["tafSource"] = "SWIM"
-                e["ok"] = True
-                if e.get("carriedOver"):
-                    e.pop("carriedOver", None)
-                    e["error"] = None
-                    e["fetchedAt"] = wx.get("fetchedAt")
+            tcands.append(("SWIM", 3, _taf_ddhhmm(st), st))
         else:
             e["swimTafFailReason"] = why
-        # TAF ② MetAir（SWIM で決まらなかった時だけ。AWC の発表の方が新しければ AWC）
-        mt = _clean(((metair or {}).get("tafByIcao") or {}).get(icao))
-        if e.get("tafSource") != "SWIM" and mt:
-            if _awc_taf_newer(e.get("taf"), mt):
-                e["metairTafFailReason"] = "MetAir の TAF より AWC の発表が新しいため AWC を表示"
-            else:
-                e["taf"] = {"raw": mt, "issueTime": None, "validFrom": None, "validTo": None, "source": "MetAir"}
-                e["tafSource"] = "MetAir"
-                _fresh(wx, e)
+        if mt:
+            tcands.append(("MetAir", 2, _taf_ddhhmm(mt), mt))
+        if awc_t:
+            tcands.append(("AWC", 1, _taf_ddhhmm(awc_t.get("raw")), awc_t.get("raw")))
+        tbest = _best_candidate(tcands, _ddhhmm_newer)
+        if tbest and tbest[0] != "AWC":
+            e["taf"] = {"raw": tbest[3], "issueTime": None, "validFrom": None, "validTo": None, "source": tbest[0]}
+            e["tafSource"] = tbest[0]
+            _fresh(wx, e)
+        if st and tbest and tbest[0] != "SWIM" and _awc_taf_newer(awc_t, st):
+            e["swimTafFailReason"] = "SWIM の TAF より AWC の発表が新しいため AWC を表示"
+        if mt and tbest and tbest[0] == "AWC" and _awc_taf_newer(awc_t, mt):
+            e["metairTafFailReason"] = "MetAir の TAF より AWC の発表が新しいため AWC を表示"
     # SWIM 対象外（海外など）で、今回 AWC に問い合わせて METAR が無かった空港は Ogimet の結果を採る
     for icao, e in wx["airports"].items():
         if icao in targets or (fetched is not None and icao not in fetched) or e.get("metar") or not ogimet_fn:

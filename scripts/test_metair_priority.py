@@ -99,6 +99,19 @@ class Priority(unittest.TestCase):
             swim_staging.apply_priority(wx, swim, ["RJTT"], None, {"RJTT"}, metair)
         finally:
             swim_staging.env_note = orig
+        # 2026-12-25 14:01 JST「直していい」：発出時刻が新しい報を採る（ここでは MetAir T2 > SWIM T1）
+        self.assertEqual(wx["airports"]["RJTT"]["metarSource"], "MetAir")
+
+    def test_swim_first_on_same_time(self):
+        wx = {"fetchedAt": iso(NOW), "airports": {"RJTT": awc("RJTT", T1)}}
+        swim = {"envSet": True, "profile": {"ok": True, "byIcao": {"RJTT": {"ok": True, "metarText": f"METAR RJTT {z(T2)} 01005KT CAVOK 05/00 Q1020"}}}}
+        metair = {"metarByIcao": {"RJTT": f"METAR RJTT {z(T2)} 02005KT CAVOK 05/00 Q1020"}}
+        orig = swim_staging.env_note
+        swim_staging.env_note = lambda s: None
+        try:
+            swim_staging.apply_priority(wx, swim, ["RJTT"], None, {"RJTT"}, metair)
+        finally:
+            swim_staging.env_note = orig
         self.assertEqual(wx["airports"]["RJTT"]["metarSource"], "SWIM")
 
     def test_no_metair_same_as_before(self):

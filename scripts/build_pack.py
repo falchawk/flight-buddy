@@ -234,6 +234,20 @@ def expire_carry(prev, now):
     return prev
 
 
+def prev_metair_reports(prev_wx):
+    """前回パックで MetAir が出典だった METAR / TAF を、metair_wx.fetch と同じ形（metarByIcao / tafByIcao）で返す。"""
+    out = {"metarByIcao": {}, "tafByIcao": {}}
+    for icao, e in ((prev_wx or {}).get("airports") or {}).items():
+        ms = e.get("metar") or []
+        m0 = ms[0] if ms else None
+        if m0 and (e.get("metarSource") or m0.get("source")) == "MetAir" and m0.get("raw"):
+            out["metarByIcao"][icao] = m0["raw"]
+        t = e.get("taf")
+        if t and (e.get("tafSource") or t.get("source")) == "MetAir" and t.get("raw"):
+            out["tafByIcao"][icao] = t["raw"]
+    return out
+
+
 def fetch_wx(airports, prev_wx, foreign=frozenset()):
     """METAR/TAF（AWC）。国内は毎回（15分ごと）。海外空港は1時間に1回だけ（schedule の wx_foreign。新規追加の空港は直ちに）。
     海外で今回取らない空港は、前回パックの値をそのまま（取得時刻 fetchedAt も前回のまま）引き継ぐ。
@@ -878,6 +892,10 @@ def build(args):
         og = ogimet_prefetch([i for i in fetched if not (wx["airports"].get(i) or {}).get("metar")
                               and i not in ((metair or {}).get("metarByIcao") or {})],
                              slow=frozenset(i for i, e in wx["airports"].items() if e.get("lastMetarObs")))
+        if metair is None and (getattr(args, "no_metair", False) or os.environ.get("FB_NO_METAIR")):
+            # :00/:30 の回（MetAir の METAR/TAF を取らない）：前回パックの MetAir の報を候補にして、AWC より新しいか同じ時刻なら残す
+            # （龍斗さん 2026-12-25 14:01 JST「直していい。同じ時刻でも元の優先順位通りでmetair＞AWC」）
+            metair = prev_metair_reports(prev_wx)
         swim_staging.apply_priority(wx, swim, [t for t in targets if t in airports], lambda i: og.get(i), fetched, metair)
         write_json(os.path.join(pack_dir, "wx.json"), wx)
         ok_n = sum(1 for e in wx["airports"].values() if e.get("ok") and not e.get("carriedOver"))

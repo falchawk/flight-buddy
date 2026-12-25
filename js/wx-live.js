@@ -86,6 +86,14 @@
     return isFresh(fetchedAt) ? true : 'stale';
   }
 
+  // パックの決まり（scripts/swim_staging.py の MAX_AGE_H["atis"] = 1.0）と同じ：取得時刻から 1 時間を超えたら古い。取得時刻が読めなければ古い扱い
+  const ATIS_MAX_AGE_H = 1.0;
+  function atisOlderThanPackLimit(fetchedAt) {
+    const t = parseIso(fetchedAt);
+    if (!Number.isFinite(t)) return true;
+    return (Date.now() - t) / 3600000 > ATIS_MAX_AGE_H;
+  }
+
   function isSpeci(m) {
     if (!m) return false;
     if (m.type === 'SPECI') return true;
@@ -107,7 +115,9 @@
     const packA = packAtis && (packAtis.text ? packAtis : null);
     const liveA0 = liveAp && liveAp.atis && liveAp.atis.text ? liveAp.atis : (liveAp && liveAp.atis) || null;
     const liveA = liveA0 ? { ...liveA0, fetchedAt: (liveAp && liveAp.atisFetchedAt) || liveA0.fetchedAt } : null;
-    const useLiveA = !packSnapshotNewer(packA && packA.fetchedAt, liveA && liveA.fetchedAt)
+    // LIVE の ATIS も、パックと同じく取得から1時間を超えたら使わない（龍斗さん 2026-12-25 14:01 JST「パックと同じく1時間を超えたら出さない」）
+    const liveAOk = liveA && !atisOlderThanPackLimit(liveA.fetchedAt);
+    const useLiveA = !!liveAOk && !packSnapshotNewer(packA && packA.fetchedAt, liveA && liveA.fetchedAt)
       && isNewer(atisTime(liveA), atisTime(packA));
     const metar = useLiveM ? liveM : packM;
     const taf = useLiveT ? liveT : packT;
@@ -289,7 +299,7 @@
 
   const api = {
     SCHEMA, POLL_MS, LS_KEY,
-    relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, shouldUseLive, sourceRank, isSpeci,
+    relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, atisOlderThanPackLimit, ATIS_MAX_AGE_H, shouldUseLive, sourceRank, isSpeci,
     mergeAirport, mergedWx, mergedAtis, loadPersisted, savePersisted,
     hydrateFromPersist, poll, start, stop, pill, tag, ageText, STALE_MS, isFresh, liveFlag,
     get data() { return state.data; },

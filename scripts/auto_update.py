@@ -407,6 +407,11 @@ def refresh_swim(staging, parts):
         for k in ("fetched", "ok"):
             kv[k] = "+".join([p for p in kv.get(k, "").split("+") if p and p != "none"] + ["atis"])
     if line.startswith("SWIM SKIP"):
+        # メンテナンス時間帯の見送りを「認証情報なし」と書かない（動作記録だけ。龍斗さん 2026-12-25 14:01 JST「直していい」）
+        if "maintenance-file-invalid" in line:
+            return "skip(maintenance-file-invalid)", [], []
+        if "maintenance" in line:
+            return "skip(maintenance)", [], []
         return "skip(no-creds)", [], []
     if r.returncode == 0 and line.startswith("SWIM OK"):
         ok = [p for p in kv.get("ok", "").split("+") if p and p != "none"]
