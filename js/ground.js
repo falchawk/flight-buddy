@@ -689,7 +689,7 @@
     });
     const placed = [];
     const minClear = 22;
-    const fonts = showAll ? [12, 10.5, 9.5] : [12.5, 11];
+    const fonts = showAll ? [10, 8.5, 7.5] : [10.5, 9];
     const collectFor = (t) => {
       const samples = [];
       let visM = 0;
@@ -733,6 +733,130 @@
       const pool = (preferred.length ? preferred : samples).slice();
       return { t, samples, pool, wantN, visM, visPx };
     };
+    // 案C（龍斗さん 2026-12-25 15:35 JST「案C：線に沿ってずらし、滑走路も避ける（おすすめ）」）
+    // 重なりを避けるときは線から直角にずらさず、自分の誘導路の線に沿って前後にずらす（文字の中心は常に自分の線の上）。
+    // 文字の範囲が滑走路や滑走路番号の黒い四角にかかる場所には置かない。
+    const oLL = layout.origin, scLL = layout.scale;
+    const rwHalf = Math.max(5, 58 / V.mpp) / 2 * s;
+    const rwyPolys = [];
+    const rwyNumBoxes = [];
+    for (const r of layout.runways || []) {
+      const p = decLine(r.pts, oLL, scLL);
+      if (p.length < 2) continue;
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = toScreen(p[i]), b = toScreen(p[i + 1]);
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+        const nx = -dy / L * rwHalf, ny = dx / L * rwHalf;
+        rwyPolys.push([[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]);
+      }
+      const parts = r.id.split('/');
+      for (const num of parts) {
+        const thr = thrOf(layout, r.id, num) || (num === parts[0] ? p[0] : p[p.length - 1]);
+        // labelsOf と同じ：thrOf は別の配列を返すので thr === p[0] は常に偽、other は常に p[0]。番号の位置は地図と一緒に拡大されるので 13×s
+        const other = p[0];
+        const [x, y] = toScreen(thr), [ox, oy] = toScreen(other);
+        const dx = x - ox, dy = y - oy, L = Math.hypot(dx, dy) || 1;
+        const lx = x + dx / L * 13 * s, ly = y + dy / L * 13 * s;
+        const w = Math.max(20, num.length * 8.2 + 8), h = 16;
+        rwyNumBoxes.push([lx - w / 2, ly - h / 2, lx + w / 2, ly + h / 2]);
+      }
+    }
+    const inPoly = (pt, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const segCross = (a, b, c, d) => {
+      const cr = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+      return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+    };
+    const rectHitsPoly = (R, P) => {
+      if (R.some((q) => inPoly(q, P)) || P.some((q) => inPoly(q, R))) return true;
+      for (let i = 0; i < 4; i++) for (let j = 0; j < P.length; j++) if (segCross(R[i], R[(i + 1) % 4], P[j], P[(j + 1) % P.length])) return true;
+      return false;
+    };
+    // 水平の文字＋白い縁取り（幅3）の範囲
+    const textRect = (ref, sx, sy, fs) => {
+      const hw = ref.length * fs * 0.36 + 2, hh = fs * 0.5 + 2;
+      return [[sx - hw, sy - hh], [sx + hw, sy - hh], [sx + hw, sy + hh], [sx - hw, sy + hh]];
+    };
+    const onRunwayArea = (ref, sx, sy, fs) => {
+      const R = textRect(ref, sx, sy, fs);
+      if (rwyPolys.some((P) => rectHitsPoly(R, P))) return true;
+      return rwyNumBoxes.some((b) => !(R[2][0] < b[0] || R[0][0] > b[2] || R[2][1] < b[1] || R[0][1] > b[3]));
+    };
+    // 同じ名前の線のうち、端どうしがつながっているものを1本の線としてたどれるようにする
+    const chainsOf = (t) => {
+      if (t._chains) return t._chains;
+      const ways = t.ways.map((w) => w.slice());
+      const used = new Array(ways.length).fill(false);
+      const chains = [];
+      const nearEnd = (a, b) => distM(a, b) < 1.5;
+      for (let i = 0; i < ways.length; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        let chain = ways[i].slice();
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (let j = 0; j < ways.length; j++) {
+            if (used[j]) continue;
+            const w = ways[j];
+            if (nearEnd(chain[chain.length - 1], w[0])) chain = chain.concat(w.slice(1));
+            else if (nearEnd(chain[chain.length - 1], w[w.length - 1])) chain = chain.concat(w.slice(0, -1).reverse());
+            else if (nearEnd(chain[0], w[w.length - 1])) chain = w.slice(0, -1).concat(chain);
+            else if (nearEnd(chain[0], w[0])) chain = w.slice(1).reverse().concat(chain);
+            else continue;
+            used[j] = true;
+            grew = true;
+          }
+        }
+        chains.push(chain);
+      }
+      t._chains = chains;
+      return chains;
+    };
+    const chainOf = (t, way, pt) => {
+      const chains = chainsOf(t);
+      let best = null, bd = Infinity;
+      for (const c of chains) {
+        const d = distToWay(pt, c);
+        if (d < bd) { bd = d; best = c; }
+      }
+      return best || way;
+    };
+    // 線を画面上でたどり、標本点から distPx（画面px、符号つき）進んだ点。線の端を越えたら null
+    const alongShift = (way, pt, distPx) => {
+      if (!distPx) return pt;
+      const sp = way.map(toScreen);
+      const segL = [];
+      for (let i = 0; i < sp.length - 1; i++) segL.push(Math.hypot(sp[i + 1][0] - sp[i][0], sp[i + 1][1] - sp[i][1]));
+      const ps = toScreen(pt);
+      let best = Infinity, bestArc = 0, acc0 = 0;
+      for (let i = 0; i < sp.length - 1; i++) {
+        const a = sp[i], b = sp[i + 1];
+        const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy;
+        const u = l2 ? Math.max(0, Math.min(1, ((ps[0] - a[0]) * vx + (ps[1] - a[1]) * vy) / l2)) : 0;
+        const d = Math.hypot(ps[0] - (a[0] + u * vx), ps[1] - (a[1] + u * vy));
+        if (d < best) { best = d; bestArc = acc0 + u * segL[i]; }
+        acc0 += segL[i];
+      }
+      const target = bestArc + distPx;
+      if (target < 0 || target > acc0) return null;
+      let acc = 0;
+      for (let i = 0; i < way.length - 1; i++) {
+        if (acc + segL[i] >= target || i === way.length - 2) {
+          const u = segL[i] ? Math.max(0, Math.min(1, (target - acc) / segL[i])) : 0;
+          return [way[i][0] + (way[i + 1][0] - way[i][0]) * u, way[i][1] + (way[i + 1][1] - way[i][1]) * u];
+        }
+        acc += segL[i];
+      }
+      return null;
+    };
     const tryAt = (ref, sx, sy, fs, deg, clear) => {
       const h = fs + 5;
       const w = Math.max(h, ref.length * fs * 0.72 + 7);
@@ -740,34 +864,70 @@
       if (collide(sx, sy, bw + 2, bh + 2)) return null;
       return { sx, sy, fs, w, h, bw, bh, deg, clear };
     };
-    const attempt = (ref, sm, fontsTry, allowForce) => {
+    const spotAt = (t, sm, q, needClear) => {
+      if (!q || !visible(q, showAll ? 36 : 12)) return null;
+      const dJx = minJxDist(q, jx, layout);
+      const dEnd = Math.min(distM(q, sm.way[0]), distM(q, sm.way[sm.way.length - 1]));
+      const clear = Math.min(dJx, dEnd);
+      if (needClear && clear < minClear) return null;
+      const [sx, sy] = toScreen(q);
+      return { pt: q, sx, sy, clear };
+    };
+    // 候補点：標本点そのものと、線に沿って前後 6/11/16px ずらした点
+    const spotsOf = (t, sm, needClear) => {
+      const chain = chainOf(t, sm.way, sm.pt);
+      const out = [{ pt: sm.pt, sx: sm.sx, sy: sm.sy, clear: sm.clear }];
+      for (const off of [6, 11, 16]) {
+        for (const sg of [1, -1]) {
+          const sp = spotAt(t, sm, alongShift(chain, sm.pt, sg * off), needClear);
+          if (sp) out.push(sp);
+        }
+      }
+      return out;
+    };
+    // 滑走路を避けるため、標本点から線に沿ってさらに先（20px から 3px きざみ）も探す。近い順。
+    const farSpotsOf = (t, sm, needClear) => {
+      const chain = chainOf(t, sm.way, sm.pt);
+      const out = [];
+      for (let off = 20; off <= 6000; off += 3) {
+        let any = false;
+        for (const sg of [1, -1]) {
+          const q = alongShift(chain, sm.pt, sg * off);
+          if (!q) continue;
+          any = true;
+          const sp = spotAt(t, sm, q, needClear);
+          if (sp) out.push(sp);
+        }
+        if (!any) break;
+      }
+      return out;
+    };
+    const attempt = (t, sm, fontsTry, allowForce, needClear, allowRunway, far) => {
+      const ref = t.ref;
       const deg = screenDeg(toScreen, sm.way, sm.pt);
+      const spots = far ? farSpotsOf(t, sm, needClear) : spotsOf(t, sm, needClear);
       for (const fs of fontsTry) {
-        let hit = tryAt(ref, sm.sx, sm.sy, fs, deg, sm.clear);
-        if (hit) return hit;
-        const rad = (deg + 90) * Math.PI / 180;
-        const nx = Math.cos(rad), ny = Math.sin(rad);
-        for (const off of [6, 11, 16]) {
-          hit = tryAt(ref, sm.sx + nx * off, sm.sy + ny * off, fs, deg, sm.clear);
-          if (hit) return hit;
-          hit = tryAt(ref, sm.sx - nx * off, sm.sy - ny * off, fs, deg, sm.clear);
-          if (hit) return hit;
+        for (const sp of spots) {
+          if (!allowRunway && onRunwayArea(ref, sp.sx, sp.sy, fs)) continue;
+          const hit = tryAt(ref, sp.sx, sp.sy, fs, deg, sp.clear);
+          if (hit) { hit.onRwy = onRunwayArea(ref, sp.sx, sp.sy, fs); return hit; }
         }
       }
       if (!allowForce) return null;
       const fs = fontsTry[fontsTry.length - 1];
-      const { w, h, bw, bh, deg: d2 } = (() => {
+      for (const sp of spots) {
+        if (!allowRunway && onRunwayArea(ref, sp.sx, sp.sy, fs)) continue;
         const h = fs + 5, w = Math.max(h, ref.length * fs * 0.72 + 7);
         const [bw, bh] = boxOf(w, h, deg);
-        return { w, h, bw, bh, deg };
-      })();
-      return { sx: sm.sx, sy: sm.sy, fs, w, h, bw, bh, deg, clear: sm.clear, forced: true };
+        return { sx: sp.sx, sy: sp.sy, fs, w, h, bw, bh, deg, clear: sp.clear, forced: true, onRwy: onRunwayArea(ref, sp.sx, sp.sy, fs) };
+      }
+      return null;
     };
     const commit = (t, hit) => {
       if (!hit) return null;
       const wx = (hit.sx - tx) / s, wy = (hit.sy - ty) / s;
       occupied.push([hit.sx, hit.sy, hit.bw, hit.bh]);
-      const rec = { x: wx, y: wy, fs: hit.fs, deg: hit.deg, ref: t.ref, w: hit.w, h: hit.h, clear: hit.clear, forced: !!hit.forced, sx: hit.sx, sy: hit.sy };
+      const rec = { x: wx, y: wy, fs: hit.fs, deg: hit.deg, ref: t.ref, w: hit.w, h: hit.h, clear: hit.clear, forced: !!hit.forced, onRwy: !!hit.onRwy, sx: hit.sx, sy: hit.sy };
       placed.push(rec);
       return rec;
     };
@@ -777,8 +937,10 @@
       if (job) jobs.push(job);
     }
     // 1本目：各誘導路を画面中央寄りに必ず置く（拡大時は欠落禁止。広域の幹線も落とさない）
+    // 案C：まず滑走路・滑走路番号の四角を避けて置く。避けられる場所が無ければ、消さずに線の上の同じ順の位置に残す。
     for (const job of jobs) {
-      const { t, pool } = job;
+      const { t, pool, samples } = job;
+      const needClear = samples.some((sm) => sm.clear >= minClear);
       const byCenter = pool.slice().sort((a, b) => {
         const ca = a.clear >= minClear ? 0 : 1, cb = b.clear >= minClear ? 0 : 1;
         if (ca !== cb) return ca - cb;
@@ -786,17 +948,45 @@
       });
       let hit = null;
       for (const sm of byCenter) {
-        hit = attempt(t.ref, sm, fonts, false);
+        hit = attempt(t, sm, fonts, false, needClear, false);
         if (hit) break;
       }
-      if (!hit && byCenter[0]) hit = attempt(t.ref, byCenter[0], fonts, true);
+      // 近くで滑走路を避けられないときは、同じ線の上でさらに先の滑走路の外の点を探す
+      if (!hit) {
+        for (const sm of byCenter) {
+          hit = attempt(t, sm, fonts, false, needClear, false, true);
+          if (hit) break;
+        }
+      }
+      // 滑走路の外でも、ほかの名前と重なってよいなら置ける場合（消さない）
+      if (!hit) {
+        for (const sm of byCenter) {
+          hit = attempt(t, sm, fonts, true, needClear, false);
+          if (hit) break;
+        }
+      }
+      if (!hit) {
+        for (const sm of byCenter) {
+          hit = attempt(t, sm, fonts, true, needClear, false, true);
+          if (hit) break;
+        }
+      }
+      // どうしても滑走路の外に置けない名前は消さず、線の上の同じ順の位置に残す
+      if (!hit) {
+        for (const sm of byCenter) {
+          hit = attempt(t, sm, fonts, false, needClear, true);
+          if (hit) break;
+        }
+        if (!hit && byCenter[0]) hit = attempt(t, byCenter[0], fonts, true, needClear, true);
+      }
       if (hit) commit(t, hit);
     }
     // 2本目：画面の長い辺の約60%を超える誘導路のみ。同一名は約200px以上離す。衝突するなら増やさない。
     const minSep = 200;
     for (const job of jobs) {
-      const { t, pool, wantN } = job;
+      const { t, pool, wantN, samples } = job;
       if (wantN <= 1) continue;
+      const needClear = samples.some((sm) => sm.clear >= minClear);
       const mine = placed.filter((p) => p.ref === t.ref);
       if (!mine.length) continue;
       const farEnough = (sm) => mine.every((q) => Math.hypot(sm.sx - q.sx, sm.sy - q.sy) >= minSep);
@@ -810,7 +1000,8 @@
       for (const sm of rest) {
         if (mine.length >= 2) break;
         if (!farEnough(sm)) continue;
-        const hit = attempt(t.ref, sm, fonts, false);
+        let hit = attempt(t, sm, fonts, false, needClear, false);
+        if (!hit) hit = attempt(t, sm, fonts, false, needClear, false, true);
         if (hit) {
           const rec = commit(t, hit);
           if (rec) mine.push(rec);
@@ -824,12 +1015,12 @@
     const labs = [];
     const o = layout.origin, sc = layout.scale;
     for (const t of taxiLabelPlan(V, layout, zoomView)) {
-      const rot = (t.deg || 0).toFixed(1);
+      const rot = '0';
       const fs = t.fs;
       const h = t.h || (fs + 5);
       const w = t.w || Math.max(h, t.ref.length * fs * 0.72 + 7);
       const rx = Math.min(4, h / 2);
-      labs.push(ns(t.x, t.y, `<g transform="rotate(${rot})"><rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${rx.toFixed(1)}" fill="#121820" fill-opacity="0.92" stroke="#fff" stroke-width="0.95"/><text text-anchor="middle" dominant-baseline="central" y="0.3" font-size="${fs}" font-weight="800" fill="#fff">${esc(t.ref)}</text></g>`));
+      labs.push(ns(t.x, t.y, `<g transform="rotate(${rot})"><text text-anchor="middle" dominant-baseline="central" y="0.3" font-size="${fs}" font-weight="800" fill="#111" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${esc(t.ref)}</text></g>`));
     }
     for (const r of layout.runways || []) {
       const parts = r.id.split('/');
