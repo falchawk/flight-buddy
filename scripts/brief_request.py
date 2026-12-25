@@ -18,8 +18,10 @@
                               そろわなくても 08:30 JST になれば届いた分で成立。
                            A・B の早く成立した方で書き始める。成立してもパック更新が動いていれば終わるまで待つ。
                            書き始めが遠いときはすぐ NOT-YET。近いとき（A の枠の15分前以降、または 07:47 以降）は30秒ごとに確かめ、最大22分待つ。
-                           GO（終了コード 0）を出したら brief_state.json に autoGoAt を書き、14分の間ほかの回は SKIP claimed。公開されなければ次のルーティン回（約15分後）が GO を出し直す。
+                           GO（終了コード 0）を出したら brief_state.json に autoGoAt（作成中の印）を書き、40分の間ほかの回は SKIP claimed。
+                           書いている途中で失敗したら release で印を外すと、次のルーティン回（約15分後）が GO を出し直す。印を外せないまま終わったときは40分で自動的に外れる。
                            今日 03:00 JST 以降に手動があるか、今日すでに自動を作っていれば SKIP（10）。
+  release                今日の作成中の印（autoGoAt）を外す。今日すでに公開済み（自動、または 03:00 JST 以降の手動）なら何もしない。印が無くても何もしない（何度呼んでも同じ）。終了コード 0。
   wx-merged [--icao ...] [--text]
                            空港ごとに、最新パックと /workspace/fb-staging/wx-live.json のうち発出時刻が新しい METAR/SPECI・TAF・ATIS を出す
                            （同時刻は SWIM > MetAir > AWC。js/wx-live.js の mergeAirport と同じ比べ方）。
@@ -384,7 +386,7 @@ TAF_WINDOW_FROM = (7, 47)  # B の待ち受けは 08:00 の前のルーティン
 NEAR_MIN = 15              # A の枠の 15 分前からの回は待ち受ける
 MAX_WAIT_MIN = 22          # 1回のルーティンが待つ上限
 POLL_S = 30
-CLAIM_MIN = 14             # GO を出したあと、ほかの回を止める時間（分）。次のルーティン回（約15分後）は GO を出し直せる（途中で失敗したら15分後にやり直す）
+CLAIM_MIN = 40             # GO を出したあと、ほかの回を止める時間（分）。書くのに16〜26分かかるので、書いている間は印が残る長さ。失敗したら release で外し、外せなければ40分で自動的に外れる
 SLOT_GIVEUP_MIN = 15       # 枠の更新の記録が無いまま次の枠の時刻になっても更新が動いていなければ、その枠は終わったものとして扱う
 SOURCE_RANK = {"SWIM": 3, "MetAir": 2, "AWC": 1, "OGIMET": 0}
 
@@ -673,7 +675,7 @@ def skip_reason(t):
     claim = parse(st.get("autoGoAt"))
     if claim and claim >= midnight and claim <= j and (j - claim).total_seconds() < CLAIM_MIN * 60 \
             and not (la and la >= claim) and not (lm and lm >= claim):
-        return f"SKIP claimed autoGoAt={jst(claim)}（先の回が GO を出して作成中。{CLAIM_MIN}分たてば解除し、公開されていなければ次の回がやり直す）"
+        return f"SKIP claimed autoGoAt={jst(claim)}（先の回が GO を出して作成中。release で外れるか、{CLAIM_MIN}分たてば自動的に外れる）"
     return None
 
 
@@ -717,6 +719,36 @@ def _claim(t):
     st = load()
     st["autoGoAt"] = jst(t)
     save(st)
+
+
+def cmd_release(a):
+    """今日の作成中の印（autoGoAt）を外す。失敗したときに呼び、次のルーティン回（約15分後）がやり直せるようにする。
+    今日すでに公開済みなら何もしない。印が無くても何もしない。龍斗さん 2026-12-25 14:06 JST「それでいいよ！」。"""
+    lockf = open(WAIT_LOCK, "a")
+    fcntl.flock(lockf, fcntl.LOCK_EX)   # wait-start が印を書いている途中と重ならないように待つ
+    try:
+        j = now().astimezone(JST)
+        st = load()
+        midnight = j.replace(hour=0, minute=0, second=0, microsecond=0)
+        three = midnight.replace(hour=DAY_START_H)
+        lm, la = parse(st.get("lastManualAt")), parse(st.get("lastAutoAt"))
+        if la and la >= midnight and la <= j:
+            print(f"RELEASE kept auto-done lastAuto={jst(la)}（今日すでに自動を公開済み。印はそのまま）")
+            return 0
+        if lm and lm >= three and lm <= j:
+            print(f"RELEASE kept manual-done lastManual={jst(lm)}（今日 03:00 JST 以降に手動を公開済み。印はそのまま）")
+            return 0
+        claim = parse(st.get("autoGoAt"))
+        if claim and claim >= midnight and claim <= j:
+            st.pop("autoGoAt", None)
+            save(st)
+            print(f"RELEASED autoGoAt={jst(claim)}（作成中の印を外した。次のルーティン回がやり直せる）")
+            return 0
+        print("RELEASE nothing（今日の作成中の印なし）")
+        return 0
+    finally:
+        fcntl.flock(lockf, fcntl.LOCK_UN)
+        lockf.close()
 
 
 def cmd_wait_start(a):
@@ -783,8 +815,9 @@ def main():
     wm = sub.add_parser("wx-merged", help="空港ごとにパックと LIVE の新しい方の METAR/TAF/ATIS を出す")
     wm.add_argument("--icao", nargs="*", help="空港を絞る（例 RJTT RJFF）")
     wm.add_argument("--text", action="store_true", help="JSON ではなく読みやすい文章で出す")
+    sub.add_parser("release", help="今日の作成中の印（autoGoAt）を外す。公開済み・印なしなら何もしない。終了コード 0")
     a = ap.parse_args()
-    return {"verify": cmd_verify, "should-run-auto": cmd_should_run_auto, "record": cmd_record, "publish": cmd_publish, "wait-start": cmd_wait_start, "wx-merged": cmd_wx_merged}[a.cmd](a)
+    return {"verify": cmd_verify, "should-run-auto": cmd_should_run_auto, "record": cmd_record, "publish": cmd_publish, "wait-start": cmd_wait_start, "wx-merged": cmd_wx_merged, "release": cmd_release}[a.cmd](a)
 
 
 if __name__ == "__main__":

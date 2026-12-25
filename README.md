@@ -186,7 +186,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
   - 今日の `duty_default.json` が無い、または今日の分でない日は、8時のTAFの条件だけで判定する。
   - 書き始めの条件を満たしても、パック更新が動いていれば、その更新が終わってから `GO` を返す。
   - 書き始めが遠いときはすぐ `NOT-YET`。近いとき（待つ更新の15分前以降、または 07:47 以降）は30秒ごとに確かめ、最大22分待つ。
-  - `GO` を出した回から14分の間は、ほかの回は `SKIP claimed`。公開できずに失敗したら、次のルーティン回（約15分後）が `GO` を出し直す。
+  - `GO` を出した回から40分の間は、ほかの回は `SKIP claimed`。公開できずに失敗したら、次のルーティン回（約15分後）が `GO` を出し直す。
   - 今日 03:00 JST 以降に手動（`publish --kind manual`）があれば作らない。今日すでに自動を作っていても作らない。
   - BRIEF の METAR/SPECI・TAF・ATIS は、パックと LIVE のうち発出時刻が新しい方を使う（同時刻は SWIM ＞ MetAir ＞ AWC）。`python3 scripts/brief_request.py wx-merged [--icao ...] [--text]` で空港ごとの新しい方を出せる。
   - `duty_default.json` は 00:02 の更新で取得（05:02 に再確認）。古い `should-run-auto` は以前の判定（初便の3時間前）のまま残っている。

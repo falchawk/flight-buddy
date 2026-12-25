@@ -244,14 +244,26 @@ class WaitTests(Base):
         self.assertEqual(rc2, 10, out2)
         self.assertIn("SKIP claimed", out2)
 
-    def test_retry_next_check_if_not_published(self):
-        # GO のあと公開（記録）されなければ、約15分後の次の回は GO を出し直す
+    def test_claim_kept_while_writing(self):
+        # GO のあと書いている間（16〜26分かかる）は印が残り、次の回も その次の回も SKIP claimed
         self.old_tafs()
         self.tafs_23z(TAF24)
         rc1, out1 = self.wait_start("2026-12-22 08:05:00", "--no-wait")
-        rc2, out2 = self.wait_start("2026-12-22 08:20:00", "--no-wait")
+        self.assertEqual(rc1, 0, out1)
+        for t in ("2026-12-22 08:20:00", "2026-12-22 08:31:00", "2026-12-22 08:44:59"):
+            rc, out = self.wait_start(t, "--no-wait")
+            self.assertEqual(rc, 10, out)
+            self.assertIn("SKIP claimed", out)
+
+    def test_claim_expires_after_40_min(self):
+        # 印を外せないまま終わったときは、40分たったら自動的に外れる
+        self.old_tafs()
+        self.tafs_23z(TAF24)
+        rc1, out1 = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        rc2, out2 = self.wait_start("2026-12-22 08:45:00", "--no-wait")
         self.assertEqual(rc1, 0, out1)
         self.assertEqual(rc2, 0, out2)
+        self.assertTrue(out2.startswith("GO"), out2)
 
     def test_no_retry_if_published(self):
         self.old_tafs()
@@ -298,6 +310,89 @@ class SkipTests(Base):
         self.tafs_23z(TAF24)
         rc, out = self.wait_start("2026-12-22 08:05:00", "--no-wait")
         self.assertEqual(rc, 0, out)
+
+
+class ReleaseTests(Base):
+    def release(self, now_jst):
+        r = subprocess.run([sys.executable, SCRIPT, "release"], env=self.env(now_jst), capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout.strip()
+
+    def state_now(self):
+        with open(self.state, encoding="utf-8") as f:
+            return json.load(f)
+
+    def go(self):
+        self.old_tafs()
+        self.tafs_23z(TAF24)
+        rc, out = self.wait_start("2026-12-22 08:05:00", "--no-wait")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("autoGoAt", self.state_now())
+
+    def test_release_then_next_check_retries(self):
+        self.go()
+        rc, out = self.release("2026-12-22 08:12:00")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith("RELEASED"), out)
+        self.assertNotIn("autoGoAt", self.state_now())
+        rc2, out2 = self.wait_start("2026-12-22 08:20:00", "--no-wait")
+        self.assertEqual(rc2, 0, out2)
+        self.assertTrue(out2.startswith("GO"), out2)
+
+    def test_release_idempotent(self):
+        self.go()
+        rc1, out1 = self.release("2026-12-22 08:12:00")
+        before = self.state_now()
+        rc2, out2 = self.release("2026-12-22 08:13:00")
+        self.assertEqual((rc1, rc2), (0, 0))
+        self.assertTrue(out2.startswith("RELEASE nothing"), out2)
+        self.assertEqual(self.state_now(), before)
+
+    def test_release_without_claim(self):
+        self.wj(self.state, {"lastAutoAt": "2026-12-21T08:37:00+09:00"})
+        rc, out = self.release("2026-12-22 08:12:00")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith("RELEASE nothing"), out)
+        self.assertEqual(self.state_now(), {"lastAutoAt": "2026-12-21T08:37:00+09:00"})
+
+    def test_release_keeps_yesterday_claim_untouched_is_not_today(self):
+        self.wj(self.state, {"autoGoAt": "2026-12-21T08:05:00+09:00"})
+        rc, out = self.release("2026-12-22 08:12:00")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith("RELEASE nothing"), out)
+        self.assertEqual(self.state_now(), {"autoGoAt": "2026-12-21T08:05:00+09:00"})
+
+    def test_release_after_auto_published_keeps_done(self):
+        self.go()
+        self.wj(self.state, dict(self.state_now(), lastAutoAt="2026-12-22T08:25:00+09:00"))
+        before = self.state_now()
+        rc, out = self.release("2026-12-22 08:26:00")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith("RELEASE kept auto-done"), out)
+        self.assertEqual(self.state_now(), before)
+        rc2, out2 = self.wait_start("2026-12-22 08:32:00", "--no-wait")
+        self.assertEqual(rc2, 10, out2)
+        self.assertIn("SKIP auto-done", out2)
+
+    def test_release_after_manual_published_keeps_state(self):
+        self.go()
+        self.wj(self.state, dict(self.state_now(), lastManualAt="2026-12-22T08:10:00+09:00"))
+        before = self.state_now()
+        rc, out = self.release("2026-12-22 08:12:00")
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(out.startswith("RELEASE kept manual-done"), out)
+        self.assertEqual(self.state_now(), before)
+
+    def test_release_does_not_touch_other_keys(self):
+        self.go()
+        self.wj(self.state, dict(self.state_now(), lastManualAt="2026-12-12T12:30:45+09:00", lastAutoAt="2026-12-21T08:37:00+09:00"))
+        rc, out = self.release("2026-12-22 08:12:00")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.state_now(), {"lastManualAt": "2026-12-12T12:30:45+09:00", "lastAutoAt": "2026-12-21T08:37:00+09:00"})
+
+    def test_release_uses_temp_state_only(self):
+        # テストは FB_BRIEF_STATE の一時ファイルだけを使う
+        self.assertTrue(self.state.startswith(self.d))
+        self.assertNotEqual(os.path.realpath(self.state), "/workspace/fb-staging/brief_state.json")
 
 
 class MergeTests(Base):
