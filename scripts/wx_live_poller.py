@@ -124,12 +124,62 @@ def wx_slot_minutes(cfg):
     return tuple(sorted({int(x) for x in v if 0 <= int(x) <= 59}))
 
 
+ATIS_WINDOW_MINUTES = 2      # 枠の始まりから2分間（:02:00〜:03:59 / :32:00〜:33:59）
+ATIS_SHORT_WAKE_SECONDS = 5   # :02〜:03 付近で実際の時計を確かめる短い起き方
+
+
 def atis_slot(now, cfg=None):
-    """now が ATIS の枠の分（JST）の中なら、その枠の名前（例 '2026-12-22T01:02'）。枠の外なら None。"""
+    """now が ATIS を取りに行ける時間（JST、枠の始まりから :03/:33 の終わりまで）の中なら、
+    その枠の名前（例 '2026-12-22T01:02'）。外なら None。
+    2026-12-25 14:37 JST 承認「案3：取れる時間を:03まで広げ、すぐ書いてアプリも早く読む（おすすめ）」で、
+    枠の分（:02/:32）だけから、その次の分の終わり（:03:59/:33:59）まで広げた。"""
     j = now.astimezone(JST)
-    if j.minute in atis_slot_minutes(cfg):
-        return j.strftime("%Y-%m-%dT%H:%M")
+    base = j.replace(second=0, microsecond=0)
+    for m in atis_slot_minutes(cfg):
+        start = base.replace(minute=m)
+        if start <= j < start + dt.timedelta(minutes=ATIS_WINDOW_MINUTES):
+            return start.strftime("%Y-%m-%dT%H:%M")
     return None
+
+
+def atis_window_end(slot):
+    """枠の名前（JST 'YYYY-MM-DDTHH:MM'）の、取りに行ける時間の終わり（UTC）。"""
+    c = dt.datetime.strptime(slot, "%Y-%m-%dT%H:%M").replace(tzinfo=JST)
+    return (c + dt.timedelta(minutes=ATIS_WINDOW_MINUTES)).astimezone(UTC)
+
+
+def half_hour_end(now):
+    """now が入っている30分（毎時 00〜29 分／30〜59 分）の終わり（UTC）。"""
+    j = now.astimezone(JST)
+    half = j.replace(minute=0 if j.minute < 30 else 30, second=0, microsecond=0)
+    return (half + dt.timedelta(minutes=30)).astimezone(UTC)
+
+
+def atis_catchup_slot(now, state, cfg=None):
+    """起きたとき、now と同じ30分の中で始まりが過ぎた ATIS の枠のうち、まだ行っていないもの（lastAtisSlot）を返す。
+    眠っている間に枠を過ぎた場合も取り返す（2026-12-25 14:37 JST 承認の案3）。前の30分の枠はさかのぼらない。
+    起動直後も同じ（同じ30分の中だけ）。"""
+    j = now.astimezone(JST)
+    half = j.replace(minute=0 if j.minute < 30 else 30, second=0, microsecond=0)
+    best = None
+    for m in atis_slot_minutes(cfg):
+        start = j.replace(minute=m, second=0, microsecond=0)
+        if half <= start <= j:
+            name = start.strftime("%Y-%m-%dT%H:%M")
+            if (state or {}).get("lastAtisSlot") != name and (best is None or start > best[0]):
+                best = (start, name)
+    return best[1] if best else None
+
+
+def atis_short_wake_zone(now, cfg=None):
+    """now（JST）が、ATIS の枠の1分前から取りに行ける時間の終わりまで（:01:00〜:03:59 / :31:00〜:33:59）か。"""
+    j = now.astimezone(JST)
+    base = j.replace(second=0, microsecond=0)
+    for m in atis_slot_minutes(cfg):
+        start = base.replace(minute=m)
+        if start - dt.timedelta(minutes=1) <= j < start + dt.timedelta(minutes=ATIS_WINDOW_MINUTES):
+            return True
+    return False
 
 
 def wx_slot(now, cfg=None):
@@ -705,6 +755,21 @@ def parse_iso_utc(s):
     return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
+def atis_content_hash(payload):
+    """KV に上げる中身のうち ATIS（本文・時刻・識別符号）だけのハッシュ。取得時刻は含めない。"""
+    aps = (payload or {}).get("airports") or {}
+    items = {}
+    if isinstance(aps, dict):
+        for icao, a in aps.items():
+            a = a or {}
+            at = a.get("atis")
+            if isinstance(at, dict):
+                items[icao] = [at.get("text"), at.get("time"), at.get("ident"), a.get("atisReason")]
+            else:
+                items[icao] = [at, None, None, a.get("atisReason")]
+    return hashlib.sha256(json.dumps(items, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def decide_kv_write(cfg, payload, state, now=None):
     """内容が変わり、最短間隔を過ぎ、日次上限未満なら書く。更新は捨てず、間隔後の周期に回す。
 
@@ -734,6 +799,11 @@ def decide_kv_write(cfg, payload, state, now=None):
     last = parse_iso_utc(st.get("lastWriteAt"))
     min_s = kv_min_write_seconds(cfg)
     if last is not None and (now - last).total_seconds() < min_s:
+        # ATIS の中身が前回 KV に書いたものと変わっていれば、180 秒を待たずに書く
+        # （2026-12-25 14:37 JST 承認の案3。METAR/TAF だけの変化は今までどおり待つ。日次上限は上で確認済み）
+        prev_atis = st.get("lastWrittenAtisHash")
+        if prev_atis is not None and prev_atis != atis_content_hash(payload):
+            return True, "put", st
         return False, "skip(wait)", st
     return True, "put", st
 
@@ -744,6 +814,7 @@ def mark_kv_written(state, payload, now=None):
     st["writesToday"] = int(st.get("writesToday") or 0) + 1
     st["lastWriteAt"] = iso(now)
     st["lastWrittenHash"] = payload_content_hash(payload)
+    st["lastWrittenAtisHash"] = atis_content_hash(payload)
     st["pending"] = False
     st["budgetLogged"] = False
     return st
@@ -922,7 +993,10 @@ def cycle(cfg, out_path, local_only=False, skip_awc=False, skip_swim=False, skip
     elif not atis_due(state, cfg, now):
         last = parse_iso_utc(state.get("lastAtisRequestAt"))
         ready = last + dt.timedelta(seconds=atis_min_seconds(cfg)) if last else now
-        if ready >= slot_end(now):
+        # 120 秒待ちが、取りに行ける時間の終わり（:03:59/:33:59）まで、取り返しのときは同じ30分の終わりまでに
+        # 明ければ、その枠はまだ行っていない扱いにして後でもう一度見る。明けなければこの枠は行わない。
+        limit = atis_window_end(slot) if now < atis_window_end(slot) else half_hour_end(now)
+        if ready >= limit:
             mark_atis_slot_done()
         atis_state = "skip(wait)"
     elif swim_lock_busy():
@@ -1069,6 +1143,35 @@ def acquire_self_lock():
     return f
 
 
+def sleep_wall(seconds, cfg=None):
+    """seconds 秒まで眠る。ただし実際の時計（time.time）で見て、次の ATIS 枠の始まり・取りに行ける時間の終わり・
+    同じ30分の終わりを過ぎたら早く起きる。:01〜:03/:31〜:33 のあたりでは 5 秒ごとに起きて時計を確かめる
+    （2026-12-25 14:37 JST 承認の案3）。time.sleep はパソコンが止まっていた時間を数えないので、
+    止まったあとに起き遅れるのを、ここで実際の時計と比べて防ぐ。"""
+    start = now_utc()
+    deadline = start + dt.timedelta(seconds=seconds)
+    bounds = []
+    j = start.astimezone(JST).replace(second=0, microsecond=0)
+    for i in range(0, 62):
+        c = j + dt.timedelta(minutes=i)
+        for m in atis_slot_minutes(cfg):
+            st_ = c.replace(minute=m)
+            for b in (st_, st_ + dt.timedelta(minutes=ATIS_WINDOW_MINUTES)):
+                if start < b.astimezone(UTC) < deadline:
+                    bounds.append(b.astimezone(UTC))
+        if c.minute in (0, 30) and start < c.astimezone(UTC) < deadline:
+            bounds.append(c.astimezone(UTC))
+    if bounds:
+        deadline = min(bounds)
+    while True:
+        now = now_utc()
+        left = (deadline - now).total_seconds()
+        if left <= 0:
+            return
+        step = min(left, ATIS_SHORT_WAKE_SECONDS) if atis_short_wake_zone(now, cfg) else left
+        time.sleep(max(0.05, step))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Flight Buddy 近リアルタイム気象ポラー")
     ap.add_argument("--once", action="store_true", help="1回だけ取得して終了")
@@ -1092,6 +1195,7 @@ def main(argv=None):
             return cycle(cfg, args.out, local_only=args.local, skip_awc=args.skip_awc, skip_swim=args.skip_swim)
         next_awc = None   # すぐ1回目
         prev_start = prev_end = None   # 直前に行った周期の始まりと終わり
+        atis_hold_until = None   # 120 秒待ちで見送った ATIS 枠を、次に見直す時刻
         while True:
             t = now_utc()
             do_awc = next_awc is None or t >= next_awc
@@ -1101,17 +1205,20 @@ def main(argv=None):
             slot_pending = slot is not None and st.get("lastAtisSlot") != slot
             wx_pending = w_slot is not None and st.get("lastWxSlot") != w_slot
             late_atis = late_wx = None
+            # 起きたとき、同じ30分の中で始まりが過ぎた ATIS の枠がまだなら、その場で行う
+            # （2026-12-25 14:37 JST 承認の案3。眠っている間に枠を過ぎた場合も含む。1枠につき1回）
+            catch_atis = atis_catchup_slot(t, st, cfg)
+            if catch_atis and atis_hold_until is not None and t < atis_hold_until and not atis_due(st, cfg, t):
+                catch_atis = None   # 120 秒待ちの間は見直さない（同じ枠を何度も見に行かない）
             if prev_start is not None:
                 # 直前の周期が枠の始まりをまたいで終わったとき、またいだ枠がまだなら、その周期が終わり次第すぐ行う
                 # （2026-12-22 02:09 JST 承認）。枠ごとに lastAtisSlot / lastWxSlot で1回だけ。
                 st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
-                la = [x for x in slots_crossed(prev_start, prev_end, atis_slot_minutes(cfg) or DEFAULT_ATIS_SLOT_MINUTES)
-                      if st.get("lastAtisSlot") != x and slot_in_half_hour_of(x, t)]
                 lw = [x for x in slots_crossed(prev_start, prev_end, wx_slot_minutes(cfg) or DEFAULT_WX_SLOT_MINUTES)
                       if st.get("lastWxSlot") != x and slot_in_half_hour_of(x, t)]
-                late_atis = la[-1] if la else None
                 late_wx = lw[-1] if lw else None
-            if do_awc or slot_pending or wx_pending or late_atis or late_wx:
+            late_atis = catch_atis
+            if do_awc or slot_pending or wx_pending or late_atis or late_wx or catch_atis:
                 cyc_start = t
                 try:
                     cycle(cfg, args.out, local_only=args.local,
@@ -1122,6 +1229,13 @@ def main(argv=None):
                     log("周期失敗:", type(e).__name__)
                     print(f"WX-LIVE FAIL {type(e).__name__}", flush=True)
                 prev_start, prev_end = cyc_start, now_utc()
+                if late_atis:
+                    st2 = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+                    if st2.get("lastAtisSlot") != late_atis:
+                        last = parse_iso_utc(st2.get("lastAtisRequestAt"))
+                        atis_hold_until = (last + dt.timedelta(seconds=atis_min_seconds(cfg))) if last else None
+                    else:
+                        atis_hold_until = None
                 if do_awc or wx_pending or late_wx:
                     # AWC の間隔は今までどおり（周期の終わりから pollSeconds）
                     next_awc = now_utc() + dt.timedelta(seconds=max(60, interval))
@@ -1137,19 +1251,25 @@ def main(argv=None):
                     last = parse_iso_utc(st.get("lastAtisRequestAt"))
                     if last is not None:
                         ready = last + dt.timedelta(seconds=atis_min_seconds(cfg))
-                        if t < ready < slot_end(t):
+                        limit = atis_window_end(slot) if t < atis_window_end(slot) else half_hour_end(t)
+                        if t < ready < limit:
                             wake.append(ready)
+            if atis_hold_until is not None and atis_hold_until > t:
+                wake.append(atis_hold_until)
             sleep_s = max(1.0, min((w - t).total_seconds() for w in wake))
             if prev_end is not None and not (late_atis or late_wx):
-                # 周期が枠の始まりをまたいで終わった直後なら、眠らずにもう一度見て、またいだ枠をすぐ行う
+                # 周期が :05/:35 の枠の始まりをまたいで終わった直後なら、眠らずにもう一度見て、またいだ枠をすぐ行う
                 st = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
-                crossed = [x for x in slots_crossed(prev_start, prev_end, atis_slot_minutes(cfg) or DEFAULT_ATIS_SLOT_MINUTES)
-                           if st.get("lastAtisSlot") != x and slot_in_half_hour_of(x, t)]
-                crossed += [x for x in slots_crossed(prev_start, prev_end, wx_slot_minutes(cfg) or DEFAULT_WX_SLOT_MINUTES)
-                            if st.get("lastWxSlot") != x and slot_in_half_hour_of(x, t)]
+                crossed = [x for x in slots_crossed(prev_start, prev_end, wx_slot_minutes(cfg) or DEFAULT_WX_SLOT_MINUTES)
+                           if st.get("lastWxSlot") != x and slot_in_half_hour_of(x, t)]
                 if crossed:
                     sleep_s = 0.0
-            time.sleep(sleep_s)
+            st3 = read_json(CURSOR_PATH) if os.path.isfile(CURSOR_PATH) else {}
+            pending_after = atis_catchup_slot(t, st3, cfg)
+            if pending_after and not (atis_hold_until is not None and t < atis_hold_until and not atis_due(st3, cfg, t)):
+                sleep_s = 0.0   # 周期が終わった時点で、同じ30分のまだ取っていない ATIS 枠があれば眠らずに行う
+            if sleep_s > 0:
+                sleep_wall(sleep_s, cfg)
     finally:
         try:
             fcntl.flock(lockf, fcntl.LOCK_UN)

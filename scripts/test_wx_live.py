@@ -328,8 +328,11 @@ class TestAtisSlots(unittest.TestCase):
         self.assertEqual(tuple(cfg["wxSlotMinutesJst"]), (5, 35))
         for m in range(60):
             got = w.atis_slot(self.jst(22, m, 30), cfg)
-            if m in (2, 32):
-                self.assertEqual(got, f"2026-12-22T22:{m:02d}")
+            # 2026-12-25 14:37 JST 承認の案3: 取れる時間は :02:00〜:03:59 / :32:00〜:33:59
+            if m in (2, 3):
+                self.assertEqual(got, "2026-12-22T22:02")
+            elif m in (32, 33):
+                self.assertEqual(got, "2026-12-22T22:32")
             else:
                 self.assertIsNone(got)
             wgot = w.wx_slot(self.jst(22, m, 30), cfg)
@@ -395,11 +398,11 @@ class TestAtisSlots(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
                 Path(cur).write_text(json.dumps({"lastAtisRequestAt": w.iso(self.jst(22, 1, 30))}))
-                self.run_cycle(cfg, out, cur, self.jst(22, 2, 5), calls)    # 120 秒たつのは 22:03:30 で枠の外
+                self.run_cycle(cfg, out, cur, self.jst(22, 2, 5), calls)    # 120 秒たつのは 22:03:30（:03:59 までの中）
                 self.assertEqual(len(calls), 0)
-                self.assertEqual(json.loads(Path(cur).read_text()).get("lastAtisSlot"), "2026-12-22T22:02")
-                self.run_cycle(cfg, out, cur, self.jst(22, 3, 40), calls)   # 枠の外では取り返さない
-                self.assertEqual(len(calls), 0)
+                self.assertIsNone(json.loads(Path(cur).read_text()).get("lastAtisSlot"))  # まだ行っていない扱い
+                self.run_cycle(cfg, out, cur, self.jst(22, 3, 40), calls)   # :03 の中なので取りに行く（案3）
+                self.assertEqual(calls, [("swim", "atis")])
         finally:
             self._restore(orig)
 
@@ -428,7 +431,7 @@ class TestAtisSlots(unittest.TestCase):
             cfg = {"atisAirports": ["RJTT"], "profileAirports": ["RJTT"]}
             with tempfile.TemporaryDirectory() as td:
                 out, cur = os.path.join(td, "live.json"), os.path.join(td, "cur.json")
-                for m in (0, 1, 3, 4, 6, 30, 31, 33, 34, 36, 59):
+                for m in (0, 1, 4, 6, 30, 31, 34, 36, 59):   # :03/:33 は案3で取れる時間に入った
                     self.run_cycle(cfg, out, cur, self.jst(22, m, 5), calls)
                 self.assertEqual(calls, [])
         finally:
@@ -484,8 +487,9 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
         self.assertTrue(w.slot_in_half_hour_of("2026-12-22T02:05", self.jst(2, 29, 59)))
         self.assertFalse(w.slot_in_half_hour_of("2026-12-22T02:05", self.jst(2, 30, 0)))
 
-    def simulate(self, start, end, awc_plan, cursor0=None, lock_busy=False):
-        """main(--loop) を模擬時計で動かす。awc_plan(開始時刻JST) → その AWC 取得に掛かる秒数。"""
+    def simulate(self, start, end, awc_plan, cursor0=None, lock_busy=False, pauses=()):
+        """main(--loop) を模擬時計で動かす。awc_plan(開始時刻JST) → その AWC 取得に掛かる秒数。
+        pauses: [(始まり, 終わり)] パソコンが止まっていた時間（壁時計だけ進み、time.sleep は数えない）。"""
         clock = {"t": start}
         calls = []
         cfg = w.load_cfg()
@@ -514,8 +518,18 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
         class Stop(Exception):
             pass
 
+        mono = {"m": 0.0}   # 止まっていた時間を数えない時計（time.sleep 用）
+
         def fake_sleep(s):
-            clock["t"] += dt.timedelta(seconds=s)
+            target = mono["m"] + s
+            t = clock["t"]
+            # 眠っている間に止まる時間帯があれば、その分だけ壁時計が余計に進む
+            extra = dt.timedelta(0)
+            for p0, p1 in pauses:
+                if t < p0 and mono["m"] + (p0 - t).total_seconds() < target:
+                    extra += p1 - p0
+            mono["m"] = target
+            clock["t"] = t + dt.timedelta(seconds=s) + extra
             if clock["t"] >= end:
                 raise Stop()
 
@@ -590,8 +604,10 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
             return 110 if (j.hour == 2 and j.minute == 1) else 5   # 02:01:20 開始 → 02:03:10 終了
         calls, timing, curd = self.simulate(self.jst(1, 57, 10), self.jst(2, 10), plan)
         atis = [c for c in calls if c[1] == "swim" and c[2] == "atis"]
-        self.assertEqual(len(atis), 1, calls)
-        self.assertTrue(atis[0][0] >= "02:03:10", calls)
+        # 起動時（01:57:10）は同じ30分の 01:32 をまだ行っていなければ取り返す（案3）。02:02 は1回だけ
+        self.assertEqual(atis[0][0], "01:57:10", calls)
+        self.assertEqual(len(atis), 2, calls)
+        self.assertTrue("02:03:10" <= atis[1][0] < "02:04:00", calls)   # 長い周期が終わった直後（:03 の中）
         self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T02:02")
 
     def test_normal_slots_run_once_each(self):
@@ -599,15 +615,23 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
         atis = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "atis"]
         prof = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "profile"]
         met = [c[0][:5] for c in calls if c[1] == "metair"]
-        self.assertEqual(atis, ["02:02", "02:32"])
+        # 起動時（01:50）は同じ30分の 01:32 をまだ行っていなければ取り返す（案3）
+        self.assertEqual(atis, ["01:50", "02:02", "02:32"])
         self.assertEqual(prof, ["02:05", "02:35"])
         self.assertEqual(met, ["02:05", "02:35"])
         self.assertEqual(len(timing), 2)
 
-    def test_restart_does_not_catch_up(self):
-        # 起動直後の最初の周期は直前の周期が無いので、過ぎた枠を取り返さない
+    def test_restart_catches_up_same_half_hour(self):
+        # 案3（2026-12-25 14:37 JST）: 起きたとき、同じ30分の中のまだ取っていない枠をその場で取りに行く（起動直後も）
         calls, timing, curd = self.simulate(self.jst(2, 8), self.jst(2, 20), lambda j: 5)
-        self.assertEqual([c for c in calls if c[1] != "awc"], [])
+        self.assertEqual([c for c in calls if c[1] != "awc"], [("02:08:00", "swim", "atis")], calls)
+        self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T02:02")
+
+    def test_restart_does_not_catch_previous_half_hour(self):
+        # 前の30分の枠（02:02）は、02:31 の起動ではさかのぼらない。02:32 は枠どおり
+        calls, timing, curd = self.simulate(self.jst(2, 31), self.jst(2, 31, 50), lambda j: 5,
+                                            cursor0={"lastAtisSlot": "2026-12-22T01:32"})
+        self.assertEqual([c for c in calls if c[1] == "swim" and c[2] == "atis"], [], calls)
 
     def test_both_slots_crossed_run_once_each(self):
         # 02:01:20 開始の周期が 02:02 と 02:05 をまたいで 02:06:20 に終わる
@@ -616,10 +640,12 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
         atis = [c for c in calls if c[1] == "swim" and c[2] == "atis"]
         prof = [c for c in calls if c[1] == "swim" and c[2] == "profile"]
         met = [c for c in calls if c[1] == "metair"]
-        self.assertEqual(len(atis), 1, calls)
+        # 起動時（01:57:10）の 01:32 の取り返しと、02:06:20 の 02:02 の取り返しの2回（案3）
+        self.assertEqual(len(atis), 2, calls)
+        self.assertEqual(atis[0][0], "01:57:10", calls)
         self.assertEqual(len(prof), 1, calls)
         self.assertEqual(len(met), 1, calls)
-        self.assertTrue(atis[0][0] >= "02:06:20" and prof[0][0] >= "02:06:20", calls)
+        self.assertTrue(atis[1][0] >= "02:06:20" and prof[0][0] >= "02:06:20", calls)
 
     def test_slot_in_previous_half_hour_not_caught_up(self):
         # 02:04:20 開始の周期が 02:05 をまたいで 02:32 過ぎに終わる → 02:05 は前の30分なので行わない
@@ -628,6 +654,116 @@ class TestLateSlotAfterCrossingCycle(unittest.TestCase):
         self.assertNotIn("2026-12-22T02:05", [json.loads(x)["slot"] for x in timing], calls)
         prof = [c[0][:5] for c in calls if c[1] == "swim" and c[2] == "profile"]
         self.assertEqual(prof, ["02:35"], calls)
+
+
+class TestOption3AtisCatchUp(TestLateSlotAfterCrossingCycle):
+    """2026-12-25 14:37 JST 承認の案3（模擬時計。SWIM は呼ばない）。"""
+
+    def atis_calls(self, calls):
+        return [c[0] for c in calls if c[1] == "swim" and c[2] == "atis"]
+
+    def test_window_covers_until_end_of_03_and_33(self):
+        cfg = w.load_cfg()
+        self.assertEqual(w.atis_slot(self.jst(14, 2, 0), cfg), "2026-12-22T14:02")
+        self.assertEqual(w.atis_slot(self.jst(14, 3, 59), cfg), "2026-12-22T14:02")
+        self.assertIsNone(w.atis_slot(self.jst(14, 4, 0), cfg))
+        self.assertIsNone(w.atis_slot(self.jst(14, 1, 59), cfg))
+        self.assertEqual(w.atis_slot(self.jst(14, 32, 0), cfg), "2026-12-22T14:32")
+        self.assertEqual(w.atis_slot(self.jst(14, 33, 59), cfg), "2026-12-22T14:32")
+        self.assertIsNone(w.atis_slot(self.jst(14, 34, 0), cfg))
+        self.assertIsNone(w.atis_slot(self.jst(14, 31, 59), cfg))
+
+    def test_sleep_past_02_is_caught_up_on_wake(self):
+        # 14:02 の前に眠りに入り、止まって 14:03:30 に起きる（14:02 の1分を寝過ごす）
+        done = {"lastAtisSlot": "2026-12-22T13:32", "lastAtisRequestAt": w.iso(self.jst(13, 32, 1))}
+        calls, timing, curd = self.simulate(
+            self.jst(14, 0, 30), self.jst(14, 12), lambda j: 5, cursor0=done,
+            pauses=[(self.jst(14, 1, 30), self.jst(14, 3, 30))])
+        atis = self.atis_calls(calls)
+        self.assertEqual(len(atis), 1, calls)
+        self.assertTrue("14:03:30" <= atis[0] < "14:05:00", calls)
+        self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T14:02")
+
+    def test_wake_inside_03_fetches_in_window(self):
+        done = {"lastAtisSlot": "2026-12-22T13:32", "lastAtisRequestAt": w.iso(self.jst(13, 32, 1))}
+        calls, timing, curd = self.simulate(
+            self.jst(14, 0, 30), self.jst(14, 10), lambda j: 5, cursor0=done,
+            pauses=[(self.jst(14, 1, 40), self.jst(14, 3, 20))])
+        atis = self.atis_calls(calls)
+        self.assertEqual(len(atis), 1, calls)
+        self.assertTrue("14:03:20" <= atis[0] <= "14:03:59", calls)
+
+    def test_catch_up_after_window_within_same_half_hour(self):
+        # :03:59 を過ぎて起きても、同じ30分の中なら取り返す
+        done = {"lastAtisSlot": "2026-12-22T13:32", "lastAtisRequestAt": w.iso(self.jst(13, 32, 1))}
+        calls, timing, curd = self.simulate(
+            self.jst(14, 0, 30), self.jst(14, 20), lambda j: 5, cursor0=done,
+            pauses=[(self.jst(14, 1, 30), self.jst(14, 9, 0))])
+        atis = self.atis_calls(calls)
+        self.assertEqual(len(atis), 1, calls)
+        self.assertTrue("14:09:00" <= atis[0] < "14:30:00", calls)
+        self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T14:02")
+
+    def test_one_request_per_slot_even_with_catch_up(self):
+        done = {"lastAtisSlot": "2026-12-22T13:32", "lastAtisRequestAt": w.iso(self.jst(13, 32, 1))}
+        calls, timing, curd = self.simulate(
+            self.jst(14, 0, 30), self.jst(14, 59), lambda j: 5, cursor0=done,
+            pauses=[(self.jst(14, 1, 30), self.jst(14, 3, 30)), (self.jst(14, 31, 30), self.jst(14, 36, 0))])
+        atis = self.atis_calls(calls)
+        self.assertEqual(len(atis), 2, calls)
+        self.assertTrue(atis[0] < "14:30:00" <= atis[1], calls)
+        self.assertEqual(curd.get("lastAtisSlot"), "2026-12-22T14:32")
+
+    def test_fetch_does_not_start_before_02(self):
+        done = {"lastAtisSlot": "2026-12-22T13:32", "lastAtisRequestAt": w.iso(self.jst(13, 32, 1))}
+        calls, timing, curd = self.simulate(self.jst(13, 40), self.jst(14, 4), lambda j: 5, cursor0=done)
+        atis = self.atis_calls(calls)
+        self.assertEqual(atis, ["14:02:00"], calls)
+
+    def test_short_wake_interval_is_5_seconds(self):
+        # 2026-12-25 14:53 JST「5秒！」
+        self.assertEqual(w.ATIS_SHORT_WAKE_SECONDS, 5)
+        cfg = w.load_cfg()
+        for m, want in ((0, False), (1, True), (2, True), (3, True), (4, False), (30, False), (31, True), (33, True), (34, False)):
+            self.assertEqual(w.atis_short_wake_zone(self.jst(14, m, 30), cfg), want, m)
+
+
+class TestOption3KvImmediateAtis(unittest.TestCase):
+    """ATIS の中身が変わったときだけ 180 秒を待たずに KV へ書く。"""
+
+    def payload(self, ident="X", metar="METAR RJTT 230300Z"):
+        return {
+            "schema": w.SCHEMA, "generatedAt": "2026-12-25T05:00:00Z",
+            "airports": {"RJTT": {
+                "metar": [{"raw": metar, "obsTime": "2026-12-25T03:00:00Z"}],
+                "atis": {"text": "ATIS RJTT " + ident, "ident": ident, "time": "2026-12-25T05:00:00Z"},
+            }},
+        }
+
+    def test_atis_change_writes_immediately(self):
+        cfg = {"kvMinWriteSeconds": 180, "kvDailyWriteBudget": 600}
+        t0 = dt.datetime(2026, 12, 25, 5, 2, tzinfo=UTC)
+        st = w.mark_kv_written({"utcDay": "2026-12-25", "writesToday": 0}, self.payload("X"), now=t0)
+        should, reason, st = w.decide_kv_write(cfg, self.payload("Y"), st, now=t0 + dt.timedelta(seconds=30))
+        self.assertTrue(should)
+        self.assertEqual(reason, "put")
+
+    def test_metar_change_still_waits(self):
+        cfg = {"kvMinWriteSeconds": 180, "kvDailyWriteBudget": 600}
+        t0 = dt.datetime(2026, 12, 25, 5, 2, tzinfo=UTC)
+        st = w.mark_kv_written({"utcDay": "2026-12-25", "writesToday": 0}, self.payload("X"), now=t0)
+        should, reason, st = w.decide_kv_write(cfg, self.payload("X", "METAR RJTT 230330Z"), st,
+                                              now=t0 + dt.timedelta(seconds=30))
+        self.assertFalse(should)
+        self.assertEqual(reason, "skip(wait)")
+
+    def test_budget_still_blocks_atis_change(self):
+        cfg = {"kvMinWriteSeconds": 180, "kvDailyWriteBudget": 2}
+        t0 = dt.datetime(2026, 12, 25, 5, 2, tzinfo=UTC)
+        st = w.mark_kv_written({"utcDay": "2026-12-25", "writesToday": 1}, self.payload("X"), now=t0)
+        should, reason, st = w.decide_kv_write(cfg, self.payload("Y"), st, now=t0 + dt.timedelta(seconds=30))
+        self.assertFalse(should)
+        self.assertEqual(reason, "skip(budget)")
 
 
 if __name__ == "__main__":

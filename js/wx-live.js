@@ -6,6 +6,13 @@
   const SCHEMA = 'flight-buddy-wx-live/1';
   const LS_KEY = 'fb.wxLive';
   const POLL_MS = 60000;
+  // 毎時 01〜04 分と 31〜34 分（JST）は 15 秒ごと、ほかは 60 秒ごと
+  // （龍斗さん 2026-12-25 14:38 JST「:01〜:04と:31〜:34だ、15秒ごと、ほかは60秒（おすすめ）」）
+  const POLL_FAST_MS = 15000;
+  function pollIntervalMs(nowMs) {
+    const m = new Date(nowMs == null ? Date.now() : nowMs).getUTCMinutes(); // JST は UTC+9 なので「分」は UTC と同じ
+    return ((m >= 1 && m <= 4) || (m >= 31 && m <= 34)) ? POLL_FAST_MS : POLL_MS;
+  }
 
   function relayUrl() {
     const u = (typeof window !== 'undefined' && window.FB_WX_RELAY_URL) || '';
@@ -288,17 +295,27 @@
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => { poll('online'); });
     }
-    if (state.timer) clearInterval(state.timer);
-    state.timer = setInterval(tick, POLL_MS);
+    if (state.timer) clearTimeout(state.timer);
+    state.running = true;
+    scheduleNext();
     if (typeof navigator === 'undefined' || navigator.onLine) poll('start');
   }
 
+  function scheduleNext() {
+    if (!state.running) return;
+    state.timer = setTimeout(() => {
+      tick();
+      scheduleNext();
+    }, pollIntervalMs());
+  }
+
   function stop() {
-    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+    state.running = false;
+    if (state.timer) { clearTimeout(state.timer); state.timer = null; }
   }
 
   const api = {
-    SCHEMA, POLL_MS, LS_KEY,
+    SCHEMA, POLL_MS, POLL_FAST_MS, pollIntervalMs, LS_KEY,
     relayUrl, enabled, parseIso, metarTime, tafTime, atisTime, isNewer, atisOlderThanPackLimit, ATIS_MAX_AGE_H, shouldUseLive, sourceRank, isSpeci,
     mergeAirport, mergedWx, mergedAtis, loadPersisted, savePersisted,
     hydrateFromPersist, poll, start, stop, pill, tag, ageText, STALE_MS, isFresh, liveFlag,

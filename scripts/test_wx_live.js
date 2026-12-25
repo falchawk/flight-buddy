@@ -143,4 +143,19 @@ const loaded = L.loadPersisted();
 assert.strictEqual(loaded.receivedAt, saved.receivedAt);
 assert.deepStrictEqual(loaded.data.airports.RJTT.atis.ident, 'X');
 
+
+// 2026-12-25 14:38 JST「:01〜:04と:31〜:34だ、15秒ごと、ほかは60秒（おすすめ）」
+function jstMs(h, m, s) { return Date.UTC(2026, 11, 25, h - 9, m, s || 0); }
+assert.strictEqual(L.POLL_FAST_MS, 15000);
+assert.strictEqual(L.POLL_MS, 60000);
+for (const m of [1, 2, 3, 4, 31, 32, 33, 34]) {
+  assert.strictEqual(L.pollIntervalMs(jstMs(14, m, 0)), 15000, 'fast at :' + m);
+  assert.strictEqual(L.pollIntervalMs(jstMs(14, m, 59)), 15000, 'fast until end of :' + m);
+}
+for (const m of [0, 5, 10, 30, 35, 59]) {
+  assert.strictEqual(L.pollIntervalMs(jstMs(14, m, 0)), 60000, 'normal at :' + m);
+}
+assert.strictEqual(L.pollIntervalMs(jstMs(0, 1, 0)), 15000);
+assert.strictEqual(L.pollIntervalMs(jstMs(23, 34, 30)), 15000);
+
 console.log('OK test_wx_live.js');
