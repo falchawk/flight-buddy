@@ -35,6 +35,10 @@ OVERPASS = [
 ]
 SCALE = 100000  # ~1.1 m / unit
 SNAP_M = 250
+# NOTAM の区間の端に (EXCLUDED) とあるときは交差部を描かないよう端を詰め、
+# (INCLUDED) とあるときは交差部の先まで少し延ばす（m）。
+EXCL_TRIM_M = 30
+INCL_EXT_M = 25
 MIN_NAMED_REFS = 8
 SCHEMA = "flight-buddy-ground/1"
 
@@ -91,6 +95,23 @@ def centroid_pts(p):
 
 def length_m(p):
     return sum(dist_m(p[i], p[i + 1]) for i in range(len(p) - 1)) if len(p) > 1 else 0
+
+
+def trim_line(p, d, at_start=True):
+    """折れ線の片端を d m だけ詰める。"""
+    if d <= 0 or len(p) < 2:
+        return p
+    q = list(p) if at_start else list(p)[::-1]
+    left = d
+    while len(q) >= 2:
+        seg = dist_m(q[0], q[1])
+        if seg > left:
+            f = left / seg if seg else 0
+            q[0] = (q[0][0] + (q[1][0] - q[0][0]) * f, q[0][1] + (q[1][1] - q[0][1]) * f)
+            break
+        left -= seg
+        q.pop(0)
+    return q if at_start else q[::-1]
 
 
 def _perp(p, a, b):
@@ -345,6 +366,13 @@ class Layout:
         return n, c
 
     def path(self, ref, sa, sb):
+        nodes = self.path_nodes(ref, sa, sb)
+        if not nodes:
+            return None
+        xy = self.GR[ref][1]
+        return [xy[n] for n in nodes]
+
+    def path_nodes(self, ref, sa, sb):
         G, xy = self.GR[ref]
         best = None
         for a in sa:
@@ -367,7 +395,44 @@ class Layout:
                     while p[-1] != a:
                         p.append(prev[p[-1]])
                     best = (dist_[b], p[::-1])
-        return [xy[n] for n in best[1]] if best else None
+        return best[1] if best else None
+
+    def extend(self, ref, nodes, at_start, dist_m_):
+        """交差部を含む端：経路の端の節点から、同じ誘導路を進行方向にまっすぐ dist_m_ だけ延ばした点列。"""
+        G, xy = self.GR[ref]
+        if len(nodes) < 2:
+            return []
+        end, prev = (nodes[0], nodes[1]) if at_start else (nodes[-1], nodes[-2])
+        on_path = set(nodes)
+        out, cur, last, left = [], end, prev, dist_m_
+        for _ in range(50):
+            p0, p1 = xy[last], xy[cur]
+            hx, hy = p1[1] - p0[1], p1[0] - p0[0]
+            best = None
+            for v, w in G[cur]:
+                if v == last or v in on_path:
+                    continue
+                q = xy[v]
+                vx, vy = q[1] - p1[1], q[0] - p1[0]
+                n1 = math.hypot(hx, hy) or 1e-12
+                n2 = math.hypot(vx, vy) or 1e-12
+                cosang = (hx * vx + hy * vy) / (n1 * n2)
+                if cosang < math.cos(math.radians(40)):
+                    continue
+                if best is None or cosang > best[0]:
+                    best = (cosang, v, w)
+            if not best:
+                break
+            _, v, w = best
+            if w >= left:
+                f = left / w if w else 0
+                a, b = xy[cur], xy[v]
+                out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+                break
+            out.append(xy[v])
+            left -= w
+            last, cur = cur, v
+        return out
 
     def runway_ref(self, txt):
         txt = (txt or "").strip()
@@ -395,10 +460,26 @@ class Layout:
         G, xy = self.GR[ref]
         m = re.match(r"(?:BTN|FM)\s+(.+?)\s+(?:AND|TO)\s+(.+)$", qual)
         if m:
-            ends = [self._end_nodes(ref, x.strip()) for x in (m.group(1), m.group(2))]
+            marks, txt = [], []
+            for x in (m.group(1), m.group(2)):
+                mk = re.search(r"~([IX])$", x.strip())
+                marks.append(mk.group(1) if mk else None)
+                txt.append(re.sub(r"~[IX]$", "", x.strip()).strip())
+            ends = [self._end_nodes(ref, x) for x in txt]
             if ends[0] and ends[1]:
-                p = self.path(ref, ends[0], ends[1])
-                if p and len(p) > 1:
+                nodes = self.path_nodes(ref, ends[0], ends[1])
+                if nodes and len(nodes) > 1:
+                    p = [xy[n] for n in nodes]
+                    total = length_m(p)
+                    cap = total / 3.0
+                    if marks[0] == "X":
+                        p = trim_line(p, min(EXCL_TRIM_M, cap), at_start=True)
+                    if marks[1] == "X":
+                        p = trim_line(p, min(EXCL_TRIM_M, cap), at_start=False)
+                    if marks[0] == "I":
+                        p = self.extend(ref, nodes, True, INCL_EXT_M)[::-1] + p
+                    if marks[1] == "I":
+                        p = p + self.extend(ref, nodes, False, INCL_EXT_M)
                     return [("line", p)], True, "seg"
             return self.all_ways(ref), False, "fallback"
         m = re.match(r"INT OF\s+(.+)$", qual)
@@ -442,6 +523,63 @@ USNS_JUNK_RE = re.compile(
 TOKEN_RE = re.compile(
     r"(?<![A-Z0-9/.-])([A-Z]\d{0,2}[A-Z]?)(?:\(((?:BTN|INT OF|FM|BEHIND)[^()]*)\))?(?![A-Za-z0-9/-])"
 )
+
+
+# ICAO 自由文（台湾 NOTAM など）の区間表現を、日本の NOTAM と同じかっこ書きにそろえる。
+#   PORTION OF TWY S BTN S4(EXCLUDED) AND S5(EXCLUDED)  -> TWY S(BTN S4~X AND S5~X)
+#   PORTION OF TWY R BTN TWY R1(INCLUDED) AND TWY R3(EXCLUDED) -> TWY R(BTN R1~I AND R3~X)
+#   TWY A BTN TXL K2 AND K3                              -> TWY A(BTN K2 AND K3)
+#   TWY S3 (BETWEEN TWY K AND L)                         -> TWY S3(BTN K AND L)
+#   PORTION OF TWY L BEHIND PRKG BAY 525                 -> TWY L(BEHIND SPOT_525)
+# ~I = 交差部を含む、~X = 交差部を含まない、印なし = 従来どおり。
+_REF = r"[A-Z]\d{0,2}[A-Z]?"
+_KIND = r"(?:TWY|TXL|TAXILANE)"
+_END = (r"(?:" + _KIND + r"\s+)?(RWY_\d{2}[LRC]?(?:/\d{2}[LRC]?)?|SPOT_\d+|" + _REF + r")(?![A-Za-z0-9/-])"
+        r"(?:\s*\((INCLUDED|EXCLUDED|INCL|EXCL|INCLUSIVE|EXCLUSIVE)\))?")
+FREE_SEG_RE = re.compile(
+    r"(?:\bPORTION OF\s+)?\b(" + _KIND + r")\s+(" + _REF + r")\s+(BTN|BETWEEN|FM|FROM)\s+" + _END
+    + r"\s+(AND|TO)\s+" + _END
+)
+PAREN_SEG_RE = re.compile(
+    r"\b(" + _REF + r")\s*\((?:BETWEEN|BTN)\s+(?:" + _KIND + r"\s+)?(" + _REF + r")\s+AND\s+(?:" + _KIND + r"\s+)?(" + _REF + r")\)"
+)
+FREE_BEHIND_RE = re.compile(r"(?:\bPORTION OF\s+)?\b(" + _KIND + r")\s+(" + _REF + r")\s+BEHIND\s+SPOT_(\d+)")
+
+
+def _end_mark(m):
+    if not m:
+        return ""
+    return "~I" if m.startswith("INCL") else "~X"
+
+
+def icao_normalize(body2):
+    """resolve / 要約で誘導路名を拾う前の本文（SPOT_ / RWY_ 置換後）を整える。"""
+    s = re.sub(r"\bPRKG BAY (\d+)", r"SPOT_\1", body2)
+    # 誘導路名ではない英字（機体のコード文字、改名後の名前）は拾わない
+    s = re.sub(r"\bCODE(?: LETTER)?\s+[A-F](?:\s*(?:,|\bAND\b|\bOR\b)\s*[A-F](?![A-Za-z0-9]))*(?![A-Za-z0-9])", "CODE_LETTER", s)
+    s = re.sub(r"\bRENAMED\s+(?:AS|TO)\s+(?:" + _KIND + r"\s+)?" + _REF + r"(?![A-Za-z0-9])", "RENAMED", s)
+
+    def seg(m):
+        kw = "BTN" if m.group(3) in ("BTN", "BETWEEN") else "FM"
+        conn = "AND" if kw == "BTN" else "TO"
+        return (f"{m.group(1)} {m.group(2)}({kw} {m.group(4)}{_end_mark(m.group(5))} "
+                f"{conn} {m.group(7)}{_end_mark(m.group(8))})")
+
+    s = FREE_SEG_RE.sub(seg, s)
+    s = PAREN_SEG_RE.sub(lambda m: f"{m.group(1)}(BTN {m.group(2)} AND {m.group(3)})", s)
+    s = FREE_BEHIND_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}(BEHIND SPOT_{m.group(3)})", s)
+    return s
+
+
+TWY_LIST_RE = re.compile(
+    r"\b" + _KIND + r"\s+((?:" + _REF + r")(?:\([^()]*\))?(?![A-Za-z0-9/-])"
+    r"(?:\s*(?:,|\bAND\b)\s*(?:" + _KIND + r"\s+)?(?:" + _REF + r")(?:\([^()]*\))?(?![A-Za-z0-9/-]))*)"
+)
+
+
+def twy_list_spans(body2):
+    """TWY/TXL の直後に並ぶ誘導路名の範囲（1文字の名前を未照合に数えるか判断するため）。"""
+    return [m.span(1) for m in TWY_LIST_RE.finditer(body2)]
 
 
 def norm_notam_text(text):
@@ -789,9 +927,9 @@ def cat_of(q, e):
     if q.startswith("QMN") and "CLSD" in (e or ""):
         return "other"
     if "CLSD" in (e or ""):
-        if e.startswith("RWY") or " RWY " in e:
+        if e.startswith("RWY") or " RWY " in e or re.search(r"(?<![A-Z0-9-])RWY\s", e):
             return "rwy_closed"
-        if e.startswith("TWY") or " TWY " in e:
+        if e.startswith("TWY") or " TWY " in e or re.search(r"(?<![A-Z0-9-])TWY\s", e):
             return "twy_closed"
         if "SPOT" in e:
             return "spot_closed"
@@ -819,7 +957,7 @@ def _ja_qual(q):
 
 
 def _ja_end(x):
-    x = x.strip()
+    x = re.sub(r"~[IX]$", "", x.strip()).strip()
     if x.startswith("SPOT"):
         return "SPOT " + x.split()[-1]
     if x.startswith("RWY"):
@@ -962,6 +1100,7 @@ def _twy_phrases(body):
     body2 = thru_expand(body.split(" RMK")[0])
     body2 = re.sub(r"SPOT (\d+)", r"SPOT_\1", body2)
     body2 = re.sub(r"RWY ?(\d{2}[LRC]?(?:/\d{2}[LRC]?)?)", r"RWY_\1", body2)
+    body2 = icao_normalize(body2)
     # cut leading TWY
     m = re.search(r"\bTWY\b", body2)
     if not m:
@@ -987,8 +1126,10 @@ def resolve(layout: Layout, item):
     summary, ja_ok = summarize(E, q)
     sched = parse_schedule(get_D(text))
     geoms, names, unres, approx = [], [], [], False
-    # runways
-    for m in re.finditer(r"RWY\s+(\d{2}[LRC]?(?:/\d{2}[LRC]?)?)", E):
+    # runways（誘導路の区間の端として書かれた RWY は、滑走路そのものの NOTAM ではないので描かない）
+    E_rw = re.sub(r"\((?:BTN|FM|INT OF|BEHIND)[^()]*\)", " ", E)
+    E_rw = re.sub(r"(\b(?:TWY|TXL|TAXILANE)\s+[A-Z]\d{0,2}[A-Z]?\s+(?:BTN|BETWEEN|FM|FROM)\s+)RWY\s+", r"\1", E_rw)
+    for m in re.finditer(r"RWY\s+(\d{2}[LRC]?(?:/\d{2}[LRC]?)?)", E_rw):
         rw = layout.runway_ref(m.group(1))
         if rw:
             geoms.append({"t": "rwy", "id": rw, "label": m.group(1)})
@@ -1011,6 +1152,8 @@ def resolve(layout: Layout, item):
     body = E.split(" RMK")[0]
     body2 = re.sub(r"SPOT (\d+)", r"SPOT_\1", body)
     body2 = re.sub(r"RWY ?(\d{2}[LRC]?(?:/\d{2}[LRC]?)?)", r"RWY_\1", body2)
+    body2 = icao_normalize(body2)
+    spans = twy_list_spans(body2)
     twyctx = bool(re.search(r"\b(?:TWY|TXL|TAXILANE)\b", body2)) or (q[:3] in ("QMX", "QLX", "QLY", "QLR", "QMM") if q else False)
     if re.search(r"\bALL TWY\b", body):
         for ref in layout.TWY:
@@ -1034,6 +1177,9 @@ def resolve(layout: Layout, item):
                 # likely a taxiway name missing from OSM
                 if twyctx:
                     unres.append("TWY " + ref)
+            elif re.match(r"^[A-Z]$", ref) and any(a <= m.start() < b for a, b in spans):
+                # TWY A のような1文字の誘導路名が地図データに無い（黙って落とさない）
+                unres.append("TWY " + ref)
     # off-airport coords are not used on the ground chart
     return {
         "id": item.get("id"),

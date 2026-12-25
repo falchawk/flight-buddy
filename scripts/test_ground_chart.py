@@ -238,6 +238,119 @@ class TestNewGroundAirports(unittest.TestCase):
         self.assertIn("16R/34L", layout.RWY)
 
 
+
+# --------------------------------------------------------------------------- ICAO free-form sections (2026-12-26)
+def _way(wid, ref, nodes, coords):
+    return {"type": "way", "id": wid, "tags": {"aeroway": "taxiway", "ref": ref}, "nodes": nodes,
+            "geometry": [{"lat": coords[n][0], "lon": coords[n][1]} for n in nodes]}
+
+
+def _synthetic_layout():
+    """S（東西）と S4・S5、R と R1・R3 を持つ小さな地図。経度 0.002 度 ≒ 200 m。"""
+    c = {}
+    for i in range(1, 7):
+        c[i] = (25.0, 121.0 + 0.002 * (i - 1))          # S: 1..6
+    c[20], c[21] = (24.998, 121.002), (24.998, 121.008)   # S4 / S5 の南端
+    for i in range(10, 15):
+        c[i] = (25.01, 121.0 + 0.002 * (i - 10))         # R: 10..14
+    c[30], c[31] = (25.008, 121.002), (25.008, 121.006)  # R1 / R3 の南端
+    els = [
+        _way(1, "S", [1, 2, 3, 4, 5, 6], c),
+        _way(2, "S4", [20, 2], c),
+        _way(3, "S5", [21, 5], c),
+        _way(4, "R", [10, 11, 12, 13, 14], c),
+        _way(5, "R1", [30, 11], c),
+        _way(6, "R3", [31, 13], c),
+        _way(7, "L", [1, 10], c),
+        {"type": "way", "id": 9, "tags": {"aeroway": "runway", "ref": "05/23"}, "nodes": [40, 41],
+         "geometry": [{"lat": 24.99, "lon": 121.0}, {"lat": 24.99, "lon": 121.01}]},
+    ]
+    return g.Layout("TEST", {"elements": els}), c
+
+
+def _item(e, q="QMXLC"):
+    return {"id": "T1/26", "text": f"T1/26 NOTAMN\nQ) RCAA/{q}/IV/BO/A/000/999/2505N12114E005\nA) RCTP\nE) {e}"}
+
+
+class TestIcaoFreeFormSections(unittest.TestCase):
+    def setUp(self):
+        self.L, self.c = _synthetic_layout()
+
+    def _lines(self, r):
+        return [gm["pts"] for gm in r["geoms"] if gm["t"] == "line"]
+
+    def test_normalize(self):
+        self.assertEqual(g.icao_normalize("PORTION OF TWY S BTN S4(EXCLUDED) AND S5(EXCLUDED) CLSD DUE TO WIP."),
+                         "TWY S(BTN S4~X AND S5~X) CLSD DUE TO WIP.")
+        self.assertEqual(g.icao_normalize("PORTION OF TWY R BTN TWY R1(INCLUDED) AND TWY R3(EXCLUDED) CLSD"),
+                         "TWY R(BTN R1~I AND R3~X) CLSD")
+        self.assertEqual(g.icao_normalize("1.TWY A BTN TXL K2 AND K3 CLSD."), "1.TWY A(BTN K2 AND K3) CLSD.")
+        self.assertEqual(g.icao_normalize("PORTION OF TWY L BEHIND PRKG BAY 525 CLSD"), "TWY L(BEHIND SPOT_525) CLSD")
+        self.assertEqual(g.icao_normalize("TWY S3 (BETWEEN TXL K AND TWY L) IS RENAMED AS TXL K3."),
+                         "TWY S3(BTN K AND L) IS RENAMED.")
+        # 日本の書き方は変えない
+        jp = "TWY C(BTN E1 AND E8),C(INT OF E1),E1,E2 CLSD DUE TO CONST"
+        self.assertEqual(g.icao_normalize(jp), jp)
+
+    def test_portion_btn_excluded_draws_only_the_section(self):
+        r = g.resolve(self.L, _item("PORTION OF TWY S BTN S4(EXCLUDED) AND S5(EXCLUDED) CLSD DUE TO WIP."))
+        lines = self._lines(r)
+        self.assertEqual(len(lines), 1, "S 全体や S4・S5 全体を描かない")
+        self.assertEqual(r["names"], ["TWY S(BTN S4~X AND S5~X)"])
+        self.assertFalse(r["approx"])
+        p = lines[0]
+        total = g.length_m(p)
+        # S4〜S5 は 600 m。両端の交差部を除くので 30 m ずつ短い
+        self.assertAlmostEqual(total, g.dist_m(self.c[2], self.c[5]) - 2 * g.EXCL_TRIM_M, delta=3)
+        self.assertAlmostEqual(g.dist_m(p[0], self.c[2]), g.EXCL_TRIM_M, delta=2)
+        self.assertAlmostEqual(g.dist_m(p[-1], self.c[5]), g.EXCL_TRIM_M, delta=2)
+        s, ok = g.summarize(r["e"])
+        self.assertTrue(ok)
+        self.assertEqual(s.split(" ／")[0], "TWY S（S4〜S5間） 閉鎖")
+
+    def test_portion_btn_included_keeps_the_intersection(self):
+        r = g.resolve(self.L, _item("PORTION OF TWY R BTN TWY R1(INCLUDED) AND TWY R3(EXCLUDED) CLSD FOR ACFT PRKG.", "QMXXX"))
+        lines = self._lines(r)
+        self.assertEqual(len(lines), 1)
+        p = lines[0]
+        # R1 側は交差部を含む（交差点を越えて INCL_EXT_M だけ延びる）、R3 側は手前で止まる
+        self.assertAlmostEqual(g.dist_m(p[0], self.c[11]), g.INCL_EXT_M, delta=2)
+        self.assertLess(p[0][1], self.c[11][1])
+        self.assertAlmostEqual(g.dist_m(p[-1], self.c[13]), g.EXCL_TRIM_M, delta=2)
+        self.assertEqual(r["cat"], "twy_closed")
+
+    def test_behind_prkg_bay(self):
+        L = self.L
+        L.SPOT["525"] = [{"type": "node", "lat": 25.0003, "lon": 121.004, "tags": {"aeroway": "parking_position", "ref": "525"}}]
+        r = g.resolve(L, _item("PORTION OF TWY S BEHIND PRKG BAY 525 CLSD FOR ACFT PRKG AND TOWING."))
+        self.assertEqual(self._lines(r), [], "誘導路全体を描かない")
+        self.assertIn("TWY S(BEHIND SPOT_525)", r["names"])
+
+    def test_code_letters_and_renamed_are_not_taxiways(self):
+        r = g.resolve(self.L, _item("PORTION OF TWY S BTN S4(EXCLUDED) AND S5(EXCLUDED) ONLY AVBL FOR ACFT WITH CODE LETTER A, B, C, D, E.", "QMXLT"))
+        self.assertEqual(r["names"], ["TWY S(BTN S4~X AND S5~X)"])
+        r = g.resolve(self.L, _item("SIMULTANEOUS PARALLEL TAXIING ON TWY S AND TXL L NOT PERMITTED: 1.CODE F AND CODE E. 2.CODE F AND CODE D.", "QMXXX"))
+        self.assertEqual(r["names"], ["TWY S", "TWY L"])
+        r = g.resolve(self.L, _item("TWY S4 (BETWEEN TWY S AND L) RENAMED AS TXL R3.", "QMXXX"))
+        self.assertNotIn("TWY R3", r["names"])
+
+    def test_rwy_as_section_end_is_not_drawn_as_runway(self):
+        r = g.resolve(self.L, _item("TWY S4(BTN RWY 05/23 AND S),S5 CLSD DUE TO MAINT"))
+        self.assertFalse([gm for gm in r["geoms"] if gm["t"] == "rwy"])
+        r = g.resolve(self.L, _item("RWY 05/23 CLSD DUE TO MAINT", "QMRLC"))
+        self.assertTrue([gm for gm in r["geoms"] if gm["t"] == "rwy"])
+
+    def test_single_letter_twy_missing_from_map_is_reported(self):
+        r = g.resolve(self.L, _item("ACFT STAND TXL S4,Y,TWY A(FM S4 TO S5) CLSD DUE TO MAINT"))
+        self.assertIn("TWY A", r["unres"])
+        self.assertIn("TWY Y", r["unres"])
+        r = g.resolve(self.L, _item("TWY S4 CLSD DUE TO MAINT EXC ACFT WITH PRIOR PERMISSION AT LEAST 1HR BFR"))
+        self.assertEqual(r["unres"], [])
+
+    def test_cat_twy_after_item_number(self):
+        self.assertEqual(g.cat_of("QMXXX", "REF AIP SUP 30/26 ACT: 1.TWY A BTN TXL K2 AND K3 CLSD."), "twy_closed")
+        self.assertEqual(g.cat_of("QLXAS", "TWY-CL-LGT FOR TWY A U/S"), "light")
+
 if __name__ == "__main__":
 
     unittest.main()
