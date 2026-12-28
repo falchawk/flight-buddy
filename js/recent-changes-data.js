@@ -33,6 +33,7 @@
     ['関西空港の誘導路での Ice Shedding 運用（2026/12/15〜2027/03/15）：出発後、早めに TWR へ必要性をリクエストし、TWR の指定場所（禁止 7 か所を除く）で指示を得て実施。終了後、改めてタキシング許可を得て移動（KAP への連絡は不要）。','AAC No.411｜2026/12/17 発行'],
     ['MCM REV119 Appendix A-36-2（AIR ENG 1(2) BLEED FAULT）の適用機番に JA32MC が未反映（次回改訂予定）。参照先の MEL Item 36-11-07B・36-11-02・36-11-01 には反映済みのため MEL 適用は可能。','AAC No.413｜2026/12/18 発行'],
     ['OMS 4-1 の危険物リスト（預入／持込）に抜粋漏れ。リチウムイオン電池以外の蓄電池等を用いた電動車椅子等、取り外した蓄電池等、予備の蓄電池等は預入〇・持込×。2027/01/01 付け OMS 改訂で反映予定。','AAC No.410｜2026/12/10 発行'],
+    ['2027/01/01 から、機内持込み可能なモバイルバッテリー（パワーバンク）の容量を 160Wh 以下から 100Wh 以下に変更。個数制限（一人当たり 2 個まで）は変更なし。100Wh を超え 160Wh 以下のものを持ち込んだ場合も航空法違反ではなく、取り下ろしや回収は不要。','AAC No.397 Rev.2｜2026/12/25 発行（1/1〜）'],
    ], y:[
     ['羽田空港 C 滑走路の航空灯火工事（12/24 有効 AIP SUP）：C1／C2→RWY34R、C13／C14→RWY16L の誘導路中心線灯・停止線灯の一部が消灯。進入灯・滑走路中心線灯の休止に加え、滑走路灯・接地帯灯の一部も消灯するため滑走路中心位置の誤認に注意。AIP SUP・NOTAM を必ず確認。','AAC No.412｜2026/12/17 発行'],
     ['羽田空港出発便（2026/10/25〜2027/03/27 適用）：福岡便は便ごとに離陸滑走路・経路が指定される。必ず DCL で確認。その他の出発便は時間帯別に SID（TIARA／BEKLA／ROVER の A〜C）が指定される。','AAC No.407｜2026/10/19 発行'],
@@ -44,6 +45,8 @@
     ['「AUTOMATIC LANDING AND ROLLOUT WITH OUTDATED MAGVAR」に JA32MC 以降（MAGVAR2020、2030 年まで有効）を追加し、2026 年 12 月現在の情報へ更新。全機体とも日本・台湾・韓国周辺では少なくとも 2035 年まで制限の影響なし。','OEN No.043 REV2｜2026/12/18'],
     ['「A320neo 飛行計画時の Cruise Speed について」を削除（換算表を掲載していた PERFORMANCE／COLD WEATHER 早見表の廃止に伴う）。','OEN No.031 削除｜2026/12/18'],
     ['FCTM の当社有効版を 2026/08/26 版に変更し、サーバー格納先を Astra（運航本部＞運航関連規程類＞FCTM）に更新。','OEN No.045 REV3｜2026/12/18'],
+    ['RJSS の SDE（VOR/DME）停波終了に伴い、RWY27 の EOSID を変更。RWY track を SDE D2 まで上昇し、LEFT に HDG 90° へ旋回して海上へ向かう（従来は MGE D2.1）。','OEN No.030 REV14｜2026/12/24'],
+    ['NEO 機（JA28MC～）の Cockpit Door に装備されている Deadbolt は使用しない。当社が要求していない装備で、取扱いが運航・整備マニュアルに記載されておらず、MCM にも Deadbolt を使用するための MEL の設定がない。','OEN No.054｜2026/12/24'],
    ], y:[
     ['飛行中、故障の兆候がなく操作もしていないのにエンジンが突然停止した場合は、Engine Fire pb-sw がリリースされていないか確認。状況に応じて Relight の前に「in」に戻してもよい（再度リリースされる可能性に留意）。','OEN No.051｜2026/08/06 発行'],
     ['FMGS の Erroneous Prediction／Loss of Prediction：RJTT→RJFR で紹介事例と同一事象なら DESCENT WIND page の 12,000 ft の Wind の削除を試みる。改善しなければ AOM の手順。','OEN No.046｜2026/03/05 発行'],
@@ -55,12 +58,14 @@
     ['VHF1 INOP での Dispatch が不可に（MEL 23-10-02C、OP 23-10-02C を削除）。','MCM REV119｜2026/12/18 発効｜第2章 MEL 23-10-02'],
     ['JA32MC に QRH「FOB DISPLAY」を追加。FQIS の不具合で FUEL SD ページの FOB が使えない場合（FUEL XX 表示）、燃料流量から FMS Fuel Prediction を行う手順。','QRH REV131｜2026/12/18 発効｜ABN-28-(6) 28E'],
     ['Flysmart TakeOff の T.O SHIFT に、正規飛行場における Intersection と T.O SHIFT の一覧表示の説明を追加。','Flysmart User Guide REV30｜2026/12/01 発効｜p.42'],
+    ['山口宇部空港の RNP AR APCH に、RNP 0.3 NM 未満の Minima を追加。RWY07（RNP 0.14）は 373 ft、RWY25（RNP 0.12）は 372 ft（RNP 0.3 はそれぞれ 414 ft、416 ft）。','LIDO CHART mPilot Back-up（Terminal）｜2026/12/24 有効｜UBJ-RJDC 4-1'],
+    ['山口宇部 ILS-LOC 07（IUB）が運用休止（2026/12/24〜2027/08/04）。休止中は代替 LOC の一時運用と、位置通報点 KISGO の一時設定が行われる。','LIDO CHART Bulletin 026/26｜2026/12/24 有効'],
    ], y:[
     ['VHF1 INOP での Dispatch が不可に（MEL 23-10-02C、OP 23-10-02C を削除）。','MCM REV119｜2026/12/18 発効｜第2章 MEL 23-10-02'],
     ['JA32MC に QRH「FOB DISPLAY」を追加。FQIS の不具合で FUEL SD ページの FOB が使えない場合（FUEL XX 表示）、燃料流量から FMS Fuel Prediction を行う手順。','QRH REV131｜2026/12/18 発効｜ABN-28-(6) 28E'],
     ['FAA Holdover Time Guidelines Winter 2026-2027 を反映。Snow の降雪強度と視程の表、Type IV の Holdover Time、Ice Pellet／Small Hail の Allowance Time の適用条件などを変更。','AOM TR No.001 REV7｜2026/11/01 発効'],
-    ['NEO（JA28MC～）の CROSSBLEED ENGINE START を修正。受け側エンジンの PACK OFF を追加し、X BLEED OPEN を「Before second engine start」に移設（AOM REV30 の反映漏れ）。','QRH REV130｜2026/10/07 発効｜SUPP TECH 3-(7)/(8)'],
-    ['Abnormal Slats/Flaps で、VAPP が VLS より低くなる場合は、VLS より上で A/THR を Disconnect してから VAPP まで減速する旨を追加。','FCTM 2026/05/26 版｜PR-AEP-F_CTL'],
+    ['山口宇部空港の RNP AR APCH に、RNP 0.3 NM 未満の Minima を追加。RWY07（RNP 0.14）は 373 ft、RWY25（RNP 0.12）は 372 ft（RNP 0.3 はそれぞれ 414 ft、416 ft）。','LIDO CHART mPilot Back-up（Terminal）｜2026/12/24 有効｜UBJ-RJDC 4-1'],
+    ['山口宇部 ILS-LOC 07（IUB）が運用休止（2026/12/24〜2027/08/04）。休止中は代替 LOC の一時運用と、位置通報点 KISGO の一時設定が行われる。','LIDO CHART Bulletin 026/26｜2026/12/24 有効'],
    ]},
   ];
 })(typeof window !== 'undefined' ? window : globalThis);
