@@ -1338,3 +1338,5 @@ label.block{margin-top:14px}
 .bf-nl{margin:3px 0 0;padding-left:1.2em;font-size:13.5px;line-height:1.6}
 /* MANUALS「BRIEFING」（v1.9.155）：DEPARTURE/ARRIVAL の切り替え */
 .bf-kind{margin-top:6px}
+
+.gc-attr.gc-attr-out{position:static;display:block;width:max-content;max-width:100%;margin:3px 2px 0 auto;background:transparent;padding:0}

@@ -1334,8 +1334,8 @@
           <span><i class="gc-ic act">✦</i>飛行</span>
         </div>
         <div class="gc-scale"><i style="width:${scalePx}px"></i><span>500 m</span></div>
-        <div class="gc-attr">${esc(attr)}</div>
       </div>
+      <div class="gc-attr gc-attr-out">${esc(attr)}</div>
       ${qNote}${stale}${approxNote}
       <div class="gc-sheet">
         <div class="gc-sh">地上NOTAM　${pinList.length}件 <span>${esc(timeLabel())} に有効（地図に置けるもの）</span></div>
