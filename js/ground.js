@@ -475,6 +475,8 @@
     const out = [];
     for (const t of layout.taxiways || []) {
       if (!t.ref) continue;
+      // 地図データ（OpenStreetMap）で名前が「(closed)」になっている誘導路は、名前を出さない（線はそのまま描く）
+      if (/\(closed\)/i.test(t.ref)) continue;
       const ways = [];
       let totalL = 0, best = null, bestL = 0;
       for (const raw of t.ways || []) {
