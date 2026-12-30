@@ -51,6 +51,7 @@ ASSET = "pack-data.tar.gz"
 WORKFLOW = "pages.yml"
 DATA = os.path.join(ROOT, "data")
 LOCK = "/tmp/flight-buddy-auto-update.lock"
+INV_WAIT_UNTIL_S = 330  # 気温の鉛直分布（別スレッド）の取得の終わりを待つのは、この回の開始から（パソコンが動いていた時間で）この秒数まで。残りはパックの仕上げと公開に使う
 HARD_TIMEOUT_S = 540  # 15分間隔に十分収まる（通常は1分前後。ロックで多重起動も防止）
 WATCHDOG_GRACE_S = 10  # 見張り役: SIGTERM（後始末をして終了）のあと、まだ終わらなければ SIGKILL するまでの待ち（秒）
 DATA_SNAPSHOT = "/tmp/flight-buddy-auto-update-data-before"  # 見張り役が SIGKILL した回のあと、次の回の最初に data/ をここから戻す
@@ -521,6 +522,7 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     wd_snap = False
     t0 = time.time()
+    t0m = time.monotonic()   # パソコンが動いていた時間（ボックスが一時停止していた間は進まない。540秒の上限もこの時間で数える）
     # 540秒の上限を別プロセスの見張り役でも持つ（図の処理などの except Exception に SIGALRM を握りつぶされても確実に止める）
     try:
         wd_fd, _wd_pid = start_watchdog()
@@ -550,6 +552,8 @@ def main():
         restore_snapshot_after_kill()
         wd_snap = _snapshot_data()
         restore_from_release()
+        build_pack.RUN_DEADLINE_MONO = t0m + INV_WAIT_UNTIL_S
+        build_pack.INV_CACHE = os.path.join(a.swim_dir, "inversion-fetched.json")
         argv = ["--keep", "3", "--brief-if-newer"]
         if not a.force:
             argv.append("--skip-if-unchanged")
@@ -608,12 +612,12 @@ def main():
         # 要点を先頭に（途中で切れても swim/flights が読めるように）。値に空白は入れない
         print(f"FLIGHT-BUDDY OK pack={r['packId']} swim={sw} flights={fl} duty={duty_state} next={'/'.join(f'{k}@{v}' for k, v in schedule.describe(schedule.load(), now).items())} changed={'yes' if r['changed'] else 'no'} "
               f"pushed={'yes' if pushed else 'no'} chartErrors={len(errs)} airports={r['airports']} "
-              f"frames={r['charts']} sharedMB={(r.get('sharedBytes') or 0) / 1e6:.1f} build={time.time() - t_build:.0f}s time={time.time() - t0:.0f}s")
+              f"frames={r['charts']} sharedMB={(r.get('sharedBytes') or 0) / 1e6:.1f} build={time.time() - t_build:.0f}s time={time.time() - t0:.0f}s active={time.monotonic() - t0m:.0f}s")
         for e in errs[:20]:
             print("  chart-error:", e)
         return 0
     except BaseException as e:  # noqa: BLE001
-        print(f"FLIGHT-BUDDY FAILED: {type(e).__name__}: {e} (time={time.time() - t0:.0f}s)")
+        print(f"FLIGHT-BUDDY FAILED: {type(e).__name__}: {e} (time={time.time() - t0:.0f}s active={time.monotonic() - t0m:.0f}s)")
         return 1
     finally:
         signal.alarm(0)

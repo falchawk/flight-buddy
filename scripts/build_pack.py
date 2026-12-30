@@ -859,6 +859,45 @@ def inv_elevations(pa, coords, swim_profiles):
 
 
 # ----------------------------------------------------------------------------- main
+# 気温の鉛直分布の取れた分の控え（auto_update.py が data/ の外に置き換える。data/ は時間上限で強制終了した回のあと控えから戻されるため）
+INV_CACHE = os.path.join(DATA, ".cache", "inversion_fetched.json")
+# auto_update.py が設定する time.monotonic() の時刻。これを過ぎたら気温の鉛直分布の取得の終わりを待たない（None なら最後まで待つ）
+RUN_DEADLINE_MONO = None
+
+
+def start_inversion(coords, prev_inv, elevs):
+    import threading
+    box = {}
+
+    def work():
+        try:
+            box["inv"] = inversion.build(coords, prev_inv, elevs, cache_path=INV_CACHE)
+        except BaseException as e:  # noqa: BLE001
+            box["err"] = e
+
+    t = threading.Thread(target=work, name="inversion", daemon=True)
+    t.start()
+    return {"thread": t, "box": box, "coords": coords, "prev": prev_inv or {}, "t0": time.monotonic()}
+
+
+def finish_inversion(job):
+    """別スレッドの気温の鉛直分布の結果を受け取る。RUN_DEADLINE_MONO までに終わらなければ前回分を引き継ぐ（取れた地点は控えから次の回で使う）。"""
+    t = job["thread"]
+    wait = None if RUN_DEADLINE_MONO is None else max(0.0, RUN_DEADLINE_MONO - time.monotonic())
+    t0 = time.monotonic()
+    t.join(wait)
+    if t.is_alive():
+        log(f"気温の鉛直分布: 取得が時間内に終わらないため、この回は前回分を引き継ぎ（取れた地点は次の回で使う。開始から {time.monotonic() - job['t0']:.0f}s）")
+        return {i: e for i, e in job["prev"].items() if i in job["coords"]}
+    if "err" in job["box"]:
+        e = job["box"]["err"]
+        log("気温の鉛直分布の作成失敗（パックは続行）:", type(e).__name__, e)
+        return job["prev"]
+    if time.monotonic() - t0 >= 1:
+        log(f"気温の鉛直分布: 取得の終わりを {time.monotonic() - t0:.0f}s 待った（開始から {time.monotonic() - job['t0']:.0f}s）")
+    return job["box"].get("inv") or {}
+
+
 def build(args):
     cfg = read_json(args.config, {}) or {}
     airports, stations = resolve_airports(cfg, args.airports)
@@ -914,12 +953,14 @@ def build(args):
         write_json(os.path.join(pack_dir, "airports.json"), profiles)
 
         # ---- 気温の鉛直分布（WX の逆転層表示）：Open-Meteo の予報モデル気温。全空港を3分割リクエスト・JST 4時間等間隔（00/04/08/12/16/20時）。失敗しても前回分を引き継いでパックは続ける
+        #      取得は別スレッドで進め（分割リクエストの間の待ちを図の取得などと重ねる）、パックの仕上げの直前に結果を受け取る
         inv = {}
+        inv_job = None
         try:
             pa = profiles.get("airports") or {}
             coords = {i: (pa[i].get("lat"), pa[i].get("lon")) for i in airports if i in pa}
             elevs = inv_elevations(pa, coords, swim_staging.profiles(swim))
-            inv = inversion.build(coords, prev.get("inv"), elevs)
+            inv_job = start_inversion(coords, prev.get("inv"), elevs)
         except Exception as e:  # noqa: BLE001
             log("気温の鉛直分布の作成失敗（パックは続行）:", type(e).__name__, e)
             inv = prev.get("inv") or {}
@@ -1090,6 +1131,9 @@ def build(args):
             write_json(os.path.join(pack_dir, "alt_trend.json"), at)
 
         duty = read_json(args.duty_file) if args.duty_file else (prev_manifest or {}).get("duty")
+
+        if inv_job is not None:
+            inv = finish_inversion(inv_job)
 
         signature = pack_signature(pack_dir)
         if grounds:

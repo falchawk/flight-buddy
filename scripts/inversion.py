@@ -18,7 +18,9 @@ from __future__ import annotations
 import datetime as dt
 import gzip
 import json
+import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -141,6 +143,51 @@ def _attempt_stamp(old, now, slot, new=None):
     return out
 
 
+CACHE_KEEP_S = 2 * 86400     # 取れた分の控え（cache_path）を残す期間
+_cache_lock = threading.Lock()
+
+
+def load_cache(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(path, entries):
+    """取れた地点をすぐ控えに書く。この回が時間上限などで途中で終わっても、次の回はこの控えを使い、Open-Meteo に取り直さない。"""
+    if not path or not entries:
+        return
+    with _cache_lock:
+        cur = load_cache(path)
+        cur.update(entries)
+        cutoff = _utcnow() - dt.timedelta(seconds=CACHE_KEEP_S)
+        cur = {i: e for i, e in cur.items() if isinstance(e, dict) and (_parse(e.get("fetchedAt")) or cutoff) > cutoff}
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cur, f)
+        os.replace(tmp, path)
+
+
+def apply_cache(prev_inv, coords, path):
+    """控えにある、前回パックより新しい取得結果を前回分として使う（取得回数の記録も付ける）。戻り値: (新しい prev_inv, 使った地点数)。"""
+    out = dict(prev_inv or {})
+    n = 0
+    for i, e in load_cache(path).items():
+        if i not in coords or not isinstance(e, dict) or not e.get("s"):
+            continue
+        f = _parse(e.get("fetchedAt"))
+        old = out.get(i) or None
+        of = _parse((old or {}).get("fetchedAt"))
+        if f is not None and (of is None or f > of):
+            out[i] = _attempt_stamp(old, f, slot_start(f), e)
+            n += 1
+    return out, n
+
+
 def is_due(prev_inv, icaos, now=None):
     return bool(stale_ids(prev_inv, icaos, now))
 
@@ -207,7 +254,7 @@ def _fetch_chunk(coords, ids, elevations):
     return out
 
 
-def fetch(coords, elevations=None, only=None):
+def fetch(coords, elevations=None, only=None, cache_path=None):
     """coords: {ICAO: (lat, lon)}。only があればその空港だけ。空港を CHUNK_MAX 以下に分けて CHUNK_PAUSE_S 秒あけて取る。
     戻り値: ({ICAO: entry}, [取れなかった空港])。"""
     ids = [i for i in (only if only is not None else coords) if coords.get(i) and coords[i][0] is not None and coords[i][1] is not None]
@@ -221,16 +268,29 @@ def fetch(coords, elevations=None, only=None):
         if k:
             time.sleep(CHUNK_PAUSE_S)
         try:
-            out.update(_fetch_chunk(coords, part, elevations))
+            got = _fetch_chunk(coords, part, elevations)
+            out.update(got)
+            try:
+                save_cache(cache_path, got)
+            except Exception as e:  # noqa: BLE001
+                log(f"控えの書き込み失敗: {type(e).__name__}")
         except Exception as e:  # noqa: BLE001
             log(f"チャンク {k+1}/{n_chunks} 失敗: {type(e).__name__} {e}")
             failed += part
     return out, failed
 
 
-def build(coords, prev_inv, elevations=None):
-    """パック作成から呼ぶ。必ず {ICAO: entry} を返す（失敗しても前回分を引き継ぐ。例外は出さない）。"""
+def build(coords, prev_inv, elevations=None, cache_path=None):
+    """パック作成から呼ぶ。必ず {ICAO: entry} を返す（失敗しても前回分を引き継ぐ。例外は出さない）。
+    cache_path があれば、取れた分をすぐそこに控え、前の回が控えた（パックに入らなかった）分は取り直さずに使う。"""
     prev_inv = prev_inv or {}
+    if cache_path:
+        try:
+            prev_inv, n_c = apply_cache(prev_inv, coords, cache_path)
+            if n_c:
+                log(f"前の回で取れていた {n_c}地点を使用（取り直さない）")
+        except Exception as e:  # noqa: BLE001
+            log(f"控えの読み込み失敗: {type(e).__name__}")
     now = _utcnow()
     slot = slot_start(now)
     res = {i: e for i, e in prev_inv.items() if i in coords}
@@ -238,7 +298,7 @@ def build(coords, prev_inv, elevations=None):
     if not todo:
         return res
     try:
-        new, failed = fetch(coords, elevations, only=todo)
+        new, failed = fetch(coords, elevations, only=todo, cache_path=cache_path)
         for i in todo:
             if i in new:
                 res[i] = _attempt_stamp(prev_inv.get(i), now, slot, new[i])
